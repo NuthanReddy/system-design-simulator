@@ -200,6 +200,10 @@ export const LEARNING_PATH: readonly PathTrack[] = [
         'network-geography',
         'Measure geographic round trips and test network failure assumptions.',
       ),
+      ex(
+        'chaos-resilience',
+        'Test a failure hypothesis and review spare capacity before rerunning.',
+      ),
     ],
   },
 ];

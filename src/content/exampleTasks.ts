@@ -96,6 +96,38 @@ function fmt(n: number): string {
 
 export const EXAMPLE_TASKS: readonly ExampleTask[] = [
   {
+    presetId: 'chaos-resilience',
+    goal: 'Observe an instance failure, then validate a reviewed spare under failure.',
+    steps: [
+      {
+        text: 'Open Chaos lab and reset/run the experiment; observe one API instance crashed and more than half of calls failing.',
+        when: [
+          on({ of: 'fault', node: 'api', kind: 'crash-instance' }),
+          atLeast(FAILING, 0.5),
+        ],
+        holdMs: 200,
+        action: { kind: 'select', node: 'api' },
+        ring: 'api',
+        figs: [FIG_FAILING],
+      },
+      {
+        text: 'After reviewing the observations, add a second instance to API and rerun; observe successful traffic during the next one-instance crash.',
+        when: [
+          atLeast(setting('api', 'instances'), 2),
+          on({ of: 'fault', node: 'api', kind: 'crash-instance' }),
+          below(FAILING, 0.02),
+          below(P99, 200),
+        ],
+        holdMs: 300,
+        action: { kind: 'select', node: 'api' },
+        ring: 'api',
+        figs: [FIG_FAILING, FIG_P99, fig(running('api'), 'running instances')],
+      },
+    ],
+    learned:
+      'A spare can preserve service under one instance crash; it does not protect a shared failure domain. The workbench records full phase outcomes and recovery. Equal seeds after a topology edit do not guarantee identical packet traces.',
+  },
+  {
     presetId: 'network-geography',
     goal: 'Distinguish time crossing a network from time doing database work.',
     steps: [

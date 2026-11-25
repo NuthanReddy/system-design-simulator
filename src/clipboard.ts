@@ -1,4 +1,5 @@
 import type { NodeKind, SimEdge, SimNode, Topology } from './sim/types';
+import { parseChaosConfig } from './sim/chaos';
 
 /* ------------------------------------------------------------------ *
  * Clipboard and duplication for the shell.
@@ -63,8 +64,9 @@ export const NODE_KINDS: readonly NodeKind[] = [
  */
 export function isTopology(value: unknown): value is Topology {
   if (typeof value !== 'object' || value === null) return false;
-  const t = value as { nodes?: unknown; edges?: unknown };
+  const t = value as { nodes?: unknown; edges?: unknown; chaos?: unknown };
   if (!Array.isArray(t.nodes) || !Array.isArray(t.edges)) return false;
+  if (t.chaos !== undefined && !parseChaosConfig(t.chaos)) return false;
 
   const ids = new Set<string>();
   for (const raw of t.nodes) {

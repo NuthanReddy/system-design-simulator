@@ -1,5 +1,6 @@
 import { isTopology } from './clipboard';
 import { sanitizeAnnotations } from './sim/annotations';
+import { parseChaosConfig } from './sim/chaos';
 import { sanitizeFaults } from './sim/faults';
 import { sanitizeSeed } from './sim/seed';
 import type { Topology } from './sim/types';
@@ -102,6 +103,9 @@ function parseEntry(raw: unknown): SavedDesign | null {
       ...(annotations.length > 0 ? { annotations } : {}),
       ...(faults.length > 0 ? { faults } : {}),
       ...(seed !== undefined ? { seed } : {}),
+      ...(e.topology.chaos !== undefined
+        ? { chaos: parseChaosConfig(e.topology.chaos)! }
+        : {}),
     },
   };
 }

@@ -12,9 +12,14 @@ replacing either simulation engine.
 
 | Workbench         | Features                                                                                                                                                                                                                                                                                                                   |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Simulator         | 33 simulated component types, notes/sections, editable connections, individual-request discrete-event simulation, latency/goodput/error charts, load and failure experiments, 26 examples, 18 challenges, 6 incident stories, a 50-step learning path and 119 glossary entries.                                            |
+| Simulator         | 33 simulated component types, notes/sections, editable connections, individual-request discrete-event simulation, latency/goodput/error charts, seeded chaos experiments, 27 examples, 18 challenges, 6 incident stories, a 51-step learning path and 119 glossary entries.                                                |
 | System Design Lab | 99 building blocks, 82 practice problems across 15 industries, 41 lessons, 93 measured reference designs, guided clarification/estimation/drawing, traffic-day simulation, daily challenges, sandbox, timed Medium/Hard interviews, evidence-based defense, cost/reliability/latency/data-safety scoring and study guides. |
 | Personal workflow | Browser-local progress and saved designs, supported URL sharing and file backups, presentation mode, keyboard controls, accessibility/motion/sound settings, and navigation between the workbenches.                                                                                                                       |
+
+**Working-branch status:** the added chaos workbench and 27th example are locally
+verified but **not deployed**. The last verified public release contains cache
+policies/geographic networking and 26 examples. The newly requested second-model
+review gate is unresolved; see [IMPLEMENTATION-ROADMAP.md](IMPLEMENTATION-ROADMAP.md).
 
 See [FEATURE-PARITY.md](FEATURE-PARITY.md) for the full feature audit,
 component-specific controls, source locations, verification evidence and gaps.
@@ -63,6 +68,41 @@ request loss, reply cuts, timeouts and retries remain available. A lost reply
 does not undo a committed write. Unplaced legacy links retain their original
 request-only delay. Placement is not data migration or automatic geographic
 replication; bandwidth queues and TCP congestion are not modeled.
+
+## Design, experiment, diagnose and improve
+
+Open [Design for failure: spare capacity](https://nuthanreddy.github.io/system-design-simulator/?example=chaos-resilience),
+then **Chaos lab** beside the architecture toolbar. Define a steady-state p99/error
+hypothesis, targets, failure seed, probability, interval, duration, recovery window
+and bounded blast radius. Presets cover instance crashes, entire placed
+zones/regions and network partitions. The inspiration is
+[Chaos Monkey's instance-failure discipline](https://netflix.github.io/chaosmonkey/);
+this is an educational simulator, not Netflix software or a real chaos agent.
+
+**Reset and run experiment** explicitly restarts the seeded workload and saved
+manual fault schedule. A failing/no-sample baseline blocks injection. The actual
+event-clock timeline and completed-call phase measurements show fault effects
+and recovery, rather than declaring a pass from configured probabilities.
+Stop, Close or switching to manual failure testing aborts and restores only
+still-owned injected faults; manual replacements remain.
+
+Observed instance-failure violations expose a reviewed **Add a spare instance**
+remedy. Apply it, rerun and compare the retained previous phase observations
+with the current ones. The example fixes its hypothesis at 2% completion errors
+and 200 ms successful-call p99 before either run; killed in-flight calls can
+still fail. Spare capacity is neither zero-loss recovery nor zone redundancy.
+Equal seeds/settings are reproducible for a fixed design, but topology changes
+can alter subsequent shared RNG draws, so this is not an identical packet-trace
+causal comparison. Phase boundaries count calls where they finish, not isolated
+arrival cohorts. Skipped rounds and phases without successful samples are never
+called resilience passes.
+
+Versioned experiment settings survive local designs, file exports, undo and
+encoded shares; importing never starts an experiment. Runtime reports and
+previous-run comparisons are session-local, not a durable benchmark history.
+Both workbenches remain available, but this experiment engine runs in the
+individual-request simulator only. Linux resource budgets and Kubernetes
+lifecycle simulation are subsequent stages, not claimed by this release.
 
 **Hosted-service limitations:** GitHub Pages serves static files, not APIs.
 Cross-device account sync, OAuth sign-in, public leaderboards and encrypted short
@@ -119,6 +159,8 @@ With the production preview running and Microsoft Edge installed:
 ```powershell
 bun run smoke:site
 bun run smoke:cache
+bun run smoke:network
+bun run smoke:chaos
 ```
 
 The smoke harness uses existing Playwright tooling and an isolated browser

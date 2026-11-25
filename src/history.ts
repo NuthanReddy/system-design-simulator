@@ -166,7 +166,8 @@ function faultsEqual(
 function runEqual(a: Topology, b: Topology): boolean {
   return (
     (sanitizeSeed(a.seed) ?? DEFAULT_SEED) === (sanitizeSeed(b.seed) ?? DEFAULT_SEED) &&
-    faultsEqual(a.faults, b.faults)
+    faultsEqual(a.faults, b.faults) &&
+    JSON.stringify(a.chaos) === JSON.stringify(b.chaos)
   );
 }
 
@@ -507,6 +508,10 @@ function sameStructure(a: Topology, b: Topology): boolean {
  * that threw away the running simulation would be worse than no undo.
  */
 export function syncEngine(engine: EngineLike, from: Topology, to: Topology): void {
+  if (JSON.stringify(from.chaos) !== JSON.stringify(to.chaos)) {
+    engine.setTopology(to);
+    return;
+  }
   if (sameStructure(from, to)) {
     for (let i = 0; i < to.nodes.length; i++) {
       const prev = from.nodes[i]!;

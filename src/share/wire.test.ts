@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NODE_KINDS } from '../clipboard';
 import type { Annotation, Note, Section } from '../sim/annotations';
 import { PRESETS, defaultConfig } from '../sim/presets';
+import { defaultChaosConfig, planChaos } from '../sim/chaos';
 import type { NodeConfig, NodeKind, SimEdge, SimNode, Topology } from '../sim/types';
 import {
   WIRE_FIELDS,
@@ -72,6 +73,43 @@ function expectRoundTrip(t: Topology): Topology {
   expect(essence(out)).toEqual(essence(t));
   return out;
 }
+
+describe('saved chaos configurations', () => {
+  it('remaps node and edge targets without starting an experiment', () => {
+    const t: Topology = {
+      nodes: [node('old-api', 'service'), node('old-db', 'db')],
+      edges: [edge('old-api', 'old-db')],
+    };
+    t.chaos = { ...defaultChaosConfig(t), targets: ['old-api'] };
+    let restored = roundTrip(t);
+    expect(restored.chaos).toEqual({ ...t.chaos, targets: [restored.nodes[0].id] });
+    t.chaos = { ...t.chaos, kind: 'network-partition', targets: [t.edges[0].id] };
+    restored = roundTrip(t);
+    expect(restored.chaos).toEqual({ ...t.chaos, targets: [restored.edges[0].id] });
+    expect(restored.faults).toBeUndefined();
+  });
+
+  it('keeps deleted targets unavailable instead of accidentally selecting regenerated IDs', () => {
+    const t: Topology = { nodes: [node('n1', 'service')], edges: [] };
+    t.chaos = { ...defaultChaosConfig(t), targets: ['n0'] };
+    const restored = roundTrip(t);
+    expect(restored.chaos?.targets).not.toContain(restored.nodes[0].id);
+    expect(planChaos(restored, restored.chaos!)).toMatchObject({ ok: false });
+  });
+
+  it('rejects invalid experiment versions rather than silently dropping the experiment', () => {
+    const t: Topology = { nodes: [node('api', 'service')], edges: [] };
+    t.chaos = defaultChaosConfig(t);
+    const bytes = packTopology(t);
+    const needle = new TextEncoder().encode('"version":1');
+    const at = bytes.findIndex((_, index) =>
+      needle.every((value, offset) => bytes[index + offset] === value),
+    );
+    expect(at).toBeGreaterThan(0);
+    bytes[at + needle.length - 1] = '9'.charCodeAt(0);
+    expect(unpackTopology(bytes)).toBeNull();
+  });
+});
 
 /* ------------------------------------------------------------------ *
  * Protocol tables
@@ -568,6 +606,18 @@ describe('determinism', () => {
       const a = packTopology(p.topology);
       const shuffled: Topology = {
         ...p.topology,
+        ...(p.topology.chaos
+          ? {
+              chaos: {
+                ...p.topology.chaos,
+                targets: p.topology.chaos.targets.map((id) =>
+                  p.topology.chaos!.kind === 'network-partition'
+                    ? `e-${id}`
+                    : `renamed-${id}`,
+                ),
+              },
+            }
+          : {}),
         nodes: p.topology.nodes.map((n) => ({
           config: Object.fromEntries(Object.entries(n.config).reverse()) as NodeConfig,
           y: n.y,

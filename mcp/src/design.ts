@@ -3,6 +3,7 @@ import { WIRE_FIELDS, WIRE_SCHEMA } from '../../src/share/wire';
 import { sanitizeAnnotations } from '../../src/sim/annotations';
 import { behaviourFor } from '../../src/sim/behaviour';
 import { sanitizeFaults } from '../../src/sim/faults';
+import { parseChaosConfig } from '../../src/sim/chaos';
 import { MAX_SEED, sanitizeSeed } from '../../src/sim/seed';
 import { defaultConfig } from '../../src/sim/presets';
 import {
@@ -255,6 +256,9 @@ export function buildTopology(input: unknown): DesignResult {
   // would fold 1.5 into some other seed and the run would not be the one
   // the design asked for.
   const seed = sanitizeSeed(body.seed);
+  const chaos = body.chaos === undefined ? undefined : parseChaosConfig(body.chaos);
+  if (chaos === null)
+    fail('`chaos` must be a valid version-1 experiment configuration.');
   if (body.seed !== undefined && seed === undefined) {
     fail(
       `\`seed\` is ${JSON.stringify(body.seed)}; use a whole number from 0 to ${MAX_SEED}.`,
@@ -272,6 +276,7 @@ export function buildTopology(input: unknown): DesignResult {
     ...(annotations.length > 0 ? { annotations } : {}),
     ...(faults.length > 0 ? { faults } : {}),
     ...(seed !== undefined ? { seed } : {}),
+    ...(chaos ? { chaos } : {}),
   };
   // Belt and braces: the same gate the app puts every stored or pasted
   // design through. Anything that passed the checks above and fails here

@@ -1,6 +1,7 @@
 import type { Annotation, AnnotationFont, Note, Section } from '../sim/annotations';
 import { ANNOTATION_FONTS, SECTION_TONE_COUNT } from '../sim/annotations';
 import { sanitizeFaults } from '../sim/faults';
+import { parseChaosConfig, type ChaosConfig } from '../sim/chaos';
 import { defaultConfig } from '../sim/presets';
 import { MAX_SEED, sanitizeSeed } from '../sim/seed';
 import type {
@@ -433,7 +434,8 @@ const SECTION_KNOWN = (1 << 6) - 1;
 /** Tail header bits: which of the optional run fields follow, in this order. */
 const TAIL_SEED = 1 << 0;
 const TAIL_FAULTS = 1 << 1;
-const TAIL_KNOWN = TAIL_SEED | TAIL_FAULTS;
+const TAIL_CHAOS = 1 << 2;
+const TAIL_KNOWN = TAIL_SEED | TAIL_FAULTS | TAIL_CHAOS;
 
 /**
  * Fault operations. Index is the wire value. Each injection is its own op,
@@ -704,20 +706,34 @@ export function packTopology(topology: Topology): Uint8Array<ArrayBuffer> {
 function packTail(w: Writer, topology: Topology, nodeIndex: Map<string, number>): void {
   const seed = sanitizeSeed(topology.seed);
   const faults = sanitizeFaults(topology.faults, topology);
+  const chaos =
+    topology.chaos === undefined ? undefined : parseChaosConfig(topology.chaos);
+  if (chaos === null) throw new WireError('invalid chaos configuration');
   let h = 0;
   if (seed !== undefined) h |= TAIL_SEED;
   if (faults.length > 0) h |= TAIL_FAULTS;
+  if (chaos) h |= TAIL_CHAOS;
   if (h === 0) return;
   w.varint(h);
   if (seed !== undefined) w.varint(seed);
-  if (faults.length === 0) return;
 
   const edgeIndex = new Map<string, number>();
   topology.edges.forEach((e, i) => {
     if (!edgeIndex.has(e.id)) edgeIndex.set(e.id, i);
   });
-  w.varint(faults.length);
-  for (const f of faults) packFault(w, f, nodeIndex, edgeIndex);
+  if (faults.length > 0) {
+    w.varint(faults.length);
+    for (const f of faults) packFault(w, f, nodeIndex, edgeIndex);
+  }
+  if (chaos) {
+    const refs = chaos.kind === 'network-partition' ? edgeIndex : nodeIndex;
+    w.str(
+      JSON.stringify({
+        ...chaos,
+        targets: chaos.targets.map((id) => refs.get(id) ?? -1),
+      }),
+    );
+  }
 }
 
 function packFault(
@@ -1020,6 +1036,7 @@ export function unpackTopology(bytes: Uint8Array): Topology | null {
       ...(annotations.length > 0 ? { annotations } : {}),
       ...(tail?.faults !== undefined ? { faults: tail.faults } : {}),
       ...(tail?.seed !== undefined ? { seed: tail.seed } : {}),
+      ...(tail?.chaos !== undefined ? { chaos: tail.chaos } : {}),
     };
   } catch (e) {
     if (e instanceof WireError) return null;
@@ -1032,11 +1049,11 @@ function unpackTail(
   r: Reader,
   nodes: readonly SimNode[],
   edges: readonly SimEdge[],
-): { seed?: number; faults?: FaultEvent[] } {
+): { seed?: number; faults?: FaultEvent[]; chaos?: ChaosConfig } {
   const h = r.varint();
   // An empty tail is never written, so one here is not a link of ours.
   if (h === 0 || h & ~TAIL_KNOWN) throw new WireError('bad tail header');
-  const out: { seed?: number; faults?: FaultEvent[] } = {};
+  const out: { seed?: number; faults?: FaultEvent[]; chaos?: ChaosConfig } = {};
   if (h & TAIL_SEED) {
     const seed = r.varint();
     if (seed > MAX_SEED) throw new WireError('seed out of range');
@@ -1048,6 +1065,26 @@ function unpackTail(
     const faults: FaultEvent[] = [];
     for (let i = 0; i < count; i++) faults.push(unpackFault(r, nodes, edges));
     out.faults = faults;
+  }
+  if (h & TAIL_CHAOS) {
+    const raw: unknown = JSON.parse(r.str());
+    if (typeof raw !== 'object' || raw === null) throw new WireError('invalid chaos');
+    const c = raw as Record<string, unknown>;
+    if (
+      !Array.isArray(c.targets) ||
+      !c.targets.every((ref) => Number.isInteger(ref) && ref >= -1)
+    )
+      throw new WireError('invalid chaos targets');
+    const refs = c.kind === 'network-partition' ? edges : nodes;
+    const targets = c.targets.map((ref: number, index: number) => {
+      if (ref === -1) return `?missing-target-${index}`;
+      const target = refs[ref];
+      if (!target) throw new WireError('missing chaos target');
+      return target.id;
+    });
+    const chaos = parseChaosConfig({ ...c, targets });
+    if (!chaos) throw new WireError('invalid chaos config');
+    out.chaos = chaos;
   }
   return out;
 }

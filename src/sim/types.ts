@@ -737,6 +737,8 @@ export interface SimEdge {
 export interface Topology {
   nodes: SimNode[];
   edges: SimEdge[];
+  /** Versioned, opt-in browser-local chaos experiment configuration; never auto-started on import. */
+  chaos?: import('./chaos').ChaosConfig;
   /**
    * Canvas notes and sections. Documentation only: the engine never reads
    * this field, annotations carry no traffic and affect no metric. Optional
@@ -1735,6 +1737,8 @@ export type EdgeState =
 
 export interface SimSnapshot {
   system: SystemStats;
+  /** The opt-in experiment's actual event/measurement history, separate from manual faults. */
+  chaos?: import('./chaos').ChaosReport;
   nodes: Record<string, NodeStats>;
   /** Recent history for sparklines, newest last. */
   history: HistoryPoint[];

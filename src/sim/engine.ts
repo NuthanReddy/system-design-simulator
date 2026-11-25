@@ -11,6 +11,13 @@ import type {
   StoreVersion,
 } from './engine-types';
 import { UnflushedWrites } from './durability';
+import {
+  planChaos,
+  type ChaosConfig,
+  type ChaosEvent,
+  type ChaosMeasurement,
+  type ChaosReport,
+} from './chaos';
 import { MinHeap, type Timed } from './heap';
 import { crossingDelay, linkProfile } from './network';
 import { OpLogRecorder, type OpLog, type OpLogOptions } from './oplog';
@@ -167,6 +174,7 @@ const EV_HERD = 11;
 /** One caller of a herd spread over a window, firing at its own moment. */
 const EV_HERD_CALLER = 12;
 const EV_NETWORK_ANSWER = 13;
+const EV_CHAOS = 14;
 
 interface Ev extends Timed {
   time: number;
@@ -1149,6 +1157,17 @@ export class Engine implements BehaviourCtx {
   private pausedCount = 0;
   /** Answers a paused caller is about to be handed, by the call that gave them. */
   private pausedAnswers = new Map<Req, ParkedEv>();
+  private chaosReport: ChaosReport | null = null;
+  private chaosGeneration = 0;
+  private chaosActive: {
+    events: ChaosEvent[];
+    counts: TallyCounts;
+    sinceMs: number;
+    exercised: boolean;
+  } | null = null;
+  private chaosOwnedNodes = new Map<string, Fault>();
+  private chaosOwnedEdges = new Map<string, number>();
+  private cutVersions = new Map<string, number>();
   private networkAnswers = new Map<Req, ParkedEv>();
   private networkTiming = new Map<
     string,
@@ -1266,6 +1285,9 @@ export class Engine implements BehaviourCtx {
   /* ---------------- public API ---------------- */
 
   setTopology(t: Topology): void {
+    this.stopChaos(
+      'Design changed. Review the remedy, then rerun the same experiment.',
+    );
     const previous = this.nodes;
     const wasDown = this.instanceCrashState();
     this.topology = cloneTopology(t);
@@ -1687,6 +1709,7 @@ export class Engine implements BehaviourCtx {
     if (this.severed.has(edgeId)) return false;
     if (!this.topology.edges.some((e) => e.id === edgeId)) return false;
     this.severed.add(edgeId);
+    this.cutVersions.set(edgeId, (this.cutVersions.get(edgeId) ?? 0) + 1);
     this.rebuildCutEdges();
     return true;
   }
@@ -1698,6 +1721,7 @@ export class Engine implements BehaviourCtx {
    */
   restoreEdge(edgeId: string): boolean {
     if (!this.severed.delete(edgeId)) return false;
+    this.cutVersions.set(edgeId, (this.cutVersions.get(edgeId) ?? 0) + 1);
     this.rebuildCutEdges();
     return true;
   }
@@ -1932,6 +1956,198 @@ export class Engine implements BehaviourCtx {
   /** The seed reset() replays from. */
   runSeed(): number {
     return this.seed;
+  }
+
+  /** Explicitly restarts the design's seeded workload and saved manual schedule. */
+  startChaos(config: ChaosConfig): { ok: true } | { ok: false; error: string } {
+    const plan = planChaos(this.topology, config);
+    if (!plan.ok) return plan;
+    if (this.chaosActive)
+      return { ok: false, error: 'Stop the active experiment first.' };
+    const previous = this.chaosReport;
+    this.reset();
+    this.chaosReport = {
+      config: plan.config,
+      workloadSeed: this.seed,
+      startedAtMs: this.now,
+      phase: 'baseline',
+      measurements: [],
+      timeline: [
+        {
+          atMs: this.now,
+          action: 'baseline',
+          targets: [],
+          detail:
+            'Seeded workload restarted. Saved manual fault schedule is retained; injection waits for a passing steady-state baseline.',
+        },
+      ],
+      ...(previous
+        ? {
+            previous: {
+              config: structuredClone(previous.config),
+              workloadSeed: previous.workloadSeed,
+              measurements: structuredClone(previous.measurements),
+            },
+          }
+        : {}),
+    };
+    this.chaosActive = {
+      events: plan.events,
+      counts: this.freshChaosCounts(),
+      sinceMs: this.now,
+      exercised: false,
+    };
+    const generation = ++this.chaosGeneration;
+    for (let i = 0; i < plan.events.length; i++) {
+      this.push(this.now + plan.events[i].atMs, EV_CHAOS, String(generation), null, i);
+    }
+    return { ok: true };
+  }
+
+  /** Only this experiment's still-owned faults are healed; manual overrides survive. */
+  stopChaos(detail = 'Stopped by user. Experiment-owned faults restored.'): void {
+    const report = this.chaosReport;
+    if (!this.chaosActive || !report) return;
+    this.captureChaosPhase();
+    const targets = this.restoreChaosFaults();
+    report.phase = 'aborted';
+    report.timeline.push({ atMs: this.now, action: 'abort', targets, detail });
+    this.chaosActive = null;
+    this.chaosGeneration++;
+  }
+
+  private freshChaosCounts(): TallyCounts {
+    return {
+      arrived: 0,
+      completed: 0,
+      failed: 0,
+      failures: {},
+      latencies: new Float64Array(TALLY_ROUTE_INITIAL),
+    };
+  }
+
+  private captureChaosPhase(): ChaosMeasurement | null {
+    const run = this.chaosActive;
+    const report = this.chaosReport;
+    if (
+      !run ||
+      !report ||
+      this.now <= run.sinceMs ||
+      report.phase === 'complete' ||
+      report.phase === 'aborted'
+    )
+      return null;
+    const c = run.counts;
+    const completed = c.completed + c.failed;
+    const latencies = c.latencies.slice(0, c.completed).sort();
+    const p99Ms =
+      c.completed > 0
+        ? latencies[Math.max(0, Math.ceil(c.completed * 0.99) - 1)]
+        : null;
+    const errorRate = completed > 0 ? c.failed / completed : 0;
+    const measurement: ChaosMeasurement = {
+      phase: report.phase,
+      fromMs: run.sinceMs,
+      toMs: this.now,
+      good: c.completed,
+      failed: c.failed,
+      errorRate,
+      p99Ms,
+      goodputRps: (c.completed * 1000) / (this.now - run.sinceMs),
+      exercised: run.exercised,
+      verdict:
+        report.phase === 'fault' && !run.exercised
+          ? 'not-exercised'
+          : completed === 0
+            ? 'no-samples'
+            : errorRate > report.config.maxErrorRate ||
+                (p99Ms !== null && p99Ms > report.config.maxP99Ms)
+              ? 'fail'
+              : p99Ms === null
+                ? 'no-samples'
+                : 'pass',
+    };
+    report.measurements.push(measurement);
+    run.counts = this.freshChaosCounts();
+    run.sinceMs = this.now;
+    return measurement;
+  }
+
+  private restoreChaosFaults(): string[] {
+    const restored: string[] = [];
+    for (const [id, fault] of this.chaosOwnedNodes) {
+      if (this.faults.get(id) !== fault) continue;
+      this.clearFailure(id);
+      restored.push(id);
+    }
+    this.chaosOwnedNodes.clear();
+    for (const [id, version] of this.chaosOwnedEdges) {
+      if (this.cutVersions.get(id) !== version) continue;
+      if (this.restoreEdge(id)) restored.push(id);
+    }
+    this.chaosOwnedEdges.clear();
+    return restored;
+  }
+
+  private onChaosEvent(index: number): void {
+    const run = this.chaosActive;
+    const report = this.chaosReport;
+    const event = run?.events[index];
+    if (!run || !report || !event) return;
+    const measurement = this.captureChaosPhase();
+    if (report.phase === 'baseline' && measurement?.verdict !== 'pass') {
+      this.stopChaos(
+        'Steady-state baseline did not pass the hypothesis. No experiment faults were injected.',
+      );
+      return;
+    }
+    if (event.action === 'inject') {
+      const applied: string[] = [];
+      for (const id of event.targets) {
+        if (report.config.kind === 'network-partition') {
+          if (this.cutEdges.has(id) || !this.cutEdge(id)) continue;
+          this.chaosOwnedEdges.set(id, this.cutVersions.get(id)!);
+        } else {
+          if (this.faults.has(id)) continue;
+          if (
+            !this.injectFailure(
+              id,
+              report.config.kind === 'instance-crash' ? 'crash-instance' : 'crash',
+            )
+          )
+            continue;
+          const fault = this.faults.get(id);
+          if (!fault) continue;
+          this.chaosOwnedNodes.set(id, fault);
+        }
+        applied.push(id);
+      }
+      report.phase = 'fault';
+      run.exercised = applied.length > 0;
+      report.timeline.push({
+        atMs: this.now,
+        action: applied.length > 0 ? 'inject' : 'skip',
+        targets: applied,
+        detail:
+          applied.length > 0
+            ? `Round ${event.round + 1}: ${report.config.kind}; only listed targets are experiment-owned.`
+            : 'Probability skipped this round, or targets already had manual faults. Not a resilience pass.',
+      });
+    } else {
+      const restored = this.restoreChaosFaults();
+      report.timeline.push({
+        atMs: this.now,
+        action: event.action,
+        targets: restored,
+        detail:
+          event.action === 'restore'
+            ? 'Restored still-owned experiment faults; manual replacements remain. Observing recovery.'
+            : 'Post-fault recovery observation completed. A sample is not a universal resilience proof.',
+      });
+      report.phase = event.action === 'complete' ? 'complete' : 'recovery';
+      run.exercised = false;
+      if (event.action === 'complete') this.chaosActive = null;
+    }
   }
 
   /* ---------------- tally ---------------- *
@@ -2521,6 +2737,7 @@ export class Engine implements BehaviourCtx {
 
     return {
       system,
+      ...(this.chaosReport ? { chaos: this.chaosReport } : {}),
       nodes: nodeOut,
       history: this.history,
       edgeFlow: edgeOut,
@@ -2708,6 +2925,9 @@ export class Engine implements BehaviourCtx {
   }
 
   reset(): void {
+    this.stopChaos('Simulation reset.');
+    this.chaosReport = null;
+    this.cutVersions.clear();
     this.rng = new Rng(this.seed);
     this.now = 0;
     this.storeVersions.clear();
@@ -2967,6 +3187,10 @@ export class Engine implements BehaviourCtx {
   /* ---------------- event dispatch ---------------- */
 
   private dispatch(ev: Ev): void {
+    if (ev.kind === EV_CHAOS) {
+      if (ev.nodeId === String(this.chaosGeneration)) this.onChaosEvent(ev.token);
+      return;
+    }
     const state = this.nodes.get(ev.nodeId);
     if (!state) {
       this.dispatchOrphan(ev);
@@ -4577,6 +4801,10 @@ export class Engine implements BehaviourCtx {
       }
       // Root request measured at the client.
       const total = this.now - req.rootStartMs;
+      if (this.chaosActive) {
+        if (ok) tallyLatency(this.chaosActive.counts, total);
+        else tallyFailure(this.chaosActive.counts, reason);
+      }
       if (req.trace) {
         // Deepest first would be arbitrary; ordering by depth then by the
         // moment each hop finished gives the reader the path in the order
@@ -5971,5 +6199,6 @@ function cloneTopology(t: Topology): Topology {
   return {
     nodes: t.nodes.map((n) => ({ ...n, config: { ...n.config } })),
     edges: t.edges.map((e) => ({ ...e })),
+    ...(t.chaos ? { chaos: structuredClone(t.chaos) } : {}),
   };
 }

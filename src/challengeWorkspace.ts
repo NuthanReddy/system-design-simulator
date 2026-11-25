@@ -3,6 +3,7 @@ import { judgedTopology, startDesign } from './sim/judge';
 import { isNote, sanitizeAnnotations } from './sim/annotations';
 import { sanitizeFaults } from './sim/faults';
 import { sanitizeSeed } from './sim/seed';
+import { parseChaosConfig } from './sim/chaos';
 import type { Topology } from './sim/types';
 import { isTopology } from './clipboard';
 
@@ -109,6 +110,7 @@ function cleanTopology(raw: unknown): Topology | null {
     ...(annotations.length > 0 ? { annotations } : {}),
     ...(faults.length > 0 ? { faults } : {}),
     ...(seed !== undefined ? { seed } : {}),
+    ...(raw.chaos !== undefined ? { chaos: parseChaosConfig(raw.chaos)! } : {}),
   };
 }
 

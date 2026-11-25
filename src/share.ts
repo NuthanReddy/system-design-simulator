@@ -2,6 +2,7 @@ import { isTopology } from './clipboard';
 import { sanitizeAnnotations } from './sim/annotations';
 import { sanitizeFaults } from './sim/faults';
 import { sanitizeSeed } from './sim/seed';
+import { parseChaosConfig } from './sim/chaos';
 import type { Topology, NodeKind } from './sim/types';
 import { defaultConfig } from './sim/presets';
 import { packTopology, unpackTopology } from './share/wire';
@@ -465,6 +466,8 @@ function validate(parsed: Parsed | null): ShareResult {
   // graph that just passed, and an entry pointing at nothing is dropped.
   const faults = sanitizeFaults(parsed.faults, candidate);
   const seed = sanitizeSeed(parsed.seed);
+  const chaos = parsed.chaos === undefined ? undefined : parseChaosConfig(parsed.chaos);
+  if (chaos === null) return { status: 'invalid', message: BAD_LINK };
 
   return {
     status: 'ok',
@@ -474,12 +477,14 @@ function validate(parsed: Parsed | null): ShareResult {
       ...(annotations.length > 0 ? { annotations } : {}),
       ...(faults.length > 0 ? { faults } : {}),
       ...(seed !== undefined ? { seed } : {}),
+      ...(chaos ? { chaos } : {}),
     },
   };
 }
 
 /** The loose shape a link yields before validation. */
 interface Parsed {
+  chaos?: unknown;
   nodes?: unknown;
   edges?: unknown;
   annotations?: unknown;

@@ -3,7 +3,7 @@ import { NETWORK_DEFAULTS, type LinkProfile } from '../sim/network';
 import type { NodeConfig, SimEdge, SimSnapshot } from '../sim/types';
 import { formatMs } from './format';
 
-function NetworkNumber({
+export function SimulationNumber({
   label,
   value,
   fallback = 0,
@@ -107,7 +107,7 @@ export function NetworkNodeControls({
       </p>
       {placed && (
         <div className="ins-fields">
-          <NetworkNumber
+          <SimulationNumber
             label="Region ID"
             value={config.placementRegion}
             max={999}
@@ -115,7 +115,7 @@ export function NetworkNodeControls({
             unit=""
             onChange={(placementRegion) => onChange({ placementRegion })}
           />
-          <NetworkNumber
+          <SimulationNumber
             label="Zone ID"
             value={config.placementZone}
             max={999}
@@ -125,7 +125,7 @@ export function NetworkNodeControls({
           />
           {(Object.keys(NETWORK_DEFAULTS) as (keyof typeof NETWORK_DEFAULTS)[]).map(
             (field) => (
-              <NetworkNumber
+              <SimulationNumber
                 key={field}
                 label={
                   {
@@ -174,25 +174,25 @@ export function NetworkEdgeControls({
         Old unplaced links delay requests only.
       </p>
       <div className="ins-fields">
-        <NetworkNumber
+        <SimulationNumber
           label="Request delay override"
           value={edge.latencyMs}
           fallback={profile.requestMs}
           onChange={(latencyMs) => onChange({ latencyMs })}
         />
-        <NetworkNumber
+        <SimulationNumber
           label="Reply delay override"
           value={edge.responseLatencyMs}
           fallback={profile.responseMs}
           onChange={(responseLatencyMs) => onChange({ responseLatencyMs })}
         />
-        <NetworkNumber
+        <SimulationNumber
           label="Link jitter override"
           value={edge.jitterMs}
           fallback={profile.jitterMs}
           onChange={(jitterMs) => onChange({ jitterMs })}
         />
-        <NetworkNumber
+        <SimulationNumber
           label="Reply loss"
           value={(edge.responseLossRate ?? 0) * 100}
           max={100}

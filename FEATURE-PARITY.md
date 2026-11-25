@@ -38,8 +38,8 @@ Status notation:
 | Faults          | Crash/restart, instance failure, slow/stall where meaningful, node and connection failure controls, repair, fault history/replay and reversible experiments.                                                                      | `src/components/FaultControls.tsx`, `src/components/faultWiring.ts`; Source/test; Browser database crash.                                                                |
 | Correctness     | Payment/write workloads; duplicate charge, acknowledged write loss and read-your-own-write goals; idempotency/durability/replication/consistency controls where applicable; first violating request traces.                       | `src/sim/`, `src/components/Inspector.tsx`, `src/breakitJob.ts`; Source/test.                                                                                            |
 | Failure search  | “Can you break it?” searches counterexamples; “Find the problem” provides measured bottleneck feedback; experiment replay/undo.                                                                                                   | `src/useBreakSearch.ts`, `src/learn/finding.ts`, `src/learn/FindProblem.tsx`; Source/test.                                                                               |
-| Guided learning | Four-step onboarding tour, per-example tasks, progress/badges, “What happened” timeline and a 50-step learning path (26 examples, 18 challenges, 6 incidents). | `src/learn/`, `src/content/learningPath.ts`; retained content plus measured cache-policy and geographic-latency exercises. |
-| Catalogs | All original 24 examples plus Cache policies and freshness and Zones, regions and network faults, 18 challenges and 6 historical incident stories, including watch/fix flows, budgets/goals and challenge-locked fields. | `src/sim/presets.ts`, `src/sim/challenges.ts`, `src/content/`. |
+| Guided learning | Four-step onboarding tour, per-example tasks, progress/badges, “What happened” timeline and a 51-step learning path (27 examples, 18 challenges, 6 incidents).                                                                    | `src/learn/`, `src/content/learningPath.ts`; retained content plus measured cache, geographic-latency and failure/resilience exercises.                                  |
+| Catalogs        | All original 24 examples plus Cache policies and freshness and Zones, regions and network faults, 18 challenges and 6 historical incident stories, including watch/fix flows, budgets/goals and challenge-locked fields.          | `src/sim/presets.ts`, `src/sim/challenges.ts`, `src/content/`.                                                                                                           |
 | Saved designs   | Autosave, named local designs, versioned design serialization, import/export `.breakscale`, supported fragment links and full-browser backup/restore.                                                                             | `src/savedDesigns.ts`, `src/share/`, `src/components/Settings.tsx`; Source/test; Browser fragment share survives navigation and reload.                                  |
 | Exports         | Diagram SVG/PNG and design file export, share controls. Encoded fragment links work without upload; large diagrams can exceed the 2,000-character URL limit and require file export.                                              | `src/share/`, `src/components/Settings.tsx`; Source/test; Browser small fragment link.                                                                                   |
 | Presentation    | Reduced-chrome presentation mode, component explanation and crash/slow/repair keys.                                                                                                                                               | `src/App.tsx`; Browser Shift+P and Stop presenting. Escape is not the presentation exit shortcut.                                                                        |
@@ -69,41 +69,41 @@ replica `freshReads` (route lagging reads to the primary), and disk-backed
 `flushEveryMs` (durability/flush timing). Fault actions, vendor instance specs,
 derived headroom and component-specific live statistics remain available.
 
-| Palette component  | Kind           | Primary tuning controls                                                                                        |
-| ------------------ | -------------- | -------------------------------------------------------------------------------------------------------------- |
-| Client             | `client`       | `rps`, `traffic`, `trafficPeriodS`, `burstSize`, `herdSize`, `herdSpreadMs`, `keySkew`, `timeoutMs`, `retries` |
-| Load balancer      | `lb`           | `instances`, `capacity`, `serviceMs`, `queueLimit`                                                             |
-| Service            | `service`      | `instances`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`, `errorRate`, `timeoutMs`, `retries`           |
+| Palette component  | Kind           | Primary tuning controls                                                                                                                                                                           |
+| ------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Client             | `client`       | `rps`, `traffic`, `trafficPeriodS`, `burstSize`, `herdSize`, `herdSpreadMs`, `keySkew`, `timeoutMs`, `retries`                                                                                    |
+| Load balancer      | `lb`           | `instances`, `capacity`, `serviceMs`, `queueLimit`                                                                                                                                                |
+| Service            | `service`      | `instances`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`, `errorRate`, `timeoutMs`, `retries`                                                                                              |
 | Cache              | `cache`        | Legacy `hitRate`; opt-in `cacheReadPolicy`, `cacheWritePolicy`, `readFraction`, `cacheTtlMs`, `cacheInvalidationMs`, `cacheStaleMs`, `flushDelayMs`; shared instance/slot/service/queue controls. |
-| Database           | `db`           | `readFraction`, `instances`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`, `lockMs`, `errorRate`         |
-| Queue              | `queue`        | `queueLimit`, `serviceMs`                                                                                      |
-| Worker             | `worker`       | `instances`, `capacity`, `serviceMs`, `serviceCv`, `errorRate`                                                 |
-| Read replicas      | `replica`      | `replicaCount`, `replicationLagMs`, `readFraction`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`         |
-| Sharded store      | `shard`        | `shardCount`, `shardCapacity`, `hotKeyFraction`, `serviceMs`, `serviceCv`, `queueLimit`                        |
-| Autoscaler         | `autoscaler`   | `targetUtil`, `minCapacity`, `maxCapacity`, `cooldownMs`, `scaleStepPct`, `warmupMs`                           |
-| Region             | `region`       | `regions`, `activeRegion`, `failoverMs`                                                                        |
-| CDN                | `cdn`          | `hitRate`, `instances`, `capacity`, `serviceMs`, `queueLimit`                                                  |
-| Rate limiter       | `ratelimiter`  | `rateLimitRps`, `burst`                                                                                        |
-| Circuit breaker    | `breaker`      | `errorThreshold`, `windowMs`, `openMs`, `halfOpenProbes`                                                       |
-| Object storage     | `objectstore`  | `prefixRps`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`, `errorRate`                                   |
-| Search index       | `searchindex`  | `readFraction`, `indexMs`, `indexLagMs`, `instances`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`       |
-| Time-series store  | `timeseriesdb` | `rangeQueryFraction`, `rangeQueryMs`, `instances`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`          |
-| Graph database     | `graphdb`      | `traversalDepth`, `instances`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`                              |
-| Cold storage       | `coldstorage`  | `capacity`, `serviceMs`, `serviceCv`, `queueLimit`                                                             |
-| Vector database    | `vectordb`     | `indexSizeK`, `recallTarget`, `instances`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`                  |
-| Stream broker      | `streambroker` | `partitions`, `queueLimit`, `serviceMs`                                                                        |
-| Pub-sub topic      | `pubsub`       | `serviceMs`; subscribers and amplification are determined by wiring                                            |
-| WebSocket gateway  | `websocket`    | `connectionMs`, `instances`, `capacity`, `serviceMs`, `serviceCv`                                              |
-| API gateway        | `apigateway`   | `rateLimitRps`, `burst`, `authFailRate`, `instances`, `capacity`, `serviceMs`, `queueLimit`                    |
-| Sidecar proxy      | `sidecar`      | `outlierAfter`, `openMs`, `retries`, `timeoutMs`, `instances`, `capacity`, `serviceMs`, `queueLimit`           |
-| Lambda             | `lambda`       | `coldStartMs`, `keepWarmMs`, `maxConcurrency`, `serviceMs`, `serviceCv`, `errorRate`                           |
-| Cron job           | `cron`         | `intervalMs`, `batchSize`                                                                                      |
-| Bulkhead           | `bulkhead`     | `bulkheadMax`, `bulkheadMode`, `acquireQueueMax`, `acquireTimeoutMs`                                           |
-| Retry queue        | `retryqueue`   | `retries`, `timeoutMs`, `instances`, `capacity`, `serviceMs`, `queueLimit`                                     |
-| Transcoder         | `transcoder`   | `renditions`, `instances`, `capacity`, `serviceMs`, `serviceCv`, `errorRate`, `queueLimit`                     |
-| Edge compute       | `edgecompute`  | `edgeShare`, `cpuMsCap`, `instances`, `capacity`, `serviceMs`, `queueLimit`                                    |
-| Write-behind cache | `writebehind`  | `flushDelayMs`, `capacity`, `serviceMs`, `queueLimit`                                                          |
-| Load shedder       | `loadshedder`  | `rateLimitRps`, `burst`, `lowPriorityShare`, `priorityReserve`                                                 |
+| Database           | `db`           | `readFraction`, `instances`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`, `lockMs`, `errorRate`                                                                                            |
+| Queue              | `queue`        | `queueLimit`, `serviceMs`                                                                                                                                                                         |
+| Worker             | `worker`       | `instances`, `capacity`, `serviceMs`, `serviceCv`, `errorRate`                                                                                                                                    |
+| Read replicas      | `replica`      | `replicaCount`, `replicationLagMs`, `readFraction`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`                                                                                            |
+| Sharded store      | `shard`        | `shardCount`, `shardCapacity`, `hotKeyFraction`, `serviceMs`, `serviceCv`, `queueLimit`                                                                                                           |
+| Autoscaler         | `autoscaler`   | `targetUtil`, `minCapacity`, `maxCapacity`, `cooldownMs`, `scaleStepPct`, `warmupMs`                                                                                                              |
+| Region             | `region`       | `regions`, `activeRegion`, `failoverMs`                                                                                                                                                           |
+| CDN                | `cdn`          | `hitRate`, `instances`, `capacity`, `serviceMs`, `queueLimit`                                                                                                                                     |
+| Rate limiter       | `ratelimiter`  | `rateLimitRps`, `burst`                                                                                                                                                                           |
+| Circuit breaker    | `breaker`      | `errorThreshold`, `windowMs`, `openMs`, `halfOpenProbes`                                                                                                                                          |
+| Object storage     | `objectstore`  | `prefixRps`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`, `errorRate`                                                                                                                      |
+| Search index       | `searchindex`  | `readFraction`, `indexMs`, `indexLagMs`, `instances`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`                                                                                          |
+| Time-series store  | `timeseriesdb` | `rangeQueryFraction`, `rangeQueryMs`, `instances`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`                                                                                             |
+| Graph database     | `graphdb`      | `traversalDepth`, `instances`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`                                                                                                                 |
+| Cold storage       | `coldstorage`  | `capacity`, `serviceMs`, `serviceCv`, `queueLimit`                                                                                                                                                |
+| Vector database    | `vectordb`     | `indexSizeK`, `recallTarget`, `instances`, `capacity`, `serviceMs`, `serviceCv`, `queueLimit`                                                                                                     |
+| Stream broker      | `streambroker` | `partitions`, `queueLimit`, `serviceMs`                                                                                                                                                           |
+| Pub-sub topic      | `pubsub`       | `serviceMs`; subscribers and amplification are determined by wiring                                                                                                                               |
+| WebSocket gateway  | `websocket`    | `connectionMs`, `instances`, `capacity`, `serviceMs`, `serviceCv`                                                                                                                                 |
+| API gateway        | `apigateway`   | `rateLimitRps`, `burst`, `authFailRate`, `instances`, `capacity`, `serviceMs`, `queueLimit`                                                                                                       |
+| Sidecar proxy      | `sidecar`      | `outlierAfter`, `openMs`, `retries`, `timeoutMs`, `instances`, `capacity`, `serviceMs`, `queueLimit`                                                                                              |
+| Lambda             | `lambda`       | `coldStartMs`, `keepWarmMs`, `maxConcurrency`, `serviceMs`, `serviceCv`, `errorRate`                                                                                                              |
+| Cron job           | `cron`         | `intervalMs`, `batchSize`                                                                                                                                                                         |
+| Bulkhead           | `bulkhead`     | `bulkheadMax`, `bulkheadMode`, `acquireQueueMax`, `acquireTimeoutMs`                                                                                                                              |
+| Retry queue        | `retryqueue`   | `retries`, `timeoutMs`, `instances`, `capacity`, `serviceMs`, `queueLimit`                                                                                                                        |
+| Transcoder         | `transcoder`   | `renditions`, `instances`, `capacity`, `serviceMs`, `serviceCv`, `errorRate`, `queueLimit`                                                                                                        |
+| Edge compute       | `edgecompute`  | `edgeShare`, `cpuMsCap`, `instances`, `capacity`, `serviceMs`, `queueLimit`                                                                                                                       |
+| Write-behind cache | `writebehind`  | `flushDelayMs`, `capacity`, `serviceMs`, `queueLimit`                                                                                                                                             |
+| Load shedder       | `loadshedder`  | `rateLimitRps`, `burst`, `lowPriorityShare`, `priorityReserve`                                                                                                                                    |
 
 ### Complete simulator catalog
 
@@ -187,19 +187,19 @@ and settings were observed; no reference account login or public submission
 was performed. The imported source, not marketing claims alone, established the
 inventory.
 
-| Check                           | Observed outcome                                                                                                                                                                  |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Simulator suite                 | 201 files, 3,414 tests passed, including the personal Worker checks.                                                                                                               |
-| Navigation / backup / sharing   | 5 files, 57 targeted tests passed.                                                                                                                                               |
-| Learning model selftest         | 194 passed, 0 failed.                                                                                                                                                             |
-| Learning content runner         | 82 problems, 41 lessons, 93 designs; all 82 first designs pass; no content issues.                                                                                                |
-| Production build                | TypeScript, Vite and learning esbuild release succeed; both compiled apps and reading pages exist in `dist`. Vite reports a large preserved app chunk.                            |
-| Lint                            | Exit 0; imported learning source still produces existing warnings. This is not a warning-free refactor.                                                                           |
-| Local compiled browser smoke    | Headless Edge in a fresh, visible isolated context; zero uncaught page errors and zero failing same-site asset responses.                                                         |
-| Overload / failure              | Representative run: baseline p99 about 139ms; at 100x load p99 about 540ms and 96% failing; crashed database gives no replies and 100% failing. Exact synthetic timings can vary. |
-| Replay                          | Full-day score, stars and itemized monthly cost deep-equal after reset of the same graph. Initial warmup has different demand and is not compared as an identical workload.       |
-| Complete interview              | Candidate questions/requirements/estimates, advisory clock, one simulation, run-specific defense, committed replay predictions and saved local interview report exercised.        |
-| Paths / persistence             | Root `?example=single-server`, encoded share/reload, presentation, workbench navigation, practice/learn/settings, glossary/privacy and two-week guide exercised.                  |
+| Check                         | Observed outcome                                                                                                                                                                  |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Simulator suite               | 201 files, 3,414 tests passed, including the personal Worker checks.                                                                                                              |
+| Navigation / backup / sharing | 5 files, 57 targeted tests passed.                                                                                                                                                |
+| Learning model selftest       | 194 passed, 0 failed.                                                                                                                                                             |
+| Learning content runner       | 82 problems, 41 lessons, 93 designs; all 82 first designs pass; no content issues.                                                                                                |
+| Production build              | TypeScript, Vite and learning esbuild release succeed; both compiled apps and reading pages exist in `dist`. Vite reports a large preserved app chunk.                            |
+| Lint                          | Exit 0; imported learning source still produces existing warnings. This is not a warning-free refactor.                                                                           |
+| Local compiled browser smoke  | Headless Edge in a fresh, visible isolated context; zero uncaught page errors and zero failing same-site asset responses.                                                         |
+| Overload / failure            | Representative run: baseline p99 about 139ms; at 100x load p99 about 540ms and 96% failing; crashed database gives no replies and 100% failing. Exact synthetic timings can vary. |
+| Replay                        | Full-day score, stars and itemized monthly cost deep-equal after reset of the same graph. Initial warmup has different demand and is not compared as an identical workload.       |
+| Complete interview            | Candidate questions/requirements/estimates, advisory clock, one simulation, run-specific defense, committed replay predictions and saved local interview report exercised.        |
+| Paths / persistence           | Root `?example=single-server`, encoded share/reload, presentation, workbench navigation, practice/learn/settings, glossary/privacy and two-week guide exercised.                  |
 
 `tools/smoke-site.mjs` is a reproducible check, not a claim that every toolbar
 combination and all 82 problem paths were clicked. Upstream learning's separate
@@ -302,9 +302,55 @@ work continued; removing loss restored them. Live placement labels and
 encoded-share reload were checked. The cache browser suite was rerun on
 the geographic build; both browser runs reported no page/asset errors.
 
+## Browser-local chaos design workflow
+
+**Unreleased local checkpoint, not yet on GitHub Pages.** The new review gate
+is recorded in [IMPLEMENTATION-ROADMAP.md](IMPLEMENTATION-ROADMAP.md).
+
+**Chaos lab** is a non-modal workbench beside the architecture, with a
+discoverable **Design for failure: spare capacity** example, guided task and
+learning-path entry (`?example=chaos-resilience`). Configuration includes
+explicit component/connection targets or complete placed region/zone,
+independent fault seed, probability per round, non-overlapping timing,
+duration, recovery observation and a maximum component-fleet/connection bound.
+A complete domain exceeding that bound is rejected, never silently truncated.
+Domain failures affect all replicas in their targeted fleets.
+
+An explicit **Reset and run experiment** gates injection on actual baseline
+completion errors and successful-call p99. Actual engine-clock events and
+phase completion counters report baseline, faults and recovery. Skipped
+injections are `not-exercised`; no successful latency samples are `no-samples`,
+not passes. Stop/Close/abort restores only still-owned fault objects/cuts;
+manual replacements and manually restored-and-recut connections survive.
+
+Reproduced instance-failure hypothesis violations identify injected targets and
+offer a user-reviewed spare-capacity remedy, including cost/failure-domain
+tradeoffs. Reruns retain previous measurements and explicitly disclose whether
+seeds/settings match. The example uses an unchanged 2% error / 200 ms p99
+hypothesis across the comparison: a killed in-flight request can still fail,
+so spare capacity does not imply zero loss. Candidates are not universal fixes;
+zone/region/network findings provide concrete topology/configuration guidance,
+not an unverified auto-rewrite or optimal-design claim.
+
+Settings use an optional version-1 configuration in the existing append-only
+share tail, file/shelf validation and undo history. Node/edge targets are
+remapped on sharing; deleted targets remain unavailable instead of accidentally
+retargeting regenerated IDs. Import never auto-starts. Runtime reports and the
+previous comparison are not persisted. Source:
+`src/sim/chaos.ts`, `src/sim/engine.ts`, `src/components/ChaosWorkbench.tsx`;
+focused lifecycle/persistence tests and `tools/smoke-chaos.mjs` cover the workflow.
+
+Limits: only the primary individual-request engine; fixed-design seeded replay
+is deterministic, but topology edits can change later shared workload/service
+RNG consumption, so matching seeds are not identical arrival/key/packet traces.
+Phase boundaries count calls where they finish, not isolated arrival cohorts.
+No destructive infrastructure access, backend, agents, automatic data
+replication or production resilience certification. Inspired by the official
+[Chaos Monkey overview](https://netflix.github.io/chaosmonkey/), not a copy of
+Netflix branding or a claim that every preset is a Chaos Monkey feature.
+
 **Subsequent requested stages (not claimed implemented by these extensions):**
-scoped seeded chaos with baseline/hypothesis and recovery comparison; broader
-evidence-backed diagnosis/remedies; Linux scoped resource budgets and
+broader evidence-backed diagnosis/remedies; Linux scoped resource budgets and
 Kubernetes scheduling/readiness/resource behavior. Existing manual network
 faults, Region failover, autoscaling and fleet-card rendering remain present.
 No actual infrastructure, Linux tuning, cluster provisioning or paid hosting

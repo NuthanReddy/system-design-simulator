@@ -13,6 +13,7 @@
     "smoke:site": "node tools/smoke-site.mjs",
     "smoke:cache": "node tools/smoke-cache.mjs",
     "smoke:network": "node tools/smoke-network.mjs",
+    "smoke:chaos": "node tools/smoke-chaos.mjs",
     "smoke:hosted": "node tools/smoke-hosted.mjs",
     "test": "vitest run",
     "test:watch": "vitest",

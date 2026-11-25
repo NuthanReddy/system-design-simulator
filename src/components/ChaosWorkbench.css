@@ -1,0 +1,66 @@
+.chaos-toolbar-short {
+  display: none;
+}
+@media (max-width: 600px) {
+  .chaos-toolbar-long {
+    display: none;
+  }
+  .chaos-toolbar-short {
+    display: inline;
+  }
+}
+.chaos-workbench fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: var(--sp-3);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--r-md);
+}
+.chaos-workbench legend,
+.chaos-workbench h3 {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-med);
+}
+.chaos-choice,
+.chaos-targets label {
+  display: flex;
+  gap: var(--sp-2);
+  margin-block: var(--sp-2);
+  font-size: var(--fs-sm);
+}
+.chaos-choice {
+  flex-direction: column;
+}
+.chaos-choice select {
+  width: 100%;
+}
+.chaos-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.chaos-table-wrap {
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.chaos-table {
+  width: 100%;
+  font-size: var(--fs-sm);
+  border-collapse: collapse;
+}
+.chaos-table caption {
+  text-align: left;
+  color: var(--text-muted);
+}
+.chaos-table th,
+.chaos-table td {
+  text-align: left;
+  padding: var(--sp-1);
+  border-bottom: var(--bw) solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.chaos-timeline {
+  margin: 0;
+  padding-left: var(--sp-4);
+  font-size: var(--fs-sm);
+}

@@ -25,6 +25,8 @@ import type {
   Topology,
 } from './sim/types';
 import { useCoarsePointer } from './useCoarsePointer';
+import type { ChaosConfig } from './sim/chaos';
+import { ChaosWorkbench } from './components/ChaosWorkbench';
 import { useGithubStars, useCountUp, formatStars } from './useGithubStars';
 import { useBarFit } from './useBarFit';
 import { SpeedMeter, advanceAtSpeed, shortfall, stepSpeed, type Speed } from './speed';
@@ -1113,6 +1115,7 @@ export default function App() {
   const [challengesOpen, setChallengesOpen] = useState(false);
   /** "Can you break it?" is open. Only in the reader's own workspace. */
   const [breakOpen, setBreakOpen] = useState(false);
+  const [chaosOpen, setChaosOpen] = useState(false);
   /** The real incident whose panel is open, by id. Only in the reader's own workspace. */
   const [incidentId, setIncidentId] = useState<string | null>(null);
   const [pathOpen, setPathOpen] = useState(false);
@@ -2099,6 +2102,19 @@ export default function App() {
           edge.id === edgeId ? { ...edge, ...patch } : edge,
         ),
       };
+      topoLiveRef.current = next;
+      setTopology(next);
+      engine.setTopology(next);
+      setSnapshot(engine.snapshot());
+      setRoutes(engine.routes());
+    },
+    [engine, history],
+  );
+
+  const handleChaosConfig = useCallback(
+    (chaos: ChaosConfig) => {
+      history.touch('chaos experiment settings', snapRef.current);
+      const next = { ...topoLiveRef.current, chaos };
       topoLiveRef.current = next;
       setTopology(next);
       engine.setTopology(next);
@@ -4137,10 +4153,14 @@ export default function App() {
   const handleToggleBreak = useCallback(() => {
     if (breakShown) handleCloseBreak();
     else {
+      engine.stopChaos(
+        'Switched to manual failure testing. Experiment-owned faults restored.',
+      );
+      setChaosOpen(false);
       setBreakOpen(true);
       setIncidentId(null);
     }
-  }, [breakShown, handleCloseBreak]);
+  }, [engine, breakShown, handleCloseBreak]);
   /* ---------------- real incidents ---------------- */
 
   /** Bumped when a card is opened, to move focus to the panel. */
@@ -5259,6 +5279,35 @@ export default function App() {
               Settings. Sending a design to someone is a thing people want
               to do often, and a feature nobody can find has not shipped. */}
           {/* Hidden inside a brief, which owns its faults and its check. */}
+          {!challenge && (
+            <button
+              type="button"
+              className="btn app-share-btn"
+              aria-label="Chaos workbench"
+              aria-expanded={chaosOpen}
+              disabled={breakBlocked !== null}
+              onClick={() => {
+                if (chaosOpen) {
+                  engine.stopChaos(
+                    'Workbench closed. Experiment-owned faults restored.',
+                  );
+                  setSnapshot(engine.snapshot());
+                } else {
+                  if (breakShown) handleCloseBreak();
+                  else setBreakOpen(false);
+                  if (taskShown) exampleTask.setHidden(taskView.task.presetId, true);
+                }
+                setChaosOpen(!chaosOpen);
+              }}
+            >
+              <span className="chaos-toolbar-long" aria-hidden="true">
+                Chaos lab
+              </span>
+              <span className="chaos-toolbar-short" aria-hidden="true">
+                Chaos
+              </span>
+            </button>
+          )}
           {challenge ? null : (
             <button
               type="button"
@@ -5363,7 +5412,7 @@ export default function App() {
           (libraryOpen ? ' has-library' : '') +
           (inspectorVisible ? ' has-inspector' : '') +
           (metricsVisible ? ' has-metrics' : '') +
-          (challenge || breakShown || incident ? ' has-challenge' : '') +
+          (challenge || breakShown || incident || chaosOpen ? ' has-challenge' : '') +
           (taskOpen ? ' has-task' : '')
         }
         /* The three panel sizes, written here because .app-body is where the
@@ -5591,6 +5640,39 @@ export default function App() {
                 onSheetResize={handleSheetResize}
               />
             ) : null}
+            {chaosOpen && !challenge && (
+              <ChaosWorkbench
+                topology={topology}
+                report={snapshot?.chaos}
+                workloadSeed={engine.runSeed()}
+                onConfig={handleChaosConfig}
+                onStart={(config) => {
+                  handleChaosConfig(config);
+                  const result = engine.startChaos(config);
+                  if (result.ok) {
+                    resetLostRate();
+                    setSnapshot(engine.snapshot());
+                    setRoutes(engine.routes());
+                    setFinding(null);
+                    setRunning(true);
+                    runningRef.current = true;
+                  }
+                  return result;
+                }}
+                onStop={() => {
+                  engine.stopChaos();
+                  setSnapshot(engine.snapshot());
+                }}
+                onClose={() => {
+                  engine.stopChaos(
+                    'Workbench closed. Experiment-owned faults restored.',
+                  );
+                  setSnapshot(engine.snapshot());
+                  setChaosOpen(false);
+                }}
+                onSpare={(id) => handleConfigChange(id, { instances: 2 })}
+              />
+            )}
             {breakShown ? (
               <BreakPanel
                 search={breakPanelSearch}
