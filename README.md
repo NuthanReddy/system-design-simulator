@@ -71,8 +71,10 @@ replication; bandwidth queues and TCP congestion are not modeled.
 
 ## Design, experiment, diagnose and improve
 
-Open [Design for failure: spare capacity](https://nuthanreddy.github.io/system-design-simulator/?example=chaos-resilience),
-then **Chaos lab** beside the architecture toolbar. Define a steady-state p99/error
+**Unreleased local workflow:** run this working branch, select **Examples >
+Design for failure: spare capacity**, then **Chaos lab** beside the architecture
+toolbar. This example is not available on the public Pages release yet.
+Define a steady-state p99/error
 hypothesis, targets, failure seed, probability, interval, duration, recovery window
 and bounded blast radius. Presets cover instance crashes, entire placed
 zones/regions and network partitions. The inspiration is
@@ -102,7 +104,9 @@ encoded shares; importing never starts an experiment. Runtime reports and
 previous-run comparisons are session-local, not a durable benchmark history.
 Both workbenches remain available, but this experiment engine runs in the
 individual-request simulator only. Linux resource budgets and Kubernetes
-lifecycle simulation are subsequent stages, not claimed by this release.
+lifecycle simulation are subsequent stages, not implemented in this checkpoint.
+The current lab verdict covers completion errors and successful-call p99 only,
+not payment correctness, data safety or message delivery guarantees.
 
 **Hosted-service limitations:** GitHub Pages serves static files, not APIs.
 Cross-device account sync, OAuth sign-in, public leaderboards and encrypted short

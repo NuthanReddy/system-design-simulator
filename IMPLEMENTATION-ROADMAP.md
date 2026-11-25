@@ -1,0 +1,310 @@
+# Design, chaos and diagnosis: phased implementation plan
+
+## Status and release boundary
+
+The public cache/geography release is commit
+`5309508db0d60a969e1455e0eb1c858e5b8f62eb`:
+https://nuthanreddy.github.io/system-design-simulator/.
+
+The current working branch also contains an **unreleased** seeded chaos
+workbench, versioned experiment settings, event-clock lifecycle, measured
+baseline/fault/recovery outcomes, and a reviewed spare-capacity example.
+Local verification is not a Pages deployment. Do not describe that code or
+the proposed Linux/Kubernetes models below as already live.
+
+The newly requested gate applies before phase advancement: independent
+`gemini-4-carbon` and the user's intended **Astra6.1** reviews, accepted findings
+fixed, and relevant evidence rerun. No exact, confirmed Astra6.1 model is
+available in the exposed model list. No substitution or waiver is authorized.
+Phase 0 can deliver the audits, plan and available Carbon review; **phase 1 and
+publication of newly gated implementation remain blocked on the second review**.
+
+The runtime checkpoint is local-only commit
+`9103c2f5687a4da9b9913fcf790c891b17b97ca6`. Deliver the partial plan as document
+attachments, not by pushing this branch or its ancestors to `main`: every
+`main` push triggers Pages. No runtime branch push or deployment is authorized
+as a workaround for the unresolved gate. Keep unreleased example instructions
+local until the actual Phase 4 public-route check succeeds.
+
+See [AUDIT-FINDINGS.md](AUDIT-FINDINGS.md) for audit provenance, evidence,
+findings/dispositions and the actual review record. A planned test is not a
+passing result.
+
+## Product and compatibility contract
+
+The task is to design an architecture, state its steady-state hypothesis,
+inject controlled failures, diagnose measured consequences, review a proposed
+remedy and repeat the experiment. Chaos is part of architecture work, not a
+hidden random-breakage dialog.
+
+Simplify presentation, not semantics. Retain all 33 primary simulator kinds,
+annotations, both independent workbenches, legacy saved designs and share
+links, hotkeys, real component policies, and capped stacked fleet cards with
+actual instance counts. No distinct component is deprecated on this audit.
+Controllers must not become fake traffic hops; icons are not implementations.
+
+Operate mode preserves the incumbent tokens, typography, glyphs, graph
+editing and interaction style. No visual-world replacement, unrelated
+redesign, backend activation, paid resources, real Linux tuning or Kubernetes
+provisioning is included.
+
+## Phase 0: inventory, evidence and bounded review
+
+1. Three independent read-only audits cover presentation taxonomy, model/
+   resource fidelity and seven representative interview-scenario families.
+2. Record current behavior separately from proposals, illustrative values,
+   missing measurements and unverified coverage.
+3. Keep the existing chaos changes at a safe local checkpoint; do not silently
+   discard or publish them while the new gate is unresolved.
+4. Carbon reviews the combined audit/plan for consequential omissions,
+   contradictions and unsafe acceptance criteria. Record findings and fix
+   accepted issues in one bounded revision.
+5. Run the exact second reviewer only after the user identifies it. Do not
+   infer consent from another available model's similar name.
+
+**Exit:** source-grounded inventory, finite phases, acceptance criteria,
+findings ledger and both review records. An absent review is a blocked gate,
+not a pass. Browser screenshots and executed checks are labeled separately
+from source-only audit evidence.
+
+## Phase 1: palette and progressively disclosed inspectors
+
+**Entry prerequisite:** once the exact second reviewer is confirmed and the
+Phase 0 dual gate closes, both models must review the existing chaos runtime
+checkpoint before its UI or dependent models are changed. Cover lifecycle,
+owned cleanup, schema/wire tails and every persistence normalizer; fix accepted
+findings and rerun the affected checks. The present Carbon document review
+does not approve that runtime. Phase 3 must not defer this prerequisite.
+
+Keep all kinds searchable and addable. Favor a small common building-block
+entry point, with existing domain groups and full search for the rest.
+Determine prominence from the design task, not by merging superficially
+similar components.
+
+Define an explicit per-kind essential-field map. Keep identity, current
+status, principal capacity/role controls and task-relevant knobs visible.
+Place secondary tuning in keyboard-accessible Advanced disclosures. Conditional
+fields remain conditional, and hidden default values remain active.
+
+Collapsed summaries must expose customized or materially surprising settings:
+placement, link overrides including explicit zero, loss/cuts, freshness,
+durability and other enabled opt-ins. Compare effective semantics, not just
+numeric equality: an absent placement differs from Region 0, and a zero
+override can differ from an inherited delay. Never reset on collapse.
+Active challenge `lockedFields` and their `lockNote` also remain visible in
+the summary, even when a locked value equals the default; preserve disabled
+controls and challenge-workspace enforcement.
+
+The chaos surface keeps the hypothesis, targets, run/stop controls, active
+phase and measured outcome discoverable. Detailed timing/selection tuning can
+be disclosed. Do not obscure an active experiment or its bounded scope.
+
+**Acceptance:**
+
+- All 33 kinds and annotations remain addable; search has no lost/duplicated
+  kinds, and existing useful search terms still work.
+- Essential tasks can be completed without Advanced. Every supported setting
+  remains reachable, labeled, keyboard operable and value-preserving.
+- A nondefault or unsafe Advanced state is visible and accessible while
+  collapsed. Tests cover absent/legacy values and explicit zero overrides.
+- Default-valued challenge locks remain discoverable while collapsed, with
+  their explanation and enforcement intact after workspace save/reload.
+- Collapse/reopen, selection changes, undo/redo, shelf, file and share reload
+  preserve both configuration and simulation behavior.
+- Fleet cards keep their bounded layers, live count badge, readable aggregate
+  metrics, selection and connection handles.
+- One batched desktop/mobile visual inspection and at most one confirmation
+  pass; no open-ended cosmetic review loop.
+
+**Gate:** both requested reviews, accepted fixes, focused UI/compatibility
+checks. No source-format or engine behavior changes just to group controls.
+
+## Phase 2: sourced operation and resource semantics
+
+### 2A. Operation-specific service profiles
+
+Inventory each operation's request identity, service boundary, sampling
+distribution, revision and provenance. Distinguish measured, published-bound,
+estimated, illustrative and unknown values. Existing generic cache/database
+timings are illustrative, not vendor benchmark means.
+
+Do not fabricate a hardware-independent average matrix. Weighted operation
+mixes sample operations and retain request-local identity rather than replacing
+the mix with one deterministic weighted delay. Preserve the primary mean/CV
+and learning p50/p99 model distinction. Separate own service from network,
+queueing, durability and downstream work; avoid counting specialized
+search/vector/graph costs twice.
+
+First reproduce M-01 and define business-to-dependency operation mapping.
+Unopted legacy designs (`cacheReadPolicy` absent/`legacy`, no operation profile)
+must preserve existing RNG draws, routing and surcharges exactly, including
+unconditional admission draws. Apply changed classification only to explicitly
+managed cache/profile semantics; retain legacy seeded fixtures as evidence.
+
+**Acceptance:** operation-mix distribution/identity tests; profile revision
+round trips; explicit units/boundaries/provenance; no silent change to legacy
+default behavior; targeted research for unresolved configuration effects.
+
+### 2B. Linux physical budgets
+
+Add opt-in, explicitly scoped limits with acquisition, occupancy, release and
+observable failure semantics. Separate per-process FDs, host file handles,
+source-address/destination-tuple ephemeral ports, SYN and accepted backlogs,
+conntrack/NAT and CPU/memory/bandwidth. Pooling, multiplexed streams and
+sockets are not interchangeable. There is no global 65,535 server-connection
+limit.
+
+Use deployment-configurable values; versioned kernel reference values are
+examples, not universal hardware performance defaults. Show what rejected,
+queued, throttled or exhausted, including scope and units.
+
+**Representation:** use explicit opt-in topology host records with stable IDs
+and per-instance process/host assignments. Shared host budgets aggregate
+occupancy across assigned instances; process FDs remain process-scoped.
+Unassigned legacy components do not acquire a synthetic shared host. Host
+records are simulation state exposed in resource controls, not `Section`
+annotations, new traffic hops or implicit per-component copies of a host pool.
+
+**Acceptance:** FD/socket lifecycle and release; source/destination tuple reuse
+and exhaustion; separate backlog versus active connections; shared-host
+contention; CPU throttling/memory exhaustion and recovery; legacy opt-out
+parity. Do not offer a control whose physical effect is not modeled.
+
+### 2C. Kubernetes-based simulation
+
+Model desired, scheduled, Running and Ready distinctly. Requests determine
+scheduling; limits cause the modeled throttle/OOM behavior. Service/Ingress
+routes only to ready endpoints. Deployment/HPA/cluster controllers are
+control-plane relationships, not added request work.
+
+Reuse real fleet, autoscaler, fault and geography mechanisms. Distinguish
+readiness, liveness, controller cadence, rollout and node/domain failures.
+PDBs do not prevent arbitrary crashes. Network policy requires simulated
+enforcement, and stateful persistence/attach recovery must be explicit if
+offered. Unsupported semantics stay documented rather than decorative.
+
+**Representation:** retain the 33 existing traffic kinds. Opt-in workload
+modes on service/worker fleets reference explicit node-pool/host records and
+per-replica scheduler/readiness state. Service/Ingress presets use existing
+`lb`/`apigateway`/`sidecar` routing; autoscaler/fleet controller modes hold
+Deployment/HPA relationships without becoming traffic hops. Pool records
+provide shared allocatable capacity and node-versus-pod failure identity.
+Network-policy support means an explicitly bounded caller/edge admission
+model with enforced ingress/egress rules, not a claim of full CNI/API fidelity.
+Resource-pool controls must be discoverable; visual `Section` frames never
+become engine resources. Review these proposed schemas before implementation.
+
+**Acceptance:** unschedulable pending replicas; readiness-gated routing;
+node/pod failure and recovery; requests versus limits; HPA timing and maximums;
+node capacity/cluster scaling; domain placement and actual live stacked
+replica counts. Implement a finite supported subset first and label remaining
+Kubernetes API behavior unsupported.
+
+**Gate for each 2A/2B/2C delivery:** primary-source uncertainty resolved or
+explicitly retained as an assumption, focused behavioral evidence, compatibility
+checks and both requested reviews.
+
+**Serialization prerequisite for every 2A/2B/2C delivery:** review the wire and
+file schema before adding controls. Structured profiles, provenance and host/
+pool records must use a validated, versioned optional Generation-3 block or an
+explicitly new wire prefix, not arrays/objects silently omitted by the scalar
+packer. Do not overflow safe-integer config masks or the full edge flags byte.
+Unopted designs retain byte-identical legacy encoding. Keep clipboard,
+`.breakscale` validation/version migration, shelf/history, share decoding and
+`mcp/src/design.ts` aligned, including malformed and unknown-version rejection.
+Run `tools/share-bench.ts`: preserve its existing sub-2,000-character corpus
+budget and check representative new opt-ins; oversized designs must use the
+explicit file-export fallback, never truncated configuration.
+
+## Phase 3: chaos diagnosis and representative interview scenarios
+
+The existing runtime review is a Phase 1 entry prerequisite, not deferred
+here. Preserve its seeded bounds, baseline gate, exact phase measurements,
+no-sample/non-exercised outcomes, owned cleanup and persistence guarantees.
+
+Extend a bounded scenario matrix, one existing representative topology
+per family, not a claim that all 82 learning problems have new chaos coverage:
+
+| Family              | Required evidence beyond a viable baseline                                                                                                                            |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| URL shortener/cache | Cache/database fault, real miss fallback, freshness and recovery; do not claim URL/collision correctness without a modeled signal.                                    |
+| Feed/fanout         | Worker/dependency fault, measured amplification/backlog and explicit degraded behavior, scenario-specific capacity/fanout remedy.                                     |
+| Chat/WebSockets     | Real connection lifecycle/capacity and gateway fault/recovery; distinguish request proxies from message delivery/ordering.                                            |
+| Checkout/inventory  | Timeout or lost reply after commit, retries/duplicates, explicit idempotency/data-safety evidence; availability alone is insufficient.                                |
+| Async/video         | Accepted work, worker/queue fault, bounded backlog, retry-budget exhaustion/deadLetters and modeled durability/recovery; poison-payload identity remains unsupported. |
+| Rate limiter        | Declared enforcement/failure policy, configured burst/rate bounds, fault and recovery; no unmodeled global-fairness claims.                                           |
+| Multi-region        | Active-path outage, configured failover delay/deadline and healthy alternative, recovery; geography alone does not replicate data.                                    |
+
+Use existing scenario loads/goals to set illustrative, measurable thresholds.
+For each claim, record configuration, seeds, observation duration, sample
+counts, baseline/fault/recovery results, reviewed remedy and tradeoffs.
+Static risks and reproduced failures have different labels.
+
+The current lab judges completion errors and successful-call p99 only; this
+is not a correctness/safety verdict. Before claiming a family, add explicit
+scenario goals using real counters (for example duplicate charges, lost
+acknowledged writes, stale-read bounds and dead letters). A violated required
+goal must prevent an overall pass; an absent required signal is unsupported/
+inconclusive, not passing. Label any separate performance-only result clearly.
+Dead-letter counts are not universally failures: compare them with that
+scenario's declared handling/budget rather than treating zero as a universal
+goal.
+
+Checkout requires bounded, seeded asymmetric reply-loss and duplicate-delivery
+experiment actions that reuse the existing link behaviors, record their
+settings and restore only owned changes. Do not assume the current four chaos
+kinds inject them or that an arbitrary manual schedule can express them.
+Prove post-commit retry/duplicate correctness with the existing charge/write
+counters. Async/video initially covers modeled retry exhaustion and durability;
+deterministic poison-payload behavior is a separate opt-in model, not supplied
+by transient failures.
+
+Equal seeds reproduce a fixed design. Topology changes can alter shared
+workload/service RNG consumption; do not call remedy runs identical arrival/
+key/packet traces. Count calls where they complete, and disclose phase-boundary
+cohort effects. Do not weaken a hypothesis automatically to make a remedy pass.
+
+**Acceptance:** at least one baseline/fault/remedy case per claimed family;
+real model-specific counters, not UI-only synthetic results; no-sample and
+skipped experiments never promoted to resilience passes; explicit limitations
+for families whose required correctness signal is absent.
+
+**Gate:** both requested reviews over actual scenario assertions/results,
+accepted fixes and targeted reruns.
+
+## Phase 4: compatibility, accessibility and public release
+
+- Run the smallest relevant suites during implementation, then the existing
+  full simulator suite, typecheck, lint, production build and unchanged
+  learning/API/Worker checks required by the release workflow.
+- Check retained shared-source targets explicitly: `bun run build:webview` and
+  `bun run --cwd mcp typecheck`. Pages CI alone does not cover them. Do not
+  launch an MCP server, activate upstream hosted services or deploy backends
+  to perform these compatibility checks.
+- Check old links/files, malformed inputs, target remapping/deletion,
+  configuration persistence without auto-start and legacy RNG behavior.
+- Exercise the compiled application, not only component markup: real control
+  changes, visible outcome tables, abort/restore, reviewed remedy and reload.
+- Check desktop/mobile, keyboard labels/focus, contrast/motion, stacked fleets
+  and that disclosures do not hide active unsafe state.
+- Record both requested final reviews and close accepted actionable findings.
+- Only then commit/push the approved release to `main`, await successful Pages,
+  and verify the actual public base path, representative example query routes,
+  learning navigation, share reload and page/asset errors.
+
+**Exit:** exact deployed commit SHA, successful workflow, canonical public URL,
+actual evidence and an updated parity/limitations report. A local build, a
+script's existence or a green source-only review is not a deployment.
+
+## Finite stop and blocker policy
+
+Each phase receives one independent pass from each selected reviewer, one
+bounded accepted-fix batch and focused confirmation. A genuinely new material
+finding can reopen its affected criterion; cosmetic preferences do not create
+an infinite loop. Stop at a concrete unresolved permission/provider/model
+gate, preserve the checkpoint and report it plainly.
+
+Current blocker: the exact intended Astra6.1 reviewer has not been selected.
+Do useful phase-0 work and the available Carbon review, but do not substitute a
+different model, pass the dual gate, advance phase 1 or deploy the newly gated
+implementation.
