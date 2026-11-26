@@ -3,6 +3,7 @@ import { loadSummary, gradingContract } from './load-labels.js';
 import { h, iconEl, fmtNum, fmtUsd, approx } from './util.js';
 import { shapeSvg } from '../../assets/shapes.js';
 import { latencyTarget, queueLimitFor } from '../../sim/engine.js';
+import { operationShare } from '../shell/native-designs.js';
 
 const SAFETY = {
   'no-loss': 'No acknowledged write may be lost',
@@ -32,10 +33,10 @@ export function createReqCard(host, { catalog, problem, advice = true }) {
   for (const [t, share] of Object.entries(r.mix || {}).sort((a, b) => b[1] - a[1])) {
     const rt = catalog.requestById?.get(t);
     const fam = rt?.family || 'read';
-    const chip = h('span', { class: 'pl-mix-chip', title: `${rt?.name || t}: ${Math.round(share * 100)}% of requests` });
+    const chip = h('span', { class: 'pl-mix-chip', title: `${rt?.name || t}: ${operationShare(share)} of requests` });
     const sv = h('span', { class: 'pl-mix-shape', style: { color: `var(--req-${fam})` }, 'aria-hidden': 'true' });
     try { sv.innerHTML = shapeSvg(rt?.shape || 'circle', { size: 12, fill: 'currentColor' }); } catch { /* shape is optional */ }
-    chip.append(sv, `${rt?.name || t} ${Math.round(share * 100)}%`);
+    chip.append(sv, `${rt?.name || t} ${operationShare(share)}`);
     mixEl.append(chip);
   }
   rows.append(row('ui.filter', 'Mix', mixEl));

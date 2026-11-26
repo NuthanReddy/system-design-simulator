@@ -68,11 +68,34 @@ from source-only audit evidence.
 
 ## Phase 1: palette and progressively disclosed inspectors
 
+**Local integration status:** common/full palette, per-kind Advanced disclosure,
+four worked use cases, editable brief/fleet and three-cloud partial price UI are
+implemented. Root typecheck/build, full regression (212 files / 3,671 tests) and
+bounded compiled event-gallery confirmation pass after seven accepted Carbon
+corrections and a serialization-compatible cache TTL correction. The expanded
+82-case / 93-variant native gallery, personal case context and explicit-authored
+native retail quote are implemented locally; integrated build and 20 focused
+native tests pass. The final compiled desktop/mobile confirmation passes all
+32 actual UI/state checks with zero page/asset errors, plus a separately
+isolated synthetic nonpassing-reference notice on both viewports.
+Carbon confirmed the original root corrections, but returned **HOLD** on the
+native gallery: measurement labels, context safety, compact controls, visual
+inspection, stale results and automatic-backup growth require an accepted fix
+batch. The accepted UI/helper corrections and latest-20 distinct backup
+migration/deduplication are implemented and verified; owned generated-date/cache
+cleanup and intended line-ending normalization are complete.
+**Gate passed:** Carbon's bounded final confirmation resolves P1-01..09,
+the clarifier and N1-01..07, independently rerunning 20 native tests and
+inspecting the compiled evidence. Approval covers the actual Phase-1 net
+changes against `a87a31c0516a4b9881d4a9e4672433ee72f43f10`, not later model
+phases, WebView host behavior or a Pages deployment. Phase 2A can now begin.
+
 **Entry prerequisite:** Carbon must review the existing chaos runtime
 checkpoint before its UI or dependent models are changed. Cover lifecycle,
 owned cleanup, schema/wire tails and every persistence normalizer; fix accepted
 findings and rerun the affected checks. The present Carbon document review
-does not approve that runtime. Phase 3 must not defer this prerequisite.
+does not approve that runtime. This prerequisite was completed through
+`a87a31c0516a4b9881d4a9e4672433ee72f43f10`; it does not approve Phase-1 additions.
 
 Keep all kinds searchable and addable. Favor a small common building-block
 entry point, with existing domain groups and full search for the rest.
@@ -110,6 +133,20 @@ metrics are not the learning engine's graphs/metrics. Verify main-site
 discoverability, direct link/reload/back under the Pages base path, safe copy
 opening, actual simulation behavior and editability. This is shipped interface
 work in Phase 1, with deeper fault/remedy claims gated by Phase 3 evidence.
+
+**Full native catalog acceptance:** index all 82 canonical cases and 93 actual
+named `editorial.designs` variants, not just four event-engine examples and not
+82 newly invented event models. Verify every stable variant ID loads its
+nonempty graph; exercise representative inspect/open-personal-copy/edit/run,
+direct-link/reload/back and storage-failure paths. Preserve existing native
+drafts and canonical Practice attempts, unlocks and trusted replay. Show
+case-specific operations, per-operation p99 versus queued-work deadlines,
+private reads, freshness/read-your-writes, proofs and retention where present;
+keep tiny positive mixes visible rather than rounding them to zero. Reference
+expectations are static authored records, not the user's day outcome. Distinguish
+rough preflight, observed native day, seeded event chaos and retail prices.
+Native illustrative costs and graphs have no automatic retail/event mapping;
+unsupported constraints remain explicit.
 
 **Editable scenario brief and three-cloud budget:** each case provides workload
 inputs (monthly audience, explicitly authored arrival/peak rates, read/write

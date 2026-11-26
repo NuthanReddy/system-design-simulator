@@ -62,7 +62,7 @@ export function designDiagram(design, catalog, look = 'classic') {
   return svg;
 }
 
-function referencePreview(design, catalog, homeRegion, look) {
+export function referencePreview(design, catalog, homeRegion, look = 'classic') {
   const svg = designDiagram(design, catalog, look);
   const width = svg.viewBox.baseVal.width;
   const viewport = h('div', { class: 'pl-dg-wrap', tabindex: '0', role: 'region', 'aria-label': 'Reference diagram. Scroll to inspect the wiring.', style: { maxHeight: '420px', overflow: 'auto' } }, svg);

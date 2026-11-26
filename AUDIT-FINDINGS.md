@@ -269,15 +269,15 @@ JSON and `validation/` logs. They are not committed generated build output.
 
 ## E. Review and advancement ledger
 
-| Gate                            | Actual status                                                                                                                                  | Consequence                                                                                            |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Three independent source audits | Complete, including bounded scenario follow-up.                                                                                                | Source evidence and limitations recorded above.                                                        |
-| Carbon phase-0 review           | Completed using `gemini-4-carbon`; bounded confirmation resolves all eight documentation findings. Partial plan ready for attachment delivery. | Document review only, not runtime approval or a passed dual gate.                                      |
-| Intended Astra6.1 review        | Not run; requirement removed by explicit user direction to use only Carbon.                                                                    | No second-model blocker remains. Independent Carbon runtime/phase gates still apply.                   |
-| Carbon runtime entry review     | Completed with six runtime findings; accepted fixes implemented, integrated checks and bounded confirmation underway.                          | Plan approval is not runtime approval; dependent phase changes wait for this gate.                     |
-| Accepted fixes                  | Plan incorporates compatibility, provenance, scope and measurable acceptance constraints. Code candidates remain unreproduced/pending gate.    | A plan entry is not an implemented fix.                                                                |
-| Full simulator regression       | Final rerun: 3,528 pass across 204 files. Latest compiled chaos browser smoke also passes.                                                     | Test-environment canvas warnings remain; actual compiled-browser smoke reports zero page/asset errors. |
-| Public release                  | Unchanged at `5309508db0d60a969e1455e0eb1c858e5b8f62eb`.                                                                                       | No newly gated code deployed.                                                                          |
+| Gate                            | Actual status                                                                                                                                  | Consequence                                                                                               |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Three independent source audits | Complete, including bounded scenario follow-up.                                                                                                | Source evidence and limitations recorded above.                                                           |
+| Carbon phase-0 review           | Completed using `gemini-4-carbon`; bounded confirmation resolves all eight documentation findings. Partial plan ready for attachment delivery. | Document review only, not runtime approval or a passed dual gate.                                         |
+| Intended Astra6.1 review        | Not run; requirement removed by explicit user direction to use only Carbon.                                                                    | No second-model blocker remains. Independent Carbon runtime/phase gates still apply.                      |
+| Carbon runtime entry review     | **Approved** through `a87a31c0516a4b9881d4a9e4672433ee72f43f10`; all six findings resolved in bounded confirmation.                            | Runtime entry gate cleared for Phase 1 only; later phases and deployment are not approved by this review. |
+| Accepted fixes                  | Plan incorporates compatibility, provenance, scope and measurable acceptance constraints. Code candidates remain unreproduced/pending gate.    | A plan entry is not an implemented fix.                                                                   |
+| Full simulator regression       | Final rerun: 3,528 pass across 204 files. Latest compiled chaos browser smoke also passes.                                                     | Test-environment canvas warnings remain; actual compiled-browser smoke reports zero page/asset errors.    |
+| Public release                  | Unchanged at `5309508db0d60a969e1455e0eb1c858e5b8f62eb`.                                                                                       | No newly gated code deployed.                                                                             |
 
 Verified runtime checkpoint: local-only commit
 `9103c2f5687a4da9b9913fcf790c891b17b97ca6`. It has not been pushed or deployed.
@@ -376,4 +376,79 @@ Production build and MCP typecheck pass. The updated compiled Edge smoke passes
 plain no-hash session reload, share reload without auto-start, before/after
 spare, owned abort, zone outage/recovery, bounds and mobile checks with zero
 page/asset errors (`chaos-carbon-fixes/chaos-smoke-results.json`). Final full
-regression and Carbon's bounded confirmation are pending, not claimed passed.
+regression passes **207 files / 3,584 tests**. Carbon's bounded confirmation
+resolved R-01..R-06 with zero residual correctness findings and approved entry
+to Phase 1. No checkpoint deployment occurred.
+
+### Carbon Phase-1 findings and corrections
+
+The independent `gemini-4-carbon` review returned **HOLD / CHANGES REQUIRED**.
+Accepted source corrections are local; bounded confirmation remains required,
+including the materially expanded native gallery scope.
+
+| ID    | Finding                                                                                                | Local correction and evidence                                                                                                                                                                                         |
+| ----- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1-01 | Fractional database billing counts crashed render; item-size input step mismatched defaults.           | Safe-integer count validation, 0.001-KB item step, invalid-draft quote suppression and recovery; focused UI/model tests pass.                                                                                         |
+| P1-02 | Copying over shared/preset/challenge views lost the actual own design; borrowed route tokens survived. | Resolve/back up actual own session or valid challenge aside; seed Undo/Redo with it, block full/failed shelf writes and remove share/legacy preset tokens. Protected copy, Undo/Redo/reload and challenge tests pass. |
+| P1-03 | Fleet 1000 exceeded engine ceiling 512; label still claimed six instances after edits.                 | Maximum 512 and count-independent label; invalid fleet and changed-count/cost/graph tests pass.                                                                                                                       |
+| P1-04 | Relative Practice href could drop the Pages repository base.                                           | Explicit configured BASE_URL, with no-trailing-slash-page regression.                                                                                                                                                 |
+| P1-05 | Derived rates/percentages exposed floating artifacts or step mismatches.                               | Four-decimal authored/derived display and compatible steps; 100-RPS/57% and 10.5-creation-rate regressions pass.                                                                                                      |
+| P1-06 | Hidden presentation keys and simulation loop continued in the catalog.                                 | Disable catalog key listeners and RAF progression, preserve run preference, leave presentation on copy; clock/presentation regressions pass.                                                                          |
+| P1-07 | Build-generated learning date drift was unrelated to the phase.                                        | Removed only owned March22 sitemap/manifest entries and generated HTML after the integrated build. Recheck after any necessary rebuild.                                                                               |
+| P1-08 | Compiled direct-catalog boot left header observers bound to absent DOM and covered palette controls.   | Rebind header measurement/fit on workspace mount/remount; geometry regression and compiled confirmation pass.                                                                                                         |
+| P1-09 | URL template 24h TTL violated existing saved-topology 120s validation bound.                           | Use 120,000ms without expanding the wire format; fresh own/share/preset copy reload regressions pass.                                                                                                                 |
+
+After source corrections, root full regression passes **212 files / 3,671 tests**.
+Compiled confirmation has zero page/asset errors and preserves the real editable
+copy through Back, fresh own reload, Undo and the prior-design shelf. The observed
+10s shortener run (10 creation / 990 resolution RPS) reports 20ms p99, 1k/s
+goodput, 0% failing and 0/s lost; performance-only evidence, not a unique-code or
+acknowledged-write durability proof. Native 82/93 graph loading, personal-context
+editing, real source-browser day/backup/quota/Practice-isolation and shared quote
+adapter pass nine tests; integrated build passes. The baseline compiled
+desktop/mobile run passed 26 checks, and the authored-clarification disclosure
+passed two further targeted checks. Native quotes require explicit physical
+hosting assumptions. Nothing in this batch is deployed.
+
+### Native-gallery Carbon confirmation and accepted batch
+
+Carbon confirmed the original root corrections and authored-clarification
+disclosure, but retained **HOLD** for the following native-gallery findings.
+Baseline verification is not approval of the subsequent correction batch.
+
+| ID    | Finding                                                                                                                                  | Accepted correction plan at batch kickoff                                                                                                                                                                                                                                   |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| N1-01 | Successful served-volume weighting was labeled elapsed-time weighting; the modeled p99 aggregate was presented as a day-wide percentile. | Accepted. Correct labels, uneven-load interpretation and zero-sample inconclusive state are in the native worker's UI/test batch. Canonical scoring stays unchanged.                                                                                                        |
+| N1-02 | Raw personal context could disagree with engine normalization or persist malformed mix, region, notes and event data.                    | Accepted. Validate and consistently normalize before persistence, retain valid small shares and untouched metadata, and refuse invalid drafts without replacing the copy.                                                                                                   |
+| N1-03 | Common workload, operation deadlines and physical retail assumptions required raw JSON.                                                  | Accepted. Compact labeled controls are in progress; Advanced retains the full schema and unsupported/unknown assumptions remain explicit.                                                                                                                                   |
+| N1-04 | Inspection exposed serialized graphs instead of the existing native diagram/settings presentation.                                       | Accepted. Reuse the readonly editorial presentation after spoiler consent, keep raw details and distinguish authored expectations from observed results.                                                                                                                    |
+| N1-05 | Graph/context edits and reset left old trial results visible, while result clearing erased the import-normalization notice.              | Accepted. Invalidate changed-design results and separate notices/export output from trial output.                                                                                                                                                                           |
+| N1-06 | Automatic snapshots accumulated without bounds, eventually obstructing safe navigation at quota.                                         | Latest 20 distinct backups, timestamp-insensitive consecutive deduplication and old-history compaction implemented. Five focused tests and scoped lint pass; quota/malformed-record failures retain existing storage. UI policy wording and final confirmation remain open. |
+| N1-07 | Generated source-date drift, local hook cache and line-ending hygiene needed an explicit disposition.                                    | Recheck after the final build; remove only owned generated date entries/files and hook cache, normalize the intended changed file, and retain portable reproducible smoke commands.                                                                                         |
+
+**Completed accepted batch:** all seven corrections are implemented locally.
+Twenty focused native tests (including the five bounded-backup cases),
+integrated typecheck/production build and full lint pass. Existing current-root
+webview compilation also passes; host UI is not thereby verified.
+
+The compiled desktop/390px run confirms all 32 actual UI/state checks with zero
+page/asset errors. Two synthetic-reference checks initially failed because the
+fixture did not reach loaded content; the first harness correction removed
+opaque-document storage errors but incorrectly required the JS fallback module.
+The final isolated fixture intercepts the primary JSON or fallback module with
+service workers blocked only in that synthetic context. Its targeted desktop
+and mobile checks pass with zero errors and no canonical mutation. No additional
+visual polishing or application-code changes were made for the fixture.
+Session evidence: `native-designs-phase-one/accepted-confirmation/acceptance.json`
+and `native-designs-phase-one/synthetic-confirmation/acceptance.json`.
+
+Owned March22 source-date entries/HTML and local generated hook cache were
+removed after the final build; only intended native line endings were normalized.
+Portable smoke commands retain reproducible behavior without personal paths.
+**Carbon final disposition: PASS.** The sole `gemini-4-carbon` reviewer resolves
+N1-01..07 and the previously confirmed root P1-01..09/clarifier, independently
+reruns all 20 native tests and inspects both compiled reports. No remaining
+consequential finding was identified in this bounded Phase-1 scope against
+`a87a31c0516a4b9881d4a9e4672433ee72f43f10`. This permits Phase 2A, not deployment
+or approval of later model phases. Existing M-01/M-02 characterization items
+and the declared model/retail limits remain outstanding.

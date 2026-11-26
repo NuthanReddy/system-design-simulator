@@ -39,6 +39,7 @@ beforeEach(() => {
   root = createRoot(container);
   onAdd = vi.fn<(kind: NodeKind) => void>();
   act(() => root.render(<Palette onAdd={onAdd} />));
+  act(() => container.querySelector<HTMLButtonElement>('.pal-catalog-toggle')!.click());
 });
 
 afterEach(() => {
@@ -82,6 +83,40 @@ function press(el: Element, pointerType: string, holdMs = 0): void {
 }
 
 describe('the palette card', () => {
+  it('offers a short common list while search and the full list retain every kind', () => {
+    const toggle = container.querySelector<HTMLButtonElement>('.pal-catalog-toggle')!;
+    act(() => toggle.click());
+    expect(container.querySelectorAll('.pal-row[data-kind]')).toHaveLength(8);
+    expect(row('cache')).not.toBeNull();
+    const input = container.querySelector<HTMLInputElement>(
+      '[aria-label="Search components"]',
+    )!;
+    const set = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!;
+    act(() => {
+      set.call(input, 'sidecar');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(row('sidecar')).not.toBeNull();
+    press(row('sidecar'), 'mouse');
+    expect(onAdd).toHaveBeenCalledWith('sidecar');
+    act(() => {
+      set.call(input, '');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() =>
+      container.querySelector<HTMLButtonElement>('.pal-catalog-toggle')!.click(),
+    );
+    const kinds = [
+      ...container.querySelectorAll<HTMLButtonElement>('.pal-row[data-kind]'),
+    ].map((button) => button.dataset.kind);
+    expect(kinds).toHaveLength(33);
+    expect(new Set(kinds).size).toBe(33);
+    expect(container.querySelectorAll('.pal-row[tabindex="0"]')).toHaveLength(1);
+  });
+
   it('opens on hover after a short delay with the beginner words', () => {
     const r = row('sidecar');
     fire(r, 'pointerover', 'mouse'); // React builds pointerenter from it

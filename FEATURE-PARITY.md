@@ -304,6 +304,42 @@ the geographic build; both browser runs reported no page/asset errors.
 
 ## Browser-local chaos design workflow
 
+### Local Phase-1 presentation and worked-case additions
+
+These additions are **not deployed**; their independent Carbon phase review and
+final compatibility/release gate remain separate from the approved chaos runtime.
+
+| Capability                        | Implementation and current evidence                                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Common palette / full catalog     | `Palette.tsx` starts with eight common kinds; full toggle and search retain all 33 kinds plus annotations, aliases and roving keyboard selection. Existing specialized tests explicitly expand the catalog.                                                                                                                                                                                                     |
+| Progressive inspector             | `Inspector.tsx` defines per-kind essentials, Advanced secondary fields, nondefault/unsafe summaries and challenge locks, including locks on default-valued fields. Fields retain their modeled defaults.                                                                                                                                                                                                        |
+| Worked Use-case designs           | `UseCaseDesigns.tsx`, `urlRoute.ts` and `content/useCaseDesigns.ts` provide four populated editable architectures and non-destructive query navigation under the Pages base. URL creation/resolution are separate clients and APIs; managed-cache hits skip the authority and misses use the backing route. Practice remains a separate route/workbench.                                                        |
+| Editable brief and proposed fleet | Workload rates and integer fleet counts change the proposed graph. Audience/home, goals and sizing notes are explicitly unsupported metadata where not enforced. Opening first backs up the existing graph and adds one Undo step; full shelf/save failure blocks replacement. Briefs do not persist beyond the open catalog view or change canonical Practice scoring.                                         |
+| Three-cloud retail subtotal       | `CloudEstimate.tsx` and `content/cloudCosts.ts` use a dated offline primary-source snapshot, named regions/SKUs, rate x units, explicit optional billable operations/network/LB usage and unpriced exclusions. Seven URL app instances produce Azure $628.53 / AWS $562.24 / Google $657.48 compute+app-disk subtotals at730h/128GiB. Results are always partial, not budget passes or performance equivalence. |
+
+Root TypeScript/build and full regression pass: **212 files / 3,671 tests**.
+The bounded compiled Edge confirmation passes direct reload, four event mappings,
+separate Practice, invalid drafts, seven-host prices/sources, 390px reachability,
+copy/reload, browser Back, Undo and previous-design shelf restoration. A 10s
+shortener performance run at 10 creation + 990 resolution requests/s displays
+20ms p99, 1k/s goodput, 0% failing and 0/s lost; this is not unique-link,
+durability or arbitrary-fault proof. The header observer obstruction is fixed.
+
+The same Phase-1 scope now adds the full **82-case / 93-variant native learning
+gallery**, separate from those four event/chaos mappings. All variants load
+through native graph APIs. Twenty focused tests pass, including source-browser
+spoiler/copy/custom-context/sizing/day, official-record isolation, unsaved
+Sandbox backup and quota refusal, plus the compiled optional quote adapter.
+Integrated production build passes. Compiled desktop/mobile confirms 32 actual
+UI/state checks with no page/asset errors; a separate targeted synthetic fixture
+confirms the nonpassing-reference notice on both viewports (production content
+interception, no canonical mutation). Compact operation/quote controls,
+readonly diagram/settings, accurate volume/p99 labels, stale-result clearing
+and latest-20 distinct automatic backups are implemented. Carbon's final
+Phase-1 confirmation passes with all accepted findings resolved; editorial
+`expect` records do not count as observed runs. Only Phase 1 advances; later
+model/compatibility gates and deployment remain outstanding.
+
 **Unreleased local checkpoint, not yet on GitHub Pages.** The new review gate
 is recorded in [IMPLEMENTATION-ROADMAP.md](IMPLEMENTATION-ROADMAP.md).
 

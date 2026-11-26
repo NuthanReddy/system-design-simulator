@@ -3,11 +3,13 @@ import { metrics } from '../../core/metrics.js';
 import { h, ico, clear, lessonOf } from './dom.js';
 import { setOverlayHost, toast, clearToasts, closeAllModals } from './overlay.js';
 import { transitionScreen } from './motion.js';
+import { createPersonalDesigns } from '../../core/personal-designs.js';
 
 const TABS = [
   { id: 'simulator', label: 'Simulator', icon: 'ui.sandbox', href: '../' },
   { id: 'learn', label: 'Learn', icon: 'ui.learn', href: '#/learn' },
   { id: 'practice', label: 'Practice', icon: 'ui.practice', href: '#/practice' },
+  { id: 'designs', label: 'Use-case designs', icon: 'ui.editorial', href: '#/designs' },
   { id: 'challenge', label: 'Challenge', icon: 'ui.challenge', href: '#/challenge' },
   { id: 'sandbox', label: 'Sandbox', icon: 'ui.sandbox', href: '#/sandbox' },
   { id: 'guides', label: 'Guides', icon: 'ui.editorial', href: 'guides/' },
@@ -107,6 +109,7 @@ export function mountShell(rootEl, ctx) {
     beat: (r) => ({ load: () => import('./challenge.js'), make: (m, host) => m.renderBeat(host, ctx, r) }),
     drill: (r) => ({ load: () => import('./drill.js'), prep: () => content.ensureLessons(), make: (m, host) => m.renderDrill(host, ctx, r) }),
     sandbox: (r) => ({ load: () => import('./sandbox.js'), make: (m, host) => m.renderSandbox(host, ctx, r) }),
+    designs: (r) => ({ load: () => import('./designs.js'), make: (m, host) => m.renderDesigns(host, ctx, r) }),
     settings: () => ({ load: () => import('./settings.js'), make: (m, host) => ({ destroy: m.renderSettings(host, ctx) }) }),
   };
   let seq = 0;
@@ -136,6 +139,24 @@ export function mountShell(rootEl, ctx) {
     }
     const full = r.path + '?' + new URLSearchParams(r.query || {}).toString();
     if (!opts.force && full === lastKey) return;
+    if (r.parts[0] === 'designs' && viewId?.split('/')[1] !== 'designs' && view?.play?.controller) {
+      const controller = view.play.controller;
+      try {
+        createPersonalDesigns().backupWorkspace({
+          mode: controller.state.mode, problemId: controller.state.problem?.id,
+          title: controller.state.problem?.title, graph: controller.state.sim.getGraph(),
+          traffic: controller.getTraffic?.(), seed: controller.state.seed,
+        });
+      } catch {
+        toast({ text: 'Could not back up your unsaved native workspace. Gallery navigation refused; export or save your design and free local storage first.', level: 'bad' });
+        router.replace('#' + lastKey.replace(/\?$/, ''));
+        return;
+      }
+    }
+    if (view?.beforeLeave && !view.beforeLeave()) {
+      router.replace('#' + lastKey.replace(/\?$/, ''));
+      return;
+    }
     lastKey = full;
     const key = viewKey(r);
     const mine = ++seq;
@@ -209,7 +230,7 @@ export function mountShell(rootEl, ctx) {
       else if (r.first && (result.stars || 0) > 0) toast({ text: `Solved with ${result.stars || 0} star${result.stars === 1 ? '' : 's'}. Nicely done.`, level: 'ok', ms: 4200 });
       else if (r.improved && r.previousBest != null && (result.stars || 0) > 0) toast({ text: 'New personal best on this problem.', level: 'ok' });
     }
-    if (mode !== 'sandbox' && mode !== 'lesson' && mode !== 'intro' && problemId) {
+    if (mode !== 'personal' && mode !== 'sandbox' && mode !== 'lesson' && mode !== 'intro' && problemId) {
       try { ctx.compete.bests.record(`${mode}:${problemId}:${seed}`, result); } catch { /* ignore */ }
     }
   }

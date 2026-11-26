@@ -102,6 +102,7 @@ export function useFocusedPart(enabled: boolean): string | null {
 export function usePresenting(
   onFault: (kind: 'crash' | 'slow' | 'fix') => void,
   onChange?: (presenting: boolean) => void,
+  enabled = true,
 ): {
   presenting: boolean;
   togglePresenting: () => void;
@@ -129,6 +130,7 @@ export function usePresenting(
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!enabled) return;
       // A dialog (the palette, the shortcuts, a picker) owns the keys.
       if (document.querySelector('[aria-modal="true"]')) return;
       const act = presentKeyAction(e, live.current);
@@ -139,7 +141,7 @@ export function usePresenting(
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [set]);
+  }, [set, enabled]);
 
   /* Leaving the mode leaves full screen too: the mode is what full screen
      was asked for. Only on the change from on to off, so a page that was

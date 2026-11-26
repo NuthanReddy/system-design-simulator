@@ -920,3 +920,20 @@ a.sh-hist-row:hover { background: color-mix(in srgb, var(--text) 4%, transparent
 .sh-feedback-more .sh-input { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; font: inherit; }
 .sh-feedback-more label.sh-feedback-consent { display: flex; align-items: flex-start; gap: 8px; }
 .sh-feedback-consent input { flex: none; margin-top: 5px; }
+.native-design-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.native-design-card { border: 1px solid var(--border, #b8ad99); border-radius: 12px; padding: 16px; }
+.native-design-card h2 { font-size: 1.15rem; }
+.native-json { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto; font-size: .85rem; }
+.native-context { width: 100%; font-family: monospace; }
+.native-designs label { display: block; margin: 12px 0; }
+.native-editor { position: relative; height: max(720px, 80vh); margin-top: 20px; }
+.native-editor .sh-play-host { height: 100%; }
+.native-requirements .pl-req { position: relative; width: 100%; }
+.native-result { margin-top: 20px; }
+.native-controls { min-width: 0; margin: 1rem 0; padding: 1rem; border: 1px solid var(--sh-line, #334155); border-radius: 8px; }
+.native-controls label { display: grid; gap: .35rem; }
+.native-controls-scroll, .native-reference { max-width: 100%; overflow-x: auto; }
+.native-op-controls { width: 100%; min-width: 550px; border-collapse: collapse; }
+.native-op-controls th, .native-op-controls td { padding: .5rem; text-align: left; vertical-align: top; }
+.native-op-controls input { width: 100%; min-width: 95px; }
+.native-billing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: .75rem; }

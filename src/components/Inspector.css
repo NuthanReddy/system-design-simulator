@@ -26,6 +26,36 @@
   padding: var(--sp-5) var(--sp-5) var(--sp-7);
 }
 
+.ins-advanced {
+  margin-top: var(--sp-3);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-prose);
+}
+
+.ins-advanced > summary {
+  cursor: pointer;
+}
+
+.ins-advanced > summary:hover {
+  color: var(--text);
+}
+
+.ins-advanced > summary:focus-visible {
+  outline: var(--bw) solid var(--text);
+  outline-offset: var(--sp-1);
+}
+
+.ins-advanced-indicator {
+  display: block;
+  margin-top: var(--sp-1);
+  overflow-wrap: anywhere;
+}
+
+.ins-advanced > .ins-fields {
+  margin-top: var(--sp-3);
+}
+
 /* --------------------------------------------------------------------------
    Empty state
 

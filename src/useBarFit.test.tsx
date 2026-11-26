@@ -49,9 +49,10 @@ class FakeResizeObserver {
   disconnect() {}
 }
 
-function Bar() {
+function Bar({ visible = true }: { visible?: boolean }) {
   const ref = useRef<HTMLElement | null>(null);
-  const compact = useBarFit(ref);
+  const compact = useBarFit(ref, 0, visible);
+  if (!visible) return null;
   return (
     <header
       className="app-bar"
@@ -99,6 +100,17 @@ afterEach(() => {
 });
 
 describe('useBarFit', () => {
+  it('binds geometry when the header mounts after a standalone view', () => {
+    barWidth = 1000;
+    act(() => root.render(<Bar visible={false} />));
+    expect(document.querySelector('.app-bar')).toBeNull();
+    act(() => root.render(<Bar />));
+    expect(fit()).toBe('compact');
+    act(() => root.render(<Bar visible={false} />));
+    barWidth = 1200;
+    act(() => root.render(<Bar />));
+    expect(fit()).toBe('row');
+  });
   it('keeps one row while the traffic control fits beside the other islands', () => {
     act(() => root.render(<Bar />));
     expect(fit()).toBe('row');

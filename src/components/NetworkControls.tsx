@@ -7,6 +7,7 @@ export function SimulationNumber({
   label,
   value,
   fallback = 0,
+  blankWhenUnset = false,
   min = 0,
   max = 120000,
   step = 0.1,
@@ -20,6 +21,7 @@ export function SimulationNumber({
   label: string;
   value?: number;
   fallback?: number;
+  blankWhenUnset?: boolean;
   min?: number;
   max?: number;
   step?: number;
@@ -69,7 +71,7 @@ export function SimulationNumber({
           step={step}
           required={required}
           aria-invalid={invalid || undefined}
-          value={draft ?? String(value ?? fallback)}
+          value={draft ?? String(value ?? (blankWhenUnset ? '' : fallback))}
           onChange={(event) => {
             const text = event.currentTarget.value;
             setDraft(text);

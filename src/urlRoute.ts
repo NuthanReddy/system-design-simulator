@@ -9,6 +9,31 @@ import { ID_PARAM } from './share/store';
 export const CHALLENGE_PARAM = 'challenge';
 export const EXAMPLE_PARAM = 'example';
 
+/** Catalog navigation never installs a worked design over the current canvas. */
+export function parseUseCaseRoute(search: string): {
+  open: boolean;
+  id: string | null;
+} {
+  const query = new URLSearchParams(search);
+  return {
+    open: query.get('view') === 'use-case-designs',
+    id: query.get('case')?.trim() || null,
+  };
+}
+
+export function buildUseCaseHref(href: string, id: string | null): string {
+  const url = new URL(href);
+  if (id === null) {
+    url.searchParams.delete('view');
+    url.searchParams.delete('case');
+  } else {
+    url.searchParams.set('view', 'use-case-designs');
+    if (id) url.searchParams.set('case', id);
+    else url.searchParams.delete('case');
+  }
+  return url.toString();
+}
+
 /** The example an `?example=<id>` link names, if the URL carries one. */
 export function exampleParam(search: string): string | null {
   try {

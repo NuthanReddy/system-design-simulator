@@ -24,6 +24,75 @@ reviews precede the next release; see [IMPLEMENTATION-ROADMAP.md](IMPLEMENTATION
 See [FEATURE-PARITY.md](FEATURE-PARITY.md) for the full feature audit,
 component-specific controls, source locations, verification evidence and gaps.
 
+## Worked designs and cloud estimates
+
+**Unreleased Phase 1:** on this branch, open **Menu > Use-case designs**, or
+`?view=use-case-designs&case=url-shortener` under the configured site base.
+URL shortener, store-and-forward chat, social-feed fan-out and rate-limited API
+are runnable worked topologies, separate from the unspoiled Practice exercises.
+These four event-engine / chaos mappings are not the full learning catalog.
+The Phase-1 native gallery extension indexes all 82 canonical learning cases /
+93 named editorial variants in `learning/#/designs`, with inspectable contracts
+and safe personal copies using the native day runtime. It is implemented locally;
+compiled desktop/mobile behavior and Carbon's Phase-1 gate pass. It is not yet
+deployed. Reference `expect` records are not
+user-run evidence or retail cloud quotes; Practice spoilers, attempts and scores
+remain separate.
+
+Open `learning/#/designs?case=<case-id>&variant=<slugged-design-name>` to inspect
+a named solution after acknowledging spoilers. Only **Create editable personal
+copy** creates `?copy=<UUID>`; it is browser-local, not a portable share link.
+Compact labeled controls edit peak traffic, operation weights, per-operation
+p99 targets and independent queued-work deadlines; Advanced retains the full
+requirements/traffic/events JSON. Native component knobs change sizing, and
+inspection reuses the readonly reference diagram/settings after spoiler consent.
+Personal runs, backups and drafts never count as official Practice attempts.
+Automatic backups retain the latest 20 distinct snapshots. Failed storage writes
+block replacement rather than discard work. Edited/reset designs clear stale
+trial results while preserving import-normalization notices.
+An optional native retail comparison requires explicit physical VM host scope,
+count, hours, disk and budget inputs; logical native blocks are not VM bills.
+It reuses the same snapshot and stays partial. No monthly use is inferred.
+Native latency results are served-successful-volume weighted means of lane
+interval p99s, not day-wide request percentiles. Target compliance weights the
+served volume in those intervals, not elapsed time; no served interactive
+samples are inconclusive, and non-interactive latency remains unsupported.
+
+Opening an event-engine editable copy first saves the actual own canvas
+(including the design behind a shared/preset/challenge view) and adds one Undo step;
+a full shelf or failed save blocks replacement.
+
+Edit client traffic and fleet counts before opening the copy. Record audience,
+home, latency/success/safety/queue-age goals, monthly budget and sizing assumptions
+without changing canonical Practice requirements or scoring. Briefs are local to
+the open catalog view; only the copied graph follows normal autosave/export.
+Audience/home and sizing notes are not deployments, billing usage or automatically
+enforced constraints. The URL design separates creation writes from cached
+resolution reads, but simulates 64 reused keys, not unique immutable short links.
+
+The three-cloud comparison uses an offline **2026-11-26 USD list-price snapshot**
+with named Azure East US, AWS us-east-1 and Google Cloud us-east4 meters and source
+links. The default URL proposal has **seven** app instances; its compute/app-disk
+subtotals are Azure **$628.53**, AWS **$562.24**, Google Cloud **$657.48** for
+730 hours and one 128-GiB disk per VM. One service/worker instance is explicitly
+mapped to one 2-vCPU/8-GiB Linux VM; that is a hosting assumption, not measured
+cloud performance. Optional database operations/throughput, transfer and verified
+load-balancer usage must be supplied independently. MAU, peak RPS and audience
+shares never generate monthly usage.
+
+Every result remains a **partial priced subtotal**, never a full-design budget
+pass. DB/cache capacity, backups, unspecified network routes, telemetry and other
+listed exclusions remain unpriced; services and tiers are not interchangeable.
+The catalog quote describes the proposed copy, not an unrelated current canvas.
+Linux/Kubernetes physical host budgeting and actual autoscaling instance-hour
+integration are later phases.
+
+The palette initially shows eight common simulated kinds; search or **Show all
+33 components** retains every specialized kind and annotations. Inspectors keep
+essential controls and safety/placement/diagnostics visible, with secondary
+controls in **Advanced**. Hidden defaults still run; nondefault and locked settings
+are summarized rather than silently reset.
+
 ## Design and test cache policies
 
 Open [Cache policies and freshness](https://nuthanreddy.github.io/system-design-simulator/?example=cache-policies).
@@ -165,6 +234,8 @@ bun run smoke:site
 bun run smoke:cache
 bun run smoke:network
 bun run smoke:chaos
+bun run smoke:use-cases
+bun run smoke:native-designs
 ```
 
 The smoke harness uses existing Playwright tooling and an isolated browser
@@ -172,8 +243,9 @@ context. It checks overload/crash behavior, share/reload, presentation,
 navigation, catalogs, repeated workload score/cost equality, a complete
 interview with committed replay predictions, settings and static routes. Set
 `SITE_URL` to check the deployed site and `SMOKE_OUT` to choose where screenshots
-and the JSON report are saved; otherwise evidence goes to the OS temporary
-directory.
+and the JSON report are saved. The use-case and native-design checks default to
+their own ignored `test-results` subdirectories; the earlier smoke checks use
+the OS temporary directory.
 
 ## GitHub Pages
 

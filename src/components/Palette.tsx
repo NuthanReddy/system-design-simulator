@@ -79,6 +79,17 @@ const KIND_HINT: Record<NodeKind, string> = {
   loadshedder: 'Under load, drops low-priority traffic first',
 };
 
+const COMMON_KINDS = new Set<NodeKind>([
+  'client',
+  'lb',
+  'service',
+  'db',
+  'cache',
+  'queue',
+  'worker',
+  'autoscaler',
+]);
+
 /**
  * The same icon primitives the canvas draws, so a row in the palette is
  * visually the exact object that lands on the canvas. A bare stroked icon
@@ -348,6 +359,7 @@ export function Palette({ onAdd, onAddAnnotation, armedTool }: PaletteProps) {
   );
 
   const [query, setQuery] = useState('');
+  const [showAll, setShowAll] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const needle = query.trim().toLowerCase();
 
@@ -359,12 +371,14 @@ export function Palette({ onAdd, onAddAnnotation, armedTool }: PaletteProps) {
    * learned where to find it next time without the search box.
    */
   const groups = useMemo(() => {
-    if (!needle) return KIND_GROUPS;
+    if (!needle && showAll) return KIND_GROUPS;
     return KIND_GROUPS.map((g) => ({
       ...g,
-      kinds: g.kinds.filter((k) => matchesKind(k, g, needle, vendor)),
+      kinds: g.kinds.filter((k) =>
+        needle ? matchesKind(k, g, needle, vendor) : COMMON_KINDS.has(k),
+      ),
     })).filter((g) => g.kinds.length > 0);
-  }, [needle, vendor]);
+  }, [needle, vendor, showAll]);
 
   const matchCount = useMemo(
     () => groups.reduce((n, g) => n + g.kinds.length, 0),
@@ -473,7 +487,7 @@ export function Palette({ onAdd, onAddAnnotation, armedTool }: PaletteProps) {
           <p className="label pal-heading">
             Components{' '}
             <span className="pal-heading-count">
-              {needle ? `${matchCount} of ${totalKinds}` : totalKinds}
+              {needle || !showAll ? `${matchCount} of ${totalKinds}` : totalKinds}
             </span>
           </p>
 
@@ -541,6 +555,20 @@ export function Palette({ onAdd, onAddAnnotation, armedTool }: PaletteProps) {
               ? `${matchCount} of ${totalKinds} components match ${query.trim()}`
               : ''}
           </p>
+
+          {!needle && (
+            <button
+              type="button"
+              className="pal-toggle pal-catalog-toggle"
+              aria-expanded={showAll}
+              onClick={() => {
+                closeCard();
+                setShowAll((all) => !all);
+              }}
+            >
+              {showAll ? 'Show common components' : `Show all ${totalKinds} components`}
+            </button>
+          )}
 
           {needle && matchCount === 0 && (
             <p className="pal-empty">

@@ -55,12 +55,13 @@ export function rowOverflows(bar: HTMLElement, minSliderPx = 0): boolean {
 export function useBarFit(
   barRef: React.RefObject<HTMLElement | null>,
   minSliderPx = 0,
+  enabled = true,
 ): boolean {
   const [compact, setCompact] = useState(false);
 
   useLayoutEffect(() => {
     const bar = barRef.current;
-    if (!bar || typeof ResizeObserver === 'undefined') return;
+    if (!enabled || !bar || typeof ResizeObserver === 'undefined') return;
     const phone = window.matchMedia?.(PHONE_QUERY);
 
     let live = true;
@@ -100,7 +101,7 @@ export function useBarFit(
       ro.disconnect();
       phone?.removeEventListener?.('change', measure);
     };
-  }, [barRef, minSliderPx]);
+  }, [barRef, minSliderPx, enabled]);
 
   return compact;
 }

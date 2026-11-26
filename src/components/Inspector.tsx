@@ -406,6 +406,107 @@ const FIELDS_BY_KIND: Record<NodeKind, Field[]> = {
   loadshedder: ['rateLimitRps', 'burst', 'lowPriorityShare', 'priorityReserve'],
 };
 
+// Keep the component's role and design ceiling in reach. Applicability still
+// comes from shownFields; this map only partitions the controls it returns.
+const ESSENTIAL_FIELDS_BY_KIND: Record<NodeKind, readonly Field[]> = {
+  client: [
+    'rps',
+    'traffic',
+    'trafficPeriodS',
+    'burstSize',
+    'herdSize',
+    'herdSpreadMs',
+    'keySkew',
+    'timeoutMs',
+    'retries',
+  ],
+  lb: ['instances', 'capacity', 'serviceMs'],
+  service: ['instances', 'capacity', 'serviceMs', 'timeoutMs', 'retries'],
+  cache: [
+    'cacheReadPolicy',
+    'cacheWritePolicy',
+    'readFraction',
+    'cacheTtlMs',
+    'cacheInvalidationMs',
+    'cacheStaleMs',
+    'flushDelayMs',
+    'hitRate',
+    'instances',
+    'capacity',
+    'serviceMs',
+  ],
+  db: ['readFraction', 'instances', 'capacity', 'serviceMs', 'lockMs'],
+  queue: ['queueLimit', 'serviceMs'],
+  worker: ['instances', 'capacity', 'serviceMs'],
+  replica: [
+    'replicaCount',
+    'replicationLagMs',
+    'readFraction',
+    'capacity',
+    'serviceMs',
+  ],
+  shard: ['shardCount', 'shardCapacity', 'hotKeyFraction', 'serviceMs'],
+  autoscaler: ['targetUtil', 'minCapacity', 'maxCapacity'],
+  region: ['regions', 'activeRegion', 'failoverMs'],
+  cdn: ['hitRate', 'instances', 'capacity', 'serviceMs'],
+  ratelimiter: ['rateLimitRps', 'burst'],
+  breaker: ['errorThreshold', 'windowMs', 'openMs', 'halfOpenProbes'],
+  objectstore: ['prefixRps', 'capacity', 'serviceMs'],
+  searchindex: [
+    'readFraction',
+    'indexMs',
+    'indexLagMs',
+    'instances',
+    'capacity',
+    'serviceMs',
+  ],
+  timeseriesdb: [
+    'rangeQueryFraction',
+    'rangeQueryMs',
+    'instances',
+    'capacity',
+    'serviceMs',
+  ],
+  graphdb: ['traversalDepth', 'instances', 'capacity', 'serviceMs'],
+  coldstorage: ['capacity', 'serviceMs'],
+  vectordb: ['indexSizeK', 'recallTarget', 'instances', 'capacity', 'serviceMs'],
+  streambroker: ['partitions', 'queueLimit', 'serviceMs'],
+  pubsub: ['serviceMs'],
+  websocket: ['connectionMs', 'instances', 'capacity', 'serviceMs'],
+  apigateway: [
+    'rateLimitRps',
+    'burst',
+    'authFailRate',
+    'instances',
+    'capacity',
+    'serviceMs',
+  ],
+  sidecar: [
+    'outlierAfter',
+    'openMs',
+    'retries',
+    'timeoutMs',
+    'instances',
+    'capacity',
+    'serviceMs',
+  ],
+  lambda: ['coldStartMs', 'keepWarmMs', 'maxConcurrency', 'serviceMs'],
+  cron: ['intervalMs', 'batchSize'],
+  bulkhead: ['bulkheadMax', 'bulkheadMode', 'acquireQueueMax', 'acquireTimeoutMs'],
+  retryqueue: [
+    'retries',
+    'timeoutMs',
+    'instances',
+    'capacity',
+    'serviceMs',
+    'queueLimit',
+  ],
+  transcoder: ['renditions', 'instances', 'capacity', 'serviceMs'],
+  edgecompute: ['edgeShare', 'cpuMsCap', 'instances', 'capacity', 'serviceMs'],
+  writebehind: ['flushDelayMs', 'capacity', 'serviceMs'],
+  loadshedder: ['rateLimitRps', 'burst', 'lowPriorityShare', 'priorityReserve'],
+};
+
 /**
  * Whether a kind does timed work, so that a Slow fault changes anything.
  * Here, beside the field list it reads, for the canvas menu's Slow row.
@@ -1556,6 +1657,9 @@ const FIELD_GROUPS: { title: string; fields: ReadonlySet<Field> }[] = [
       'acquireTimeoutMs',
       'flushDelayMs',
       'edgeShare',
+      'cpuMsCap',
+      'prefixRps',
+      'renditions',
       'lowPriorityShare',
       'priorityReserve',
     ]),
@@ -2889,6 +2993,138 @@ function commonValue(nodes: readonly SimNode[], field: Field): number | null {
   return first;
 }
 
+function fieldValue(node: SimNode, field: Field): string {
+  const spec = specFor(node.kind, field);
+  if (spec.control === 'choice') {
+    const value = readChoice(node, field, spec);
+    return spec.options.find((option) => option.value === value)?.label ?? value;
+  }
+  const value = readField(node, field);
+  return spec.control === 'slider'
+    ? spec.display(value)
+    : `${value}${spec.unit ? ` ${spec.unit}` : ''}`;
+}
+
+function needsIndicator(node: SimNode, field: Field): boolean {
+  const baseline = { ...node, config: defaultConfig(node.kind) };
+  const spec = specFor(node.kind, field);
+  const changed =
+    spec.control === 'choice'
+      ? readChoice(node, field, spec) !== readChoice(baseline, field, spec)
+      : readField(node, field) !== readField(baseline, field);
+  if (changed) return true;
+  const value = readField(node, field);
+  // These settings affect failure handling even at an incumbent default.
+  return (
+    (['errorRate', 'timeoutMs', 'retries'].includes(field) && value > 0) ||
+    (field === 'queueLimit' && value === 0)
+  );
+}
+
+function FieldSettings({
+  nodes,
+  fields,
+  locked,
+  onChange,
+}: {
+  nodes: readonly SimNode[];
+  fields: readonly Field[];
+  locked: readonly string[];
+  onChange: (patch: Partial<NodeConfig>) => void;
+}) {
+  const node = nodes[0]!;
+  const essentials = ESSENTIAL_FIELDS_BY_KIND[node.kind];
+  const primary = fields.filter((field) => essentials.includes(field));
+  const secondary = fields.filter((field) => !essentials.includes(field));
+  const indicators = secondary.filter(
+    (field) => locked.includes(field) || nodes.some((n) => needsIndicator(n, field)),
+  );
+  const renderField = (field: Field) => {
+    const spec = specFor(node.kind, field);
+    const shared = commonValue(nodes, field);
+    const value = shared ?? readField(node, field);
+    const note = locked.includes(field) ? lockNoteFor(node.kind) : undefined;
+    return spec.control === 'slider' ? (
+      <SliderRow
+        key={field}
+        spec={spec}
+        value={value}
+        mixed={shared === null}
+        locked={note}
+        onChange={(v) => onChange({ [field]: v })}
+      />
+    ) : spec.control === 'choice' ? (
+      <ChoiceRow
+        key={field}
+        spec={spec}
+        value={readChoice(node, field, spec)}
+        mixed={nodes.some(
+          (n) => readChoice(n, field, spec) !== readChoice(node, field, spec),
+        )}
+        locked={note}
+        onChange={(v) => onChange({ [field]: v })}
+      />
+    ) : (
+      <NumberRow
+        key={field}
+        spec={spec}
+        value={value}
+        mixed={shared === null}
+        locked={note}
+        hint={
+          nodes.length === 1
+            ? (contextHint(field, node.config) ?? spec.hint)
+            : spec.hint
+        }
+        onChange={(v) => onChange({ [field]: v })}
+      />
+    );
+  };
+  return (
+    <>
+      {primary.length > 0 && (
+        <div className="ins-fields">{primary.map(renderField)}</div>
+      )}
+      {secondary.length > 0 && (
+        <details className="ins-advanced">
+          <summary>
+            Advanced · {secondary.length}{' '}
+            {secondary.length === 1 ? 'setting' : 'settings'}
+            {indicators.map((field) => {
+              const spec = specFor(node.kind, field);
+              const values = [...new Set(nodes.map((n) => fieldValue(n, field)))];
+              const hint =
+                values.length > 1
+                  ? spec.hint
+                  : spec.control === 'slider'
+                    ? (spec.liveHint?.(readField(node, field)) ?? spec.hint)
+                    : spec.control === 'choice'
+                      ? (spec.liveHint?.(readChoice(node, field, spec)) ?? spec.hint)
+                      : (contextHint(field, node.config) ?? spec.hint);
+              return (
+                <span className="ins-advanced-indicator" key={field}>
+                  {spec.label}:{' '}
+                  {values.length === 1 ? values[0] : `mixed (${values.join('; ')})`}.{' '}
+                  {locked.includes(field) ? lockNoteFor(node.kind) : 'Active setting.'}
+                  {field === 'queueLimit' &&
+                    nodes.some((n) => readField(n, field) === 0) && (
+                      <>
+                        {' '}
+                        No waiting buffer: arrivals beyond available slots are refused.
+                      </>
+                    )}
+                  {hint && <> {hint}</>}
+                </span>
+              );
+            })}
+          </summary>
+          <div className="ins-fields">{secondary.map(renderField)}</div>
+        </details>
+      )}
+    </>
+  );
+}
+
 /* ------------------------------------------------------------------ *
  * Inspector
  * ------------------------------------------------------------------ */
@@ -3718,6 +3954,19 @@ function SingleInspector({
 
         {/* Outside the pinned header, which stays one line tall. */}
         <KindWhat kind={node.kind} />
+        {fields.length > 0 &&
+          lockedFields
+            ?.filter(
+              (field): field is Field =>
+                FIELDS_BY_KIND[node.kind].includes(field as Field) &&
+                !fields.includes(field as Field),
+            )
+            .map((field) => (
+              <p className="ins-hint" key={field}>
+                {specFor(node.kind, field).label}: {fieldValue(node, field)}. {lockNote}{' '}
+                This control does not apply to the current policy or traffic shape.
+              </p>
+            ))}
 
         {/* The headline meter, chosen per kind: utilisation where slots are
             real, tokens for a bucket, pool fill for a bulkhead, lag against
@@ -3766,44 +4015,12 @@ function SingleInspector({
 
         {grouped.map((group) => (
           <Section key={group.title} title={group.title}>
-            <div className="ins-fields">
-              {group.fields.map((field) => {
-                const spec = specFor(node.kind, field);
-                const locked = lockedFields?.includes(field) ?? false;
-                // Fields that only some kinds read are optional on NodeConfig,
-                // so a node saved by an older build can be missing one. Fall
-                // back to this kind's default rather than to the spec's
-                // minimum, which would silently show the student a value that
-                // is not the one the engine is actually running with.
-                const value = readField(node, field);
-                return spec.control === 'slider' ? (
-                  <SliderRow
-                    key={field}
-                    spec={spec}
-                    value={value}
-                    locked={locked ? lockNote : undefined}
-                    onChange={(v) => onChange(node.id, { [field]: v })}
-                  />
-                ) : spec.control === 'choice' ? (
-                  <ChoiceRow
-                    key={field}
-                    spec={spec}
-                    value={readChoice(node, field, spec)}
-                    locked={locked ? lockNote : undefined}
-                    onChange={(v) => onChange(node.id, { [field]: v })}
-                  />
-                ) : (
-                  <NumberRow
-                    key={field}
-                    spec={spec}
-                    value={value}
-                    locked={locked ? lockNote : undefined}
-                    hint={contextHint(field, node.config) ?? spec.hint}
-                    onChange={(v) => onChange(node.id, { [field]: v })}
-                  />
-                );
-              })}
-            </div>
+            <FieldSettings
+              nodes={[node]}
+              fields={group.fields}
+              locked={lockedFields ?? []}
+              onChange={(patch) => onChange(node.id, patch)}
+            />
           </Section>
         ))}
 
@@ -4203,7 +4420,6 @@ function MultiInspector({
   /* The same fields the single view holds still. A multi-selection that
      could move them would be the way round every lock a brief has. */
   const locked = kind ? (lockedFields?.(kind) ?? []) : [];
-  const lockNote = kind ? lockNoteFor(kind) : '';
   const grouped = FIELD_GROUPS.map((g) => ({
     title: g.title,
     fields: fields.filter((f) => g.fields.has(f)),
@@ -4258,52 +4474,12 @@ function MultiInspector({
 
             {grouped.map((group) => (
               <Section key={group.title} title={group.title}>
-                <div className="ins-fields">
-                  {group.fields.map((field) => {
-                    const spec = specFor(kind!, field);
-                    const shared = commonValue(nodes, field);
-                    const mixed = shared === null;
-                    /* When the nodes disagree, the control still needs a
-                       position. It shows the FIRST node's value but labels
-                       itself `mixed`, so nothing claims the others hold it —
-                       and the moment the student moves it, the value becomes
-                       real for every one of them. */
-                    const value = shared ?? readField(nodes[0]!, field);
-                    const note = locked.includes(field) ? lockNote : undefined;
-                    return spec.control === 'slider' ? (
-                      <SliderRow
-                        key={field}
-                        spec={spec}
-                        value={value}
-                        mixed={mixed}
-                        locked={note}
-                        onChange={(v) => applyAll({ [field]: v })}
-                      />
-                    ) : spec.control === 'choice' ? (
-                      <ChoiceRow
-                        key={field}
-                        spec={spec}
-                        value={readChoice(nodes[0]!, field, spec)}
-                        mixed={nodes.some(
-                          (n) =>
-                            readChoice(n, field, spec) !==
-                            readChoice(nodes[0]!, field, spec),
-                        )}
-                        locked={note}
-                        onChange={(v) => applyAll({ [field]: v })}
-                      />
-                    ) : (
-                      <NumberRow
-                        key={field}
-                        spec={spec}
-                        value={value}
-                        mixed={mixed}
-                        locked={note}
-                        onChange={(v) => applyAll({ [field]: v })}
-                      />
-                    );
-                  })}
-                </div>
+                <FieldSettings
+                  nodes={nodes}
+                  fields={group.fields}
+                  locked={locked}
+                  onChange={applyAll}
+                />
               </Section>
             ))}
           </>

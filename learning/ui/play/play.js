@@ -46,8 +46,9 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
   const interview = !!opts.interview && mode === 'practice' && ['Medium', 'Hard'].includes(opts.problem?.difficulty);
   const interviewState = interview ? createInterview(opts.problem) : null;
   const isSandbox = mode === 'sandbox';
+  const isPersonal = mode === 'personal';
   const isLesson = mode === 'lesson' || mode === 'intro';
-  const stepped = !isSandbox && !isLesson;          // the five-step flow
+  const stepped = !isSandbox && !isLesson && !isPersonal; // the official five-step flow
   const freeEdit = isSandbox || isLesson;           // structure can change while running
   const simMsPerWallMs = 3600000 / (world.sim.wallSecPerSimHourAt1x * 1000);
   const tickMs = world.sim.tickMs;
@@ -168,6 +169,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     if (isLesson || interview) return;
     const id = S.problem?.id;
     if (!id) return;
+    if (isPersonal) { opts.savePersonal?.(S.sim.getGraph()); return; }
     store.set(`draft.${mode}.${id}`, { graph: S.sim.getGraph(), seed: S.seed, ...(isSandbox ? { traffic: trafficPanel?.get() || S.traffic } : {}), savedAt: Date.now() });
   }, 1000);
 
@@ -176,6 +178,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
   function flowVersion() { try { return S.sim.flows().version; } catch { return 0; } }
 
   function afterChange() {
+    if (isPersonal) opts.onPersonalInvalidate?.('graph edited');
     graphVersion++;
     const g = graph();
     try { scene.sync(g, flowVersion()); } catch (e) { S.errors.push({ code: 'render', message: String(e?.message || e) }); }
@@ -1596,6 +1599,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     return startTraffic();
   }
   function startTraffic(testHook = false) {
+    if (isPersonal && S.sim.phase === 'build') opts.onPersonalInvalidate?.('new run');
     if (interview && (interviewState.stage !== 'ready' || (interviewState.run && S.sim.phase === 'build'))) return getState();
     // the checkpoint is asked once per problem, so a later run (a retry, a twist, another visit) reuses the answer given then
     if (!testHook && mode === 'practice' && S.correctnessAnswer == null && S.problem?.correctness && gateSeen('checkpoint')) {
@@ -1681,7 +1685,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     refreshChecks();
     refitForStep();
   }
-  function reset() { bus.emit('toast:clear'); if (resetToDraw() !== false && stepped) go('draw'); }
+  function reset() { if (isPersonal) opts.onPersonalInvalidate?.('reset'); bus.emit('toast:clear'); if (resetToDraw() !== false && stepped) go('draw'); }
 
   function bestOf(x) {
     if (x == null) return null;
@@ -1691,6 +1695,13 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
   function finish() {
     const result = S.sim.result();
     if (!result) return;
+    if (isPersonal) {
+      S.result = { ...result, personal: true };
+      hud.setPhase('done'); hud.hideBanner(); root.dataset.phase = 'done';
+      updateEditable();
+      opts.onPersonalResult?.(S.result);
+      return;
+    }
     S.triedId = S.problem.id;
     const isRef = !!S.refSig && S.refSig === graphSig();
     const warm = !!S.problem?.warmUp || !!S.problem?.twistDay;
@@ -2003,7 +2014,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     toolbar.setPalette(S.problem.palette || null);
     refreshSuggestions();
     reqCard?.el.remove();
-    if (stepped) reqCard = createReqCard(right, { catalog, problem: S.problem, advice: !interview && adviceReady() });
+    if (stepped || isPersonal) reqCard = createReqCard(right, { catalog, problem: S.problem, advice: !interview && adviceReady() });
     syncInterviewRequirements();
     right.prepend(...(reqCard ? [reqCard.el] : []));
     hud.setPhase('build'); hud.setSpeed(S.speed);
@@ -2427,6 +2438,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     perf,
     state: S,
     async loadProblem(id) {
+      if (isPersonal) throw new Error('Personal copies cannot load official Practice problems.');
       const p = ctx.content?.problemById?.get(id);
       if (!p) throw new Error('Unknown problem: ' + id);
       if (S.problem?.id !== id) { resetHostForProblem(); configure(p, null); }
@@ -2439,10 +2451,11 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     getTraffic: () => trafficPanel?.get() || null,
     startTraffic: () => startTraffic(true), setSpeed, step: advanceSync, getState, pause, reset,
     resume,
+    savePersonal: () => isPersonal ? opts.savePersonal?.(graph()) !== false : true,
     destroy() {
       if (S.destroyed) return;
       S.destroyed = true;
-      if (isSandbox) saveDraft();
+      if (isSandbox || isPersonal) saveDraft();
       saveDraft.flush?.();
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('error', onErr);

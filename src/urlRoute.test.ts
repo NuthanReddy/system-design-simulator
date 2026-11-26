@@ -1,7 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { challengeLink, exampleParam, routedHref } from './urlRoute';
+import {
+  challengeLink,
+  exampleParam,
+  routedHref,
+  parseUseCaseRoute,
+  buildUseCaseHref,
+} from './urlRoute';
 
 const BASE = 'https://breakscale.tech/';
+
+describe('use-case catalog route', () => {
+  it('preserves the Pages base path and current design while navigating the catalog', () => {
+    const base =
+      'https://nuthanreddy.github.io/system-design-simulator/?example=single-server#d3.saved';
+    const linked = buildUseCaseHref(base, 'url-shortener');
+    expect(new URL(linked).pathname).toBe('/system-design-simulator/');
+    expect(parseUseCaseRoute(new URL(linked).search)).toEqual({
+      open: true,
+      id: 'url-shortener',
+    });
+    expect(buildUseCaseHref(linked, null)).toBe(base);
+    expect(parseUseCaseRoute('')).toEqual({ open: false, id: null });
+  });
+});
 
 describe('routedHref', () => {
   it('names the brief, and not its example, inside a brief', () => {

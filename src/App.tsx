@@ -28,6 +28,7 @@ import { useCoarsePointer } from './useCoarsePointer';
 import type { ChaosConfig } from './sim/chaos';
 import { parseChaosConfig } from './sim/chaos';
 import { ChaosWorkbench } from './components/ChaosWorkbench';
+import { UseCaseDesigns } from './components/UseCaseDesigns';
 import { useGithubStars, useCountUp, formatStars } from './useGithubStars';
 import { useBarFit } from './useBarFit';
 import { SpeedMeter, advanceAtSpeed, shortfall, stepSpeed, type Speed } from './speed';
@@ -168,7 +169,7 @@ import type { BootParams } from './urlParams';
 import { Settings } from './components/Settings';
 import { MainMenu, type MenuItem } from './components/MainMenu';
 import { Designs } from './components/Designs';
-import { getDesign, saveDesign } from './savedDesigns';
+import { getDesign, saveDesign, listDesigns, MAX_SAVED } from './savedDesigns';
 import { downloadBackup, restoreBackup } from './backup';
 import { PanelResizer } from './components/PanelResizer';
 import { applyTheme } from './theme/applyTheme';
@@ -177,7 +178,13 @@ import { SessionHistory, syncEngine } from './history';
 import type { FaultApplier, HistoryEntry, HistorySnapshot } from './history';
 import { ShareLinkTooLargeError, decodeTopology, hasShareHash } from './share';
 import { ID_PARAM, ShareStoreError, fetchStored, hasStoredLink } from './share/store';
-import { challengeLink, exampleParam, routedHref } from './urlRoute';
+import {
+  challengeLink,
+  exampleParam,
+  routedHref,
+  parseUseCaseRoute,
+  buildUseCaseHref,
+} from './urlRoute';
 import {
   buildLink,
   designTopology,
@@ -1088,6 +1095,9 @@ export default function App() {
   /* The command palette (Ctrl+K), and what it ran last, newest first. */
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [recentCommands, setRecentCommands] = useState<string[]>(loadRecent);
+  const [catalogRoute, setCatalogRoute] = useState(() =>
+    parseUseCaseRoute(window.location.search),
+  );
   /* The menu and the chord are wired above the palette's builder; they
      reach it through these. */
   const openPaletteRef = useRef<() => void>(() => {});
@@ -1099,6 +1109,7 @@ export default function App() {
   const { presenting, togglePresenting, stopPresenting } = usePresenting(
     useCallback((kind: 'crash' | 'slow' | 'fix') => presentFaultRef.current(kind), []),
     useCallback((on: boolean) => presentChangeRef.current(on), []),
+    !catalogRoute.open,
   );
   const fullscreen = useFullscreen();
   const [designsOpen, setDesignsOpen] = useState(false);
@@ -1115,6 +1126,20 @@ export default function App() {
   const backupInputRef = useRef<HTMLInputElement | null>(null);
 
   const [examplesOpen, setExamplesOpen] = useState(false);
+  const catalogOpenRef = useRef(catalogRoute.open);
+  useLayoutEffect(() => {
+    catalogOpenRef.current = catalogRoute.open;
+  }, [catalogRoute.open]);
+  const navigateCatalog = useCallback((id: string | null) => {
+    const next = buildUseCaseHref(window.location.href, id);
+    window.history.pushState(null, '', next);
+    setCatalogRoute(parseUseCaseRoute(window.location.search));
+  }, []);
+  useEffect(() => {
+    const follow = () => setCatalogRoute(parseUseCaseRoute(window.location.search));
+    window.addEventListener('popstate', follow);
+    return () => window.removeEventListener('popstate', follow);
+  }, []);
   const [challengesOpen, setChallengesOpen] = useState(false);
   /** "Can you break it?" is open. Only in the reader's own workspace. */
   const [breakOpen, setBreakOpen] = useState(false);
@@ -1217,7 +1242,11 @@ export default function App() {
   const [barBottom, setBarBottom] = useState<number | null>(null);
   /* Below the width where the islands fit on one row, the load island moves
      to a row of its own and GitHub moves into the menu (see useBarFit). */
-  const barCompact = useBarFit(barRef, presenting ? PRESENT_MIN_SLIDER_PX : 0);
+  const barCompact = useBarFit(
+    barRef,
+    presenting ? PRESENT_MIN_SLIDER_PX : 0,
+    !catalogRoute.open,
+  );
 
   useLayoutEffect(() => {
     const el = barRef.current;
@@ -1247,7 +1276,7 @@ export default function App() {
       vv?.removeEventListener('resize', measure);
       window.removeEventListener('resize', measure);
     };
-  }, []);
+  }, [catalogRoute.open]);
 
   /* On a phone a panel is a sheet over the canvas, so opening one closes the
      other: two stacked sheets would cover the diagram they exist to explain,
@@ -1414,6 +1443,11 @@ export default function App() {
   const menuItems = useMemo(
     () => [
       {
+        label: 'Use-case designs',
+        icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+        onSelect: () => navigateCatalog(''),
+      },
+      {
         label: 'Learn and practise interviews',
         icon: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5V4a2 2 0 0 1 2-2h14v20H6.5A2.5 2.5 0 0 1 4 19.5',
         onSelect: () => {
@@ -1490,7 +1524,7 @@ export default function App() {
           ]
         : []),
     ],
-    [openGlossary, coarse, phone, barCompact],
+    [navigateCatalog, openGlossary, coarse, phone, barCompact],
   );
 
   /**
@@ -1627,6 +1661,7 @@ export default function App() {
   /* ---------------- the simulation loop ---------------- */
 
   useEffect(() => {
+    if (catalogRoute.open) return;
     let raf = 0;
     let last = performance.now();
     let sinceSnapshot = 0;
@@ -1685,7 +1720,7 @@ export default function App() {
       cancelled = true;
       cancelAnimationFrame(raf);
     };
-  }, [engine]);
+  }, [engine, catalogRoute.open]);
 
   /* ---------------- persistence ---------------- */
 
@@ -3061,23 +3096,25 @@ export default function App() {
        */
       nextChallengeId: string | null = null,
       nextRps: number = clientRps(fresh),
+      beforeOverride?: HistorySnapshot,
     ): boolean => {
       // Opening something of the reader's own from inside a brief goes back
       // to their design first, as Leave does, and replaces it from there, the
       // same as opening it from their own workspace would. So one undo
       // brings their design back rather than the brief, and the design set
       // aside is never dropped without having been put back.
-      let before = snapRef.current;
+      let before = beforeOverride ?? snapRef.current;
       const leaving = nextChallengeId === null && challengeLiveRef.current !== null;
       if (leaving) {
         const back = leaveBrief();
-        before = {
-          topology: back.topology,
-          selectedIds: new Set<string>(),
-          rps: back.rps,
-          presetId: back.presetId,
-          challengeId: null,
-        };
+        if (!beforeOverride)
+          before = {
+            topology: back.topology,
+            selectedIds: new Set<string>(),
+            rps: back.rps,
+            presetId: back.presetId,
+            challengeId: null,
+          };
       }
       // ONE entry, captured before the load, so a student who replaces a
       // half-built system can undo back to what they had.
@@ -3210,6 +3247,71 @@ export default function App() {
     toastSeq.current += 1;
     setToast({ text, id: toastSeq.current });
   }, []);
+
+  const handleUseCaseCopy = useCallback(
+    (design: Topology, title: string): string | null => {
+      let own: Session = snapRef.current;
+      if (challengeLiveRef.current !== null) {
+        const held = asideRef.current;
+        const stored = storedSessionRaw();
+        own =
+          held && !held.shared && (stored === null || stored === held.stamp)
+            ? held
+            : loadSession();
+      } else if (sharePendingRef.current || urlPreset) own = loadSession();
+      const before: HistorySnapshot = {
+        topology: structuredClone(own.topology),
+        selectedIds: new Set<string>(),
+        rps: own.rps,
+        presetId: own.presetId,
+        challengeId: null,
+      };
+      const savedPrevious = own.topology.nodes.length > 0;
+      const shelf = listDesigns();
+      if (savedPrevious) {
+        if (shelf.length >= MAX_SAVED) {
+          return 'Your design shelf is full. Export your current design or remove a saved design before opening a copy.';
+        }
+        let name = `Before ${title}: ${new Date().toISOString()}`.slice(0, 55);
+        const base = name;
+        let suffix = 1;
+        while (shelf.some((item) => item.name.toLowerCase() === name.toLowerCase()))
+          name = `${base} ${suffix++}`;
+        const backup = saveDesign(name, before.topology);
+        if (!backup.ok)
+          return `${backup.error} Your current design has not been replaced.`;
+      }
+      replaceDesign(
+        structuredClone(design),
+        null,
+        'use-case design copy',
+        null,
+        clientRps(design),
+        before,
+      );
+      stopPresenting();
+      const clean = new URL(
+        routedHref(window.location.href, {
+          challengeId: null,
+          exampleId: null,
+          dropShare: shareHashPresent(),
+        }),
+      );
+      clean.searchParams.delete('preset');
+      clean.searchParams.delete(ID_PARAM);
+      window.history.replaceState(window.history.state, '', clean.toString());
+      navigateCatalog(null);
+      say(
+        `Opened an editable ${title} copy. ${
+          savedPrevious
+            ? 'Your previous own canvas is saved in Your designs and available with Undo.'
+            : 'Your previous empty canvas is available with Undo.'
+        }`,
+      );
+      return null;
+    },
+    [replaceDesign, navigateCatalog, say, urlPreset, stopPresenting],
+  );
 
   /* A design opened too wide for the canvas beside the components rail,
      even at the lowest zoom a card still says what it is at. The rail folds
@@ -4500,6 +4602,7 @@ export default function App() {
      the inspector's name box is exactly who wants to get out of it. */
   useEffect(() => {
     const onF6 = (e: KeyboardEvent) => {
+      if (catalogOpenRef.current) return;
       if (e.key !== 'F6' || e.ctrlKey || e.metaKey || e.altKey) return;
       if (cycleRegion(e.shiftKey ? -1 : 1) >= 0) e.preventDefault();
     };
@@ -4509,6 +4612,7 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (catalogOpenRef.current) return;
       // Never steal keys from a field the user is typing into.
       const target = e.target as HTMLElement | null;
       if (target) {
@@ -4928,6 +5032,7 @@ export default function App() {
      for the same layout reasons as undo. */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (catalogOpenRef.current) return;
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.code !== 'KeyK')
         return;
       e.preventDefault();
@@ -5069,6 +5174,17 @@ export default function App() {
     },
     [recentCommands],
   );
+
+  if (catalogRoute.open) {
+    return (
+      <UseCaseDesigns
+        selectedId={catalogRoute.id}
+        onSelect={navigateCatalog}
+        onBack={() => navigateCatalog(null)}
+        onOpen={handleUseCaseCopy}
+      />
+    );
+  }
 
   return (
     <div className={presenting ? 'app is-presenting' : 'app'}>

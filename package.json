@@ -14,6 +14,8 @@
     "smoke:cache": "node tools/smoke-cache.mjs",
     "smoke:network": "node tools/smoke-network.mjs",
     "smoke:chaos": "node tools/smoke-chaos.mjs",
+    "smoke:use-cases": "node tools/smoke-use-cases.mjs",
+    "smoke:native-designs": "node tools/smoke-native-designs.mjs",
     "smoke:hosted": "node tools/smoke-hosted.mjs",
     "test": "vitest run",
     "test:watch": "vitest",

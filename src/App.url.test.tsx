@@ -7,6 +7,7 @@ import { encodeTopology } from './share';
 import { challengeById } from './sim/challenges';
 import { PRESETS, makeNode } from './sim/presets';
 import { defaultChaosConfig } from './sim/chaos';
+import { listDesigns, getDesign, saveDesign, MAX_SAVED } from './savedDesigns';
 import type { Topology } from './sim/types';
 
 /**
@@ -240,6 +241,169 @@ describe('chaos workspace persistence and panel switching', () => {
     expect((must('Chaos workbench') as HTMLButtonElement).disabled).toBe(false);
     press(must('Chaos workbench'));
     expect(lab()).toBeNull();
+  });
+});
+
+describe('worked use-case designs', () => {
+  it.each(['share', 'preset'])(
+    'protects the stored own workspace when copying over a %s view',
+    async (source) => {
+      const shared = PRESETS.find((preset) => preset.id === 'cache-aside')!.topology;
+      const href =
+        source === 'share'
+          ? `/#${await encodeTopology(shared)}`
+          : '/?preset=cache-aside';
+      window.history.replaceState(null, '', href);
+      vi.useRealTimers();
+      mount();
+      await act(async () => {
+        await new Promise((resolve) => window.setTimeout(resolve, 25));
+      });
+      expect(canvasIds()).not.toContain('mine-svc');
+      expect(localStorage.getItem(SESSION_KEY)).toContain('mine-svc');
+      vi.useFakeTimers();
+      openMenu('Use-case designs');
+      press(must('Open editable copy'));
+      advance(500);
+      expect(canvasIds()).toContain('resolve-api');
+      expect(
+        getDesign(listDesigns()[0]!.id)!.topology.nodes.some(
+          (node) => node.id === 'mine-svc',
+        ),
+      ).toBe(true);
+      expect(window.location.hash).toBe('');
+      expect(new URLSearchParams(window.location.search).has('preset')).toBe(false);
+      press(must('Undo'));
+      expect(canvasIds()).toContain('mine-svc');
+      press(must('Redo'));
+      advance(500);
+      expect(window.location.search).toBe('');
+      expect(localStorage.getItem(SESSION_KEY)).toContain('resolve-api');
+      unmount();
+      mount();
+      expect(canvasIds()).toContain('resolve-api');
+    },
+  );
+
+  it('suspends virtual time and presentation shortcuts while browsing the catalog', () => {
+    mount();
+    advance(300);
+    const readTime = () => container.textContent?.match(/Time\s*(\d+(?:\.\d+)?)s/)?.[1];
+    const before = readTime();
+    expect(before).toBeDefined();
+    openMenu('Use-case designs');
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'P',
+          code: 'KeyP',
+          shiftKey: true,
+          bubbles: true,
+        }),
+      );
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'x', code: 'KeyX', bubbles: true }),
+      );
+    });
+    advance(5000);
+    press(must('Back to simulator'));
+    expect(readTime()).toBe(before);
+    press(must('Menu'));
+    const menuLabels = [...document.querySelectorAll('button, [role="menuitem"]')].map(
+      (button) => button.textContent?.trim() ?? '',
+    );
+    expect(menuLabels.some((label) => label.startsWith('Start presenting'))).toBe(true);
+    expect(menuLabels.some((label) => label.startsWith('Stop presenting'))).toBe(false);
+    press(must('Menu'));
+  });
+
+  it('shelves the own canvas, not a challenge attempt', () => {
+    mount();
+    startChallenge(hold.name);
+    openMenu('Use-case designs');
+    press(must('Open editable copy'));
+    expect(
+      getDesign(listDesigns()[0]!.id)!.topology.nodes.some(
+        (node) => node.id === 'mine-svc',
+      ),
+    ).toBe(true);
+    press(must('Undo'));
+    expect(canvasIds()).toContain('mine-svc');
+    expect(panel()).toBeNull();
+  });
+
+  it('handles an empty prior canvas without claiming it was shelved', () => {
+    localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({ topology: { nodes: [], edges: [] }, rps: 1, presetId: null }),
+    );
+    mount();
+    openMenu('Use-case designs');
+    press(must('Open editable copy'));
+    expect(listDesigns()).toHaveLength(0);
+    expect(document.querySelector('.app-toast')?.textContent).toContain(
+      'previous empty canvas',
+    );
+  });
+  it('browses without replacing work, then saves an editable copy with one undo', () => {
+    mount();
+    advance(10);
+    const original = localStorage.getItem(SESSION_KEY);
+    openMenu('Use-case designs');
+    expect(document.querySelector('.uc-root h1')?.textContent).toBe('Use-case designs');
+    expect(document.querySelectorAll('.uc-case')).toHaveLength(4);
+    expect(localStorage.getItem(SESSION_KEY)).toBe(original);
+    expect(
+      document.querySelector('a[href*="#/practice/url-shortener"]'),
+    ).not.toBeNull();
+    press(must('Open editable copy'));
+    advance(400);
+    expect(canvasIds()).toContain('resolve-api');
+    expect(canvasIds()).toContain('create-api');
+    expect(window.location.search).not.toContain('use-case-designs');
+    expect(listDesigns().some((saved) => saved.nodeCount === 2)).toBe(true);
+    press(must('Undo'));
+    advance(400);
+    expect(canvasIds()).toContain('mine-svc');
+  });
+
+  it('supports direct catalog reload/back routes and refuses to evict saved work', () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/system-design-simulator/?view=use-case-designs&case=chat',
+    );
+    mount();
+    advance(10);
+    expect(document.querySelector('.uc-content h2')?.textContent).toBe(
+      'Store-and-forward chat',
+    );
+    travel('/system-design-simulator/?view=use-case-designs&case=url-shortener');
+    expect(document.querySelector('.uc-content h2')?.textContent).toBe('URL shortener');
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }),
+      );
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'k',
+          code: 'KeyK',
+          ctrlKey: true,
+          bubbles: true,
+        }),
+      );
+    });
+    for (let index = 0; index < MAX_SAVED; index++)
+      saveDesign(`Saved ${index}`, ownDesign());
+    press(must('Open editable copy'));
+    expect(document.querySelector('.uc-content [role="alert"]')?.textContent).toContain(
+      'shelf is full',
+    );
+    expect(listDesigns()).toHaveLength(MAX_SAVED);
+    press(must('Back to simulator'));
+    expect(canvasIds()).toContain('mine-svc');
+    expect(byName('Pause')).not.toBeNull();
+    expect(window.location.pathname).toBe('/system-design-simulator/');
   });
 });
 
