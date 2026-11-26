@@ -22,8 +22,9 @@ hierarchy, accessibility and real functionality. No redesign or kind removal
 is justified by these audits.
 
 [IMPLEMENTATION-ROADMAP.md](IMPLEMENTATION-ROADMAP.md) defines finite phases,
-acceptance criteria and review gates. The intended Astra6.1 reviewer remains
-unconfirmed; a different available model is not a substitute.
+acceptance criteria and review gates. The user subsequently directed
+**"ignore astra 6.1 just use gemini carbon"**: Carbon is now the sole reviewer.
+The previous second-model blocker is removed, not an executed Astra review.
 
 ## A. Component inventory and presentation audit
 
@@ -272,7 +273,8 @@ JSON and `validation/` logs. They are not committed generated build output.
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | Three independent source audits | Complete, including bounded scenario follow-up.                                                                                                | Source evidence and limitations recorded above.                                                        |
 | Carbon phase-0 review           | Completed using `gemini-4-carbon`; bounded confirmation resolves all eight documentation findings. Partial plan ready for attachment delivery. | Document review only, not runtime approval or a passed dual gate.                                      |
-| Intended Astra6.1 review        | **Blocked: no exact user-confirmed available model.** Not run; not waived.                                                                     | No substitute selected. Phase 1/newly gated release cannot advance.                                    |
+| Intended Astra6.1 review        | Not run; requirement removed by explicit user direction to use only Carbon.                                                                    | No second-model blocker remains. Independent Carbon runtime/phase gates still apply.                   |
+| Carbon runtime entry review     | In progress against unreleased chaos checkpoint.                                                                                               | Plan approval is not runtime approval; dependent phase changes wait for this gate.                     |
 | Accepted fixes                  | Plan incorporates compatibility, provenance, scope and measurable acceptance constraints. Code candidates remain unreproduced/pending gate.    | A plan entry is not an implemented fix.                                                                |
 | Full simulator regression       | Final rerun: 3,528 pass across 204 files. Latest compiled chaos browser smoke also passes.                                                     | Test-environment canvas warnings remain; actual compiled-browser smoke reports zero page/asset errors. |
 | Public release                  | Unchanged at `5309508db0d60a969e1455e0eb1c858e5b8f62eb`.                                                                                       | No newly gated code deployed.                                                                          |
@@ -284,9 +286,9 @@ checkpoint and still identify the release recorded above. The working-branch
 README and parity report explicitly distinguish the unreleased chaos work.
 
 Partial Phase-0 publication means document attachments only. Do not push this
-runtime branch or its ancestors to `main` while the second review is unresolved:
+runtime branch or its ancestors to `main` before the final release gate:
 the Pages workflow deploys every `main` push. No such gated push occurred.
-Phase 1 entry must include both models' review of the existing runtime before
+Phase 1 entry must include Carbon's review of the existing runtime before
 UI changes; this is no longer deferred to Phase 3.
 
 ### Carbon findings and dispositions
@@ -310,8 +312,45 @@ no remaining concrete errors and recommended **phase0 partial plan ready**
 for attachment-only delivery. It did not re-audit runtime, execute tests/builds,
 inspect screenshots or perform network checks. The full initial independent
 review is retained as session artifact `carbon-phase-zero-review-9103c2f.txt`.
-The intended Astra6.1 review remains unexecuted and the dual gate remains blocked.
+The intended Astra6.1 review was never executed. Its requirement was later
+removed explicitly by the user; historical C-01..C-08 decisions above reflect
+the requirement in force at that review, not a current second-model blocker.
 
-Phase 0 is a **partially reviewed plan**, not a dual-review pass. The finite
-implementation/validation scope is in the roadmap; no phase 1 work starts
-until the missing review is resolved.
+Phase 0 has the required sole-Carbon plan review. The finite implementation/
+validation scope is in the roadmap; Phase 1 changes wait for the separate
+Carbon runtime entry review and accepted fixes.
+
+### Resumed retained-target evidence
+
+`bun run build:webview` now passes on the unchanged runtime checkpoint.
+The compile-time Caveat-font warning is resolved by the existing copy plugin:
+the output font exists at `extension/media/fonts/Caveat/Caveat-latin.woff2`.
+Generated assets are ignored. The large-chunk warning remains; a successful
+build is not an executed VS Code webview integration test.
+
+### M-02 deterministic reproduction
+
+The reproduction worker confirmed the WebSocket-expiry defect through the
+public `Engine.updateNodeConfig` live-edit path, not an internal mutation:
+seed 7, one instance, capacity 2, accepted connections at 1,000/2,000 ms with
+lifetimes 10,000/1,000 ms respectively. At 3,100 ms the expected occupancy is
+one but observed occupancy is two. A 4,000 ms admission is refused despite the
+expired short connection. At 11,000 ms both entries clear and admission recovers.
+`src/sim/websocket-expiry.repro.test.ts` retains two passing characterization/
+reference tests. These document the defect, not a fix; runtime remains unchanged.
+The fix must handle non-monotonic admission-time expiries in both acquisition
+and projected/tick metrics without changing existing connection lifetimes.
+
+### M-01 deterministic reproduction
+
+The operation worker confirmed disagreement for explicitly managed cache
+requests (seed 7, 20 requests/s, 1,000 ms arrivals plus 1,000 ms drain, TTL 0,
+opposing downstream fractions). Replica writes expected 17 completed/0 queued
+but observed 8/9; reads expected 17/0 but observed 4/13. Search write/read work
+expected 8/1 ms but observed 1/8 ms; time-series append/query expected 1/12 ms
+but observed 12/1 ms. Legacy per-store draws remain intentional and exact;
+write-policy-only configurations still use legacy read semantics.
+`src/sim/operation-identity.repro.test.ts` contains 21 passing characterization
+cases, not a fix. The worker ran those with existing cache/seed selectors
+(41 tests passed). Any fix must constrain changed decisions to classified
+managed requests while preserving random-number consumption and legacy behavior.

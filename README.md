@@ -18,8 +18,8 @@ replacing either simulation engine.
 
 **Working-branch status:** the added chaos workbench and 27th example are locally
 verified but **not deployed**. The last verified public release contains cache
-policies/geographic networking and 26 examples. The newly requested second-model
-review gate is unresolved; see [IMPLEMENTATION-ROADMAP.md](IMPLEMENTATION-ROADMAP.md).
+policies/geographic networking and 26 examples. Independent Carbon runtime/phase
+reviews precede the next release; see [IMPLEMENTATION-ROADMAP.md](IMPLEMENTATION-ROADMAP.md).
 
 See [FEATURE-PARITY.md](FEATURE-PARITY.md) for the full feature audit,
 component-specific controls, source locations, verification evidence and gaps.

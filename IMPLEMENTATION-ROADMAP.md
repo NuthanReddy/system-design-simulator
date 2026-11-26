@@ -12,12 +12,11 @@ baseline/fault/recovery outcomes, and a reviewed spare-capacity example.
 Local verification is not a Pages deployment. Do not describe that code or
 the proposed Linux/Kubernetes models below as already live.
 
-The newly requested gate applies before phase advancement: independent
-`gemini-4-carbon` and the user's intended **Astra6.1** reviews, accepted findings
-fixed, and relevant evidence rerun. No exact, confirmed Astra6.1 model is
-available in the exposed model list. No substitution or waiver is authorized.
-Phase 0 can deliver the audits, plan and available Carbon review; **phase 1 and
-publication of newly gated implementation remain blocked on the second review**.
+The user subsequently directed: **"ignore astra 6.1 just use gemini carbon"**.
+The sole phase reviewer is now `gemini-4-carbon`; there is no second-model
+blocker. The completed Carbon plan review is not repeated. Each runtime/phase
+gate still requires its independent Carbon review, accepted fixes and relevant
+reruns before advancement or publication.
 
 The runtime checkpoint is local-only commit
 `9103c2f5687a4da9b9913fcf790c891b17b97ca6`. Deliver the partial plan as document
@@ -59,18 +58,17 @@ provisioning is included.
 4. Carbon reviews the combined audit/plan for consequential omissions,
    contradictions and unsafe acceptance criteria. Record findings and fix
    accepted issues in one bounded revision.
-5. Run the exact second reviewer only after the user identifies it. Do not
-   infer consent from another available model's similar name.
+5. Record the user's revised sole-Carbon review requirement; preserve the
+   historical review record without claiming an Astra review occurred.
 
 **Exit:** source-grounded inventory, finite phases, acceptance criteria,
-findings ledger and both review records. An absent review is a blocked gate,
+findings ledger and the Carbon review record. An absent required review is a blocked gate,
 not a pass. Browser screenshots and executed checks are labeled separately
 from source-only audit evidence.
 
 ## Phase 1: palette and progressively disclosed inspectors
 
-**Entry prerequisite:** once the exact second reviewer is confirmed and the
-Phase 0 dual gate closes, both models must review the existing chaos runtime
+**Entry prerequisite:** Carbon must review the existing chaos runtime
 checkpoint before its UI or dependent models are changed. Cover lifecycle,
 owned cleanup, schema/wire tails and every persistence normalizer; fix accepted
 findings and rerun the affected checks. The present Carbon document review
@@ -116,7 +114,7 @@ be disclosed. Do not obscure an active experiment or its bounded scope.
 - One batched desktop/mobile visual inspection and at most one confirmation
   pass; no open-ended cosmetic review loop.
 
-**Gate:** both requested reviews, accepted fixes, focused UI/compatibility
+**Gate:** independent Carbon review, accepted fixes, focused UI/compatibility
 checks. No source-format or engine behavior changes just to group controls.
 
 ## Phase 2: sourced operation and resource semantics
@@ -202,7 +200,7 @@ Kubernetes API behavior unsupported.
 
 **Gate for each 2A/2B/2C delivery:** primary-source uncertainty resolved or
 explicitly retained as an assumption, focused behavioral evidence, compatibility
-checks and both requested reviews.
+checks and independent Carbon review.
 
 **Serialization prerequisite for every 2A/2B/2C delivery:** review the wire and
 file schema before adding controls. Structured profiles, provenance and host/
@@ -269,7 +267,7 @@ real model-specific counters, not UI-only synthetic results; no-sample and
 skipped experiments never promoted to resilience passes; explicit limitations
 for families whose required correctness signal is absent.
 
-**Gate:** both requested reviews over actual scenario assertions/results,
+**Gate:** independent Carbon review over actual scenario assertions/results,
 accepted fixes and targeted reruns.
 
 ## Phase 4: compatibility, accessibility and public release
@@ -287,7 +285,7 @@ accepted fixes and targeted reruns.
   changes, visible outcome tables, abort/restore, reviewed remedy and reload.
 - Check desktop/mobile, keyboard labels/focus, contrast/motion, stacked fleets
   and that disclosures do not hide active unsafe state.
-- Record both requested final reviews and close accepted actionable findings.
+- Record the independent Carbon final review and close accepted actionable findings.
 - Only then commit/push the approved release to `main`, await successful Pages,
   and verify the actual public base path, representative example query routes,
   learning navigation, share reload and page/asset errors.
@@ -298,13 +296,12 @@ script's existence or a green source-only review is not a deployment.
 
 ## Finite stop and blocker policy
 
-Each phase receives one independent pass from each selected reviewer, one
+Each phase receives one independent Carbon pass, one
 bounded accepted-fix batch and focused confirmation. A genuinely new material
 finding can reopen its affected criterion; cosmetic preferences do not create
 an infinite loop. Stop at a concrete unresolved permission/provider/model
 gate, preserve the checkpoint and report it plainly.
 
-Current blocker: the exact intended Astra6.1 reviewer has not been selected.
-Do useful phase-0 work and the available Carbon review, but do not substitute a
-different model, pass the dual gate, advance phase 1 or deploy the newly gated
-implementation.
+The previous unconfirmed Astra reviewer blocker was removed by explicit user
+direction. Proceed in finite phases with Carbon gates; do not treat plan approval
+as approval of runtime or unimplemented later phases.
