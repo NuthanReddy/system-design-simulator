@@ -198,6 +198,60 @@ node capacity/cluster scaling; domain placement and actual live stacked
 replica counts. Implement a finite supported subset first and label remaining
 Kubernetes API behavior unsupported.
 
+#### Autoscaling, respawn, rollout and telemetry additions
+
+These are **proposed**, not current Kubernetes behavior. Existing fleet counts,
+autoscaler polling/warmup/downscale, traffic-sidecar retries and app charts
+remain; do not replace or duplicate them with decorative controller nodes.
+
+- **Metric-driven scaling:** extend the existing autoscaler with declared
+  observed metric/target, minimum/maximum replicas, sampling/cadence,
+  stabilization and readiness delay. Requested replicas can stay Pending when
+  node allocatable capacity is exhausted. Missing/stale metrics must not read
+  as zero or trigger a fabricated scale decision. Show desired, scheduled and
+  Ready counts separately; the card badge reports its clearly labeled fleet
+  count rather than implying all desired replicas serve traffic.
+- **Respawn:** distinguish same-Pod container restart with restart-policy/
+  backoff and readiness reset from a controller-created replacement Pod with
+  a new identity, scheduling and possible volume-attach delay. Node crash can
+  remove many Pods; restart is not migration or restoration of ephemeral data.
+  State which persistence survives each event; retain existing manual fault
+  semantics outside this opt-in lifecycle.
+- **Rolling updates:** revisioned workload templates, maxSurge and
+  maxUnavailable budgets, resource-constrained scheduling, readiness-gated
+  routing, stalled progress and user-explicit rollback to the retained prior
+  revision. Old and new replicas coexist within budgets; a bad/unready revision
+  is not automatically called successful. Rollback creates/replaces according
+  to the same budget and readiness model, not instantaneous healing.
+- **Metrics:** derive low-cardinality counters, gauges and explicit latency
+  histogram buckets from actual simulator events on the simulation clock.
+  Declare units, sample/counter reset semantics, window timestamps and metric
+  schema revision. Labels may identify a bounded component/workload/region,
+  never per-request/key/connection IDs. Missing series and zero differ.
+  Histogram counts/buckets and sum must agree with the recorded completion
+  boundary; expose traffic, failures, resource occupancy, replica states,
+  restarts/rollout progress and telemetry freshness without synthetic success.
+- **Sideload assumption:** interpret this as an opt-in per-workload collector/
+  exporter companion, not the existing request-path `sidecar` proxy. It consumes
+  declared resource requests/limits in the workload's node/Pod budget; collector
+  restart, queue overflow or scrape loss affects telemetry and may cause real
+  shared-resource contention, not automatically application request failure.
+  Keep collection/retention bounded and expose missing/stale data.
+- **Grafana/Prometheus boundary:** browser-local charts, validated dashboard
+  definition import/export and versioned metric snapshots are not a live
+  Grafana data source or scrapeable Prometheus endpoint. Plan a separately
+  opt-in local bridge if genuine scrape integration is wanted: explicit
+  localhost listener, consent, clock/reset semantics and bounded metric
+  transfer, with no hosted service or upstream credentials. No bridge is
+  implied by static Pages deployment. Review the schema/dependencies before
+  implementation; no new hosted provisioning belongs in this phase.
+
+Keep scaling target/replica bounds, run/restart/rollback actions and telemetry
+health discoverable. Put scrape intervals, histogram buckets, restart backoff,
+rollout budgets and retention behind Advanced with active nondefault summaries.
+Carbon reviews implemented behavior and declared limitations at this phase's
+gate; the planning addition does not restart the completed Phase-0 review.
+
 **Gate for each 2A/2B/2C delivery:** primary-source uncertainty resolved or
 explicitly retained as an assumption, focused behavioral evidence, compatibility
 checks and independent Carbon review.
@@ -256,6 +310,18 @@ Prove post-commit retry/duplicate correctness with the existing charge/write
 counters. Async/video initially covers modeled retry exhaustion and durability;
 deterministic poison-payload behavior is a separate opt-in model, not supplied
 by transient failures.
+
+**Additional lifecycle/telemetry acceptance experiments:** seeded load spike
+must increase desired replicas within bounds and route only after readiness;
+an exhausted node pool leaves explicit Pending replicas. A container crash
+must record same-Pod restart/backoff while a Pod/node loss records replacement
+identity and scheduling delay. An unready revision must respect rollout
+availability/surge budgets, stall visibly, and recover through explicit
+rollback without pretending the failed update succeeded. Scrape/collector loss
+must produce absent/stale series, not zeros, while application traffic continues
+unless actual shared resource limits are exceeded. Verify counter/histogram
+conservation and snapshot/dashboard round trips, and declare whether evidence
+is browser-local export or an actually running optional localhost bridge.
 
 Equal seeds reproduce a fixed design. Topology changes can alter shared
 workload/service RNG consumption; do not call remedy runs identical arrival/
