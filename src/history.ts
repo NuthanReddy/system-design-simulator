@@ -126,6 +126,7 @@ function topologyEqual(a: Topology, b: Topology): boolean {
   if (a.nodes.length !== b.nodes.length) return false;
   if (a.edges.length !== b.edges.length) return false;
   if (!annotationsEqual(a.annotations, b.annotations)) return false;
+  if (JSON.stringify(a.chaos) !== JSON.stringify(b.chaos)) return false;
   for (let i = 0; i < a.nodes.length; i++) {
     const m = a.nodes[i]!;
     const n = b.nodes[i]!;

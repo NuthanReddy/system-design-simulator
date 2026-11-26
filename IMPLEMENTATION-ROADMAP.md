@@ -97,6 +97,46 @@ The chaos surface keeps the hypothesis, targets, run/stop controls, active
 phase and measured outcome discoverable. Detailed timing/selection tuning can
 be disclosed. Do not obscure an active experiment or its bounded scope.
 
+**Use-case designs (implementation requirement):** add a separate discoverable
+catalog, not a component-palette group or a renamed Practice exercise. URL
+shortener is the first complete runnable design: distinguish link creation
+from resolution and show actual cache-hit bypass/miss-to-store behavior.
+Include other genuine matched runnable designs from existing content only
+when their topology is present. Each entry briefly describes the problem and
+key choice, opens a populated editable copy without overwriting unsaved work,
+and separately links to the matching local Practice exercise where available.
+Preserve the unspoiled Practice flow and attribution; primary-engine graphs/
+metrics are not the learning engine's graphs/metrics. Verify main-site
+discoverability, direct link/reload/back under the Pages base path, safe copy
+opening, actual simulation behavior and editability. This is shipped interface
+work in Phase 1, with deeper fault/remedy claims gated by Phase 3 evidence.
+
+**Editable scenario brief and three-cloud budget:** each case provides workload
+inputs (monthly audience, explicitly authored arrival/peak rates, read/write
+mix and audience shares/home), goals (p99, successful requests, acknowledged
+write safety and maximum queued age), and sizing assumptions (code length,
+bytes/record, average creations and per-server target) as separate categories.
+URL shortener reference defaults: 50M people/month, roughly 5,000 peak requests/s,
+99% reads, 200 ms p99, 99.90% success, no lost acknowledged writes; queue-age
+limits 900 s reads/3,600 s writes; USD 12,000/month cap, audience NA 70%/Europe
+30% and home NA; seven-character codes, 0.5 KB/link, average 20 creations/s and
+illustrative 1,000 requests/s per app server. Label unsupported checks instead
+of implying these inputs enforce them. MAU does not determine arrival rates,
+queued age is not latency, and audience geography is not a deployment plan.
+
+The cost view compares Azure/AWS/Google Cloud for the same explicit topology
+and usage assumptions using dated official region/SKU/rate snapshots available
+offline on Pages. Each line shows rate times billable units, tier/currency,
+source/as-of, priced subtotal and explicit unpriced items. Budget cap and
+estimate are separate; an incomplete subtotal cannot be called under budget.
+Use topology fleet counts, explicitly provisioned hours, storage/operations/
+transfer; do not bill sustained peak as monthly use or count Pods/collector
+companions as additional hosts. Detailed usage assumptions remain editable
+behind disclosure. Initial official launch-meter evidence is supplied by the
+coordinator, not duplicated research or credentialed provisioning. Prices and
+model assumptions are estimates, not binding quotes or universal performance
+claims; record refresh/unsupported-SKU limitations.
+
 **Acceptance:**
 
 - All 33 kinds and annotations remain addable; search has no lost/duplicated

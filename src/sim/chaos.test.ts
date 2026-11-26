@@ -196,6 +196,81 @@ describe('browser-local chaos experiments', () => {
     expect(engine.activeCuts()).toContain('data');
   });
 
+  it.each([
+    ['api', { instances: 3 }, 'instance-crash', ['api']],
+    ['client', { rps: 200 }, 'instance-crash', ['api']],
+    ['client', { rps: 200 }, 'network-partition', ['data']],
+  ] as const)(
+    'aborts and restores owned %s faults before a config edit (%j, %s)',
+    (id, patch, kind, targets) => {
+      const t = design();
+      const engine = new Engine(t);
+      expect(engine.startChaos(config(t, { kind, targets: [...targets] })).ok).toBe(
+        true,
+      );
+      advance(engine, 1100);
+      expect(engine.activeFailures().length + engine.activeCuts().length).toBe(1);
+      engine.updateNodeConfig(id, patch);
+      expect(engine.activeFailures()).toEqual([]);
+      expect(engine.activeCuts()).toEqual([]);
+      expect(
+        engine.exportTopology().nodes.find((node) => node.id === id)?.config,
+      ).toMatchObject(patch);
+      const report = advance(engine, 7000).chaos;
+      expect(report?.phase).toBe('aborted');
+      expect(report?.timeline.at(-1)).toMatchObject({
+        action: 'abort',
+        targets: [...targets],
+        detail: 'Design changed. Review the remedy, then rerun the same experiment.',
+      });
+      expect(
+        report?.timeline.filter((event) => event.action === 'inject'),
+      ).toHaveLength(1);
+    },
+  );
+
+  it('preserves manual replacements when a config edit aborts a run', () => {
+    const t = design();
+    const engine = new Engine(t);
+    engine.startChaos(
+      config(t, { kind: 'zone-outage', region: 0, zone: 1, maxTargets: 2 }),
+    );
+    advance(engine, 1100);
+    engine.injectFailure('api', 'slow', { factor: 3 });
+    engine.updateNodeConfig('api', { instances: 3 });
+    expect(engine.activeFailures()).toMatchObject([
+      { nodeId: 'api', kind: 'slow', factor: 3 },
+    ]);
+    expect(engine.snapshot().chaos?.timeline.at(-1)?.targets).toEqual(['db']);
+  });
+
+  it('does not abort for unchanged or missing-node config patches', () => {
+    const t = design();
+    const engine = new Engine(t);
+    engine.startChaos(config(t));
+    advance(engine, 1100);
+    engine.updateNodeConfig('api', {});
+    engine.updateNodeConfig('api', { serviceMs: 1 });
+    engine.updateNodeConfig('client', { rps: 100 });
+    engine.updateNodeConfig('missing', { instances: 3 });
+    expect(engine.snapshot().chaos?.phase).toBe('fault');
+    expect(advance(engine, 5000).chaos?.phase).toBe('complete');
+  });
+
+  it('preserves a manual recut when a workload edit aborts the experiment', () => {
+    const t = design();
+    const engine = new Engine(t);
+    engine.startChaos(config(t, { kind: 'network-partition', targets: ['data'] }));
+    advance(engine, 1100);
+    engine.restoreEdge('data');
+    engine.cutEdge('data');
+    engine.updateNodeConfig('client', { rps: 200 });
+    expect(engine.activeCuts()).toEqual(['data']);
+    const report = advance(engine, 7000).chaos;
+    expect(report?.phase).toBe('aborted');
+    expect(report?.timeline.at(-1)?.targets).toEqual([]);
+  });
+
   it('requires the complete region/zone outage to fit its blast-radius bound', () => {
     const t = design();
     const c = config(t, { kind: 'zone-outage', region: 0, zone: 1 });

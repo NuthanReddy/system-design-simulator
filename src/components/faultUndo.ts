@@ -70,6 +70,8 @@ export type FaultChange =
 /** The engine calls undo and redo need, beyond the controls' own. */
 export type FaultUndoEngine = FaultEngine & {
   activeFailures(): ActiveFailure[];
+  isChaosOwnedFailure(nodeId: string): boolean;
+  isChaosOwnedCut(edgeId: string): boolean;
 };
 
 /** Which way an entry is being applied. */
@@ -282,7 +284,7 @@ export function undoableFaultActions(
   const onEntry = (label: string, change: FaultChange) =>
     to.history.commitFault(label, to.before, change);
   const node = (label: string, id: string, act: () => void) => {
-    const before = liveNode(engine, id);
+    const before = engine.isChaosOwnedFailure(id) ? null : liveNode(engine, id);
     const schedule = engine.faultSchedule();
     act();
     const made = writtenEntry(schedule, engine.faultSchedule());
@@ -290,7 +292,7 @@ export function undoableFaultActions(
     onEntry(label, { target: 'node', id, before, after: liveNode(engine, id), made });
   };
   const edge = (label: string, id: string, act: () => void) => {
-    const before = liveEdge(engine, id);
+    const before = engine.isChaosOwnedCut(id) ? false : liveEdge(engine, id);
     const schedule = engine.faultSchedule();
     act();
     const made = writtenEntry(schedule, engine.faultSchedule());

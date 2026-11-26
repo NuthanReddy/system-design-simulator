@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { canCrashOneInstance } from '../sim/behaviour';
 import { CHAOS_KINDS, defaultChaosConfig, parseChaosConfig } from '../sim/chaos';
 import type { ChaosConfig, ChaosReport } from '../sim/chaos';
@@ -35,6 +35,16 @@ export function ChaosWorkbench({
   onSpare: (id: string) => void;
 }) {
   const [error, setError] = useState<string | null>(null);
+  const [invalidFields, setInvalidFields] = useState<ReadonlySet<string>>(new Set());
+  const reportValidity = useCallback((field: string, valid: boolean) => {
+    setInvalidFields((previous) => {
+      if (previous.has(field) === !valid) return previous;
+      const next = new Set(previous);
+      if (valid) next.delete(field);
+      else next.add(field);
+      return next;
+    });
+  }, []);
   const config = topology.chaos ?? defaultChaosConfig(topology);
   const active =
     report !== undefined && report.phase !== 'complete' && report.phase !== 'aborted';
@@ -57,33 +67,45 @@ export function ChaosWorkbench({
     topology.nodes.find((node) => node.id === id)?.label ??
     candidates.find((candidate) => candidate.id === id)?.label ??
     id;
-  const update = (patch: Partial<ChaosConfig>) => {
+  const update = (patch: Partial<ChaosConfig>, showError = true) => {
     const next = parseChaosConfig({ ...config, ...patch });
     if (!next) {
-      setError(
-        'Check the bounds: each duration must be 1-60 seconds and fault duration cannot exceed interval. Increase interval before increasing duration.',
-      );
-      return;
+      if (showError)
+        setError(
+          'Check the bounds: each duration must be 1-60 seconds and fault duration cannot exceed interval. Increase interval before increasing duration.',
+        );
+      return false;
     }
     setError(null);
     onConfig(next);
+    return true;
   };
+  const draftProps = (field: string) => ({
+    required: true,
+    revertInvalidOnBlur: true,
+    rejectionHint:
+      'Check the configuration bounds. Fault duration cannot exceed injection interval; increase interval before increasing duration.',
+    onValidityChange: (valid: boolean) => reportValidity(field, valid),
+  });
   const numeric = (
     field: keyof Omit<ChaosConfig, 'version' | 'kind' | 'targets'>,
     label: string,
+    min = 1000,
     max = 60000,
-    step = 1,
+    step = 0.1,
     unit = 'ms',
   ) => (
     <SimulationNumber
       key={field}
       label={label}
       value={config[field]}
+      min={min}
       max={max}
       step={step}
       unit={unit}
+      {...draftProps(field)}
       onChange={(value) => {
-        if (value !== undefined) update({ [field]: value });
+        if (value !== undefined) return update({ [field]: value }, false);
       }}
     />
   );
@@ -130,15 +152,18 @@ export function ChaosWorkbench({
       <fieldset disabled={active}>
         <legend>Steady-state hypothesis</legend>
         <div className="ins-fields">
-          {numeric('maxP99Ms', 'Maximum phase p99', 120000)}
+          {numeric('maxP99Ms', 'Maximum phase p99', 1, 120000)}
           <SimulationNumber
             label="Maximum completion errors"
-            value={config.maxErrorRate * 100}
+            value={Number((config.maxErrorRate * 100).toPrecision(15))}
+            min={0}
             max={100}
             step={0.1}
             unit="%"
+            {...draftProps('maxErrorRate')}
             onChange={(value) => {
-              if (value !== undefined) update({ maxErrorRate: value / 100 });
+              if (value !== undefined)
+                return update({ maxErrorRate: value / 100 }, false);
             }}
           />
         </div>
@@ -177,9 +202,9 @@ export function ChaosWorkbench({
         </label>
         {domain ? (
           <div className="ins-fields">
-            {numeric('region', 'Target region', 999, 1, '')}
+            {numeric('region', 'Target region', 0, 999, 1, '')}
             {config.kind === 'zone-outage' &&
-              numeric('zone', 'Target zone', 999, 1, '')}
+              numeric('zone', 'Target zone', 0, 999, 1, '')}
             <p className="ins-hint">
               All placed serving components in this domain fail, not traffic
               generators/controllers. The entire group must fit the blast-radius bound;
@@ -216,17 +241,20 @@ export function ChaosWorkbench({
           </fieldset>
         )}
         <div className="ins-fields">
-          {numeric('seed', 'Fault-selection seed', 0xffffffff, 1, '')}
-          {numeric('maxTargets', 'Maximum simultaneous targets', 200, 1, 'targets')}
-          {numeric('rounds', 'Experiment rounds', 20, 1, 'rounds')}
+          {numeric('seed', 'Fault-selection seed', 0, 0xffffffff, 1, '')}
+          {numeric('maxTargets', 'Maximum simultaneous targets', 1, 200, 1, 'targets')}
+          {numeric('rounds', 'Experiment rounds', 1, 20, 1, 'rounds')}
           <SimulationNumber
             label="Injection probability per round"
-            value={config.probability * 100}
+            value={Number((config.probability * 100).toPrecision(15))}
+            min={0}
             max={100}
-            step={1}
+            step={0.1}
             unit="%"
+            {...draftProps('probability')}
             onChange={(value) => {
-              if (value !== undefined) update({ probability: value / 100 });
+              if (value !== undefined)
+                return update({ probability: value / 100 }, false);
             }}
           />
           {numeric('baselineMs', 'Steady-state baseline')}
@@ -255,7 +283,7 @@ export function ChaosWorkbench({
         <button
           className="btn"
           type="button"
-          disabled={active || error !== null}
+          disabled={active || error !== null || invalidFields.size > 0}
           onClick={() => {
             const result = onStart(config);
             setError(result.ok ? null : result.error);

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Engine } from '../sim/engine';
+import { defaultChaosConfig } from '../sim/chaos';
 import { makeNode } from '../sim/presets';
 import type { FaultEvent, Topology } from '../sim/types';
 import { SessionHistory } from '../history';
@@ -227,6 +228,92 @@ describe('undoing a fault control', () => {
     r.redo();
     expect(onChange).toHaveBeenCalledTimes(3);
     expect(onChange.mock.calls.every(([edited]) => edited === false)).toBe(true);
+  });
+});
+
+describe('undoing manual overrides during chaos', () => {
+  function experimenting(kind: 'instance-crash' | 'network-partition'): Rig {
+    const r = rig();
+    const t = topology();
+    expect(
+      r.engine.startChaos({
+        ...defaultChaosConfig(t),
+        kind,
+        targets: [kind === 'instance-crash' ? 'svc' : 'client->svc'],
+        baselineMs: 1000,
+        intervalMs: 2000,
+        durationMs: 1000,
+        recoveryMs: 1000,
+        rounds: 1,
+      }).ok,
+    ).toBe(true);
+    r.run(1100);
+    expect(r.engine.snapshot().chaos?.phase).toBe('fault');
+    return r;
+  }
+
+  it('does not save an ephemeral node fault when an override is undone after finish', () => {
+    const r = experimenting('instance-crash');
+    expect(nodeFault(r.engine, 'svc')?.kind).toBe('crash-instance');
+    r.actions.onInject('svc', 'slow', { factor: 3 });
+    r.run(3000);
+    expect(r.engine.snapshot().chaos?.phase).toBe('complete');
+    expect(nodeFault(r.engine, 'svc')?.kind).toBe('slow');
+    expect(r.undo()).toBe('slow down');
+    expect(nodeFault(r.engine, 'svc')).toBeNull();
+    expect(r.engine.exportTopology().faults).toEqual([
+      {
+        atMs: 1100,
+        action: 'inject',
+        nodeId: 'svc',
+        kind: 'slow',
+        opts: { factor: 3 },
+      },
+      { atMs: 4100, action: 'clear', nodeId: 'svc' },
+    ]);
+    const replay = replayOf(r.engine, 4200);
+    expect(nodeFault(replay, 'svc')).toBeNull();
+  });
+
+  it('does not save an ephemeral cable cut when a restore is undone after finish', () => {
+    const r = experimenting('network-partition');
+    expect(r.engine.activeCuts()).toEqual(['client->svc']);
+    r.actions.onRestore('client->svc');
+    r.run(3000);
+    expect(r.engine.snapshot().chaos?.phase).toBe('complete');
+    expect(r.undo()).toBeNull();
+    expect(r.engine.activeCuts()).toEqual([]);
+    expect(r.engine.exportTopology().faults).toEqual([
+      { atMs: 1100, action: 'restore', edgeId: 'client->svc' },
+    ]);
+    expect(replayOf(r.engine, 4200).activeCuts()).toEqual([]);
+  });
+
+  it('restores a manual replacement even when its kind matches the owned node fault', () => {
+    const r = experimenting('instance-crash');
+    r.engine.injectFailure('svc', 'crash-instance');
+    r.actions.onInject('svc', 'slow', { factor: 3 });
+    r.run(3000);
+    expect(r.undo()).toBe('slow down');
+    expect(nodeFault(r.engine, 'svc')?.kind).toBe('crash-instance');
+    expect(r.engine.exportTopology().faults?.at(-1)).toMatchObject({
+      action: 'inject',
+      kind: 'crash-instance',
+    });
+  });
+
+  it('restores a manual recut rather than treating its stale ownership as ephemeral', () => {
+    const r = experimenting('network-partition');
+    r.engine.restoreEdge('client->svc');
+    r.engine.cutEdge('client->svc');
+    r.actions.onRestore('client->svc');
+    r.run(3000);
+    expect(r.undo()).toBe('cable restore');
+    expect(r.engine.activeCuts()).toEqual(['client->svc']);
+    expect(r.engine.exportTopology().faults?.at(-1)).toMatchObject({
+      action: 'cut',
+      edgeId: 'client->svc',
+    });
   });
 });
 

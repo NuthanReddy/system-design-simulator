@@ -52,6 +52,24 @@ try {
   );
   await lab().locator('.chaos-table').scrollIntoViewIfNeeded();
   await page.screenshot({ path: resolve(out, 'chaos-spare-after.png') });
+  // A plain session reload must not be masked by URL-share decoding.
+  await page.goto(base);
+  await page.reload();
+  await page.getByRole('button', { name: 'Chaos workbench', exact: true }).click();
+  assert.equal(new URL(page.url()).hash, '');
+  assert.equal(
+    await lab()
+      .getByRole('spinbutton', { name: 'Fault-selection seed', exact: true })
+      .inputValue(),
+    '11',
+  );
+  assert.equal(
+    await lab()
+      .getByRole('heading', { name: /Experiment:/ })
+      .count(),
+    0,
+  );
+  report.checks.localSessionWithoutHash = true;
   await page.getByRole('button', { name: 'Share', exact: true }).click();
   await page.getByRole('button', { name: 'Copy link', exact: true }).first().click();
   const share = await page.locator('input[readonly]').first().inputValue();

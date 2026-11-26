@@ -6,6 +6,7 @@ import App from './App';
 import { encodeTopology } from './share';
 import { challengeById } from './sim/challenges';
 import { PRESETS, makeNode } from './sim/presets';
+import { defaultChaosConfig } from './sim/chaos';
 import type { Topology } from './sim/types';
 
 /**
@@ -167,6 +168,80 @@ function travel(to: string): void {
   });
   advance(10);
 }
+
+describe('chaos workspace persistence and panel switching', () => {
+  const lab = () =>
+    [...document.querySelectorAll('section')].find(
+      (section) => section.querySelector('h2')?.textContent === 'Chaos workbench',
+    ) ?? null;
+
+  it('restores local session settings without a shared URL or auto-start', () => {
+    const topology = ownDesign();
+    topology.chaos = { ...defaultChaosConfig(topology), seed: 79, rounds: 3 };
+    localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({ topology, rps: 50, presetId: null }),
+    );
+    mount();
+    advance(10);
+    press(must('Chaos workbench'));
+    const seedLabel = [...lab()!.querySelectorAll('label')].find(
+      (label) => label.textContent?.trim() === 'Fault-selection seed',
+    )!;
+    const seed = document.getElementById(seedLabel.htmlFor) as HTMLInputElement;
+    expect(seed.value).toBe('79');
+    expect(lab()?.textContent).not.toContain('Experiment: baseline');
+    expect(window.location.hash).toBe('');
+  });
+
+  it('running untouched shared experiment settings does not overwrite the own session', () => {
+    const shared = structuredClone(
+      PRESETS.find((p) => p.id === 'chaos-resilience')!.topology,
+    );
+    const own = localStorage.getItem(SESSION_KEY);
+    window.history.replaceState(null, '', `/#${encodeTopology(shared)}`);
+    mount();
+    advance(10);
+    press(must('Chaos workbench'));
+    press(must('Reset and run experiment'));
+    advance(20);
+    expect(window.location.hash).not.toBe('');
+    expect(localStorage.getItem(SESSION_KEY)).toBe(own);
+  });
+
+  it('switches from chaos to manual failure testing through the Menu', () => {
+    mount();
+    advance(10);
+    press(must('Chaos workbench'));
+    expect(lab()).not.toBeNull();
+    openMenu('Can you break it?');
+    expect(lab()).toBeNull();
+    expect(document.querySelector('.brk')).not.toBeNull();
+  });
+
+  it('switches through the failure shortcut and keeps the launcher closable on an incomplete graph', () => {
+    mount();
+    advance(10);
+    press(must('Chaos workbench'));
+    act(() =>
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'f',
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+    expect(lab()).toBeNull();
+    expect(document.querySelector('.brk')).not.toBeNull();
+    press(must('Chaos workbench'));
+    expect(document.querySelector('.brk')).toBeNull();
+    deleteFirstNode();
+    expect((must('Chaos workbench') as HTMLButtonElement).disabled).toBe(false);
+    press(must('Chaos workbench'));
+    expect(lab()).toBeNull();
+  });
+});
 
 describe('an example on the URL', () => {
   it('names an example nobody has changed, and an edit takes it off', () => {

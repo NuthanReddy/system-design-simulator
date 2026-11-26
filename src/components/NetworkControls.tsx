@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { NETWORK_DEFAULTS, type LinkProfile } from '../sim/network';
 import type { NodeConfig, SimEdge, SimSnapshot } from '../sim/types';
 import { formatMs } from './format';
@@ -7,28 +7,53 @@ export function SimulationNumber({
   label,
   value,
   fallback = 0,
+  min = 0,
   max = 120000,
   step = 0.1,
   unit = 'ms',
   onChange,
+  required = false,
+  revertInvalidOnBlur = false,
+  rejectionHint = 'This value is not valid for the current configuration.',
+  onValidityChange,
 }: {
   label: string;
   value?: number;
   fallback?: number;
+  min?: number;
   max?: number;
   step?: number;
   unit?: string;
-  onChange: (value: number | undefined) => void;
+  onChange: (value: number | undefined) => void | boolean;
+  required?: boolean;
+  revertInvalidOnBlur?: boolean;
+  rejectionHint?: string;
+  onValidityChange?: (valid: boolean) => void;
 }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
+  const [rejected, setRejected] = useState(false);
   const invalid =
-    draft !== null &&
-    draft !== '' &&
-    (!Number.isFinite(Number(draft)) ||
-      Number(draft) < 0 ||
-      Number(draft) > max ||
-      (step === 1 && !Number.isInteger(Number(draft))));
+    rejected ||
+    (draft !== null &&
+      (draft === ''
+        ? required
+        : !Number.isFinite(Number(draft)) ||
+          Number(draft) < min ||
+          Number(draft) > max ||
+          (step === 1 && !Number.isInteger(Number(draft)))));
+  const validityCallback = useRef(onValidityChange);
+  useEffect(() => {
+    validityCallback.current = onValidityChange;
+  });
+  useEffect(() => {
+    validityCallback.current?.(!invalid);
+    return () => validityCallback.current?.(true);
+  }, [invalid]);
+  const revert = () => {
+    setDraft(null);
+    setRejected(false);
+  };
   return (
     <div className="ins-field-row">
       <label htmlFor={id} className="row-k">
@@ -39,39 +64,46 @@ export function SimulationNumber({
           id={id}
           className="ins-number"
           type="number"
-          min={0}
+          min={min}
           max={max}
           step={step}
+          required={required}
           aria-invalid={invalid || undefined}
-          value={draft ?? value ?? fallback}
+          value={draft ?? String(value ?? fallback)}
           onChange={(event) => {
             const text = event.currentTarget.value;
             setDraft(text);
+            setRejected(false);
             const n = Number(text);
             if (
               text !== '' &&
               Number.isFinite(n) &&
-              n >= 0 &&
+              n >= min &&
               n <= max &&
               (step !== 1 || Number.isInteger(n))
             )
-              onChange(n);
+              setRejected(onChange(n) === false);
           }}
           onBlur={() => {
-            if (invalid) return;
+            if (invalid) {
+              if (revertInvalidOnBlur) revert();
+              return;
+            }
             if (draft === '') onChange(undefined);
             setDraft(null);
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') event.currentTarget.blur();
-            if (event.key === 'Escape') setDraft(null);
+            if (event.key === 'Escape') revert();
           }}
         />
         <span className="ins-unit">{unit}</span>
       </span>
       {invalid && (
         <p className="ins-hint is-danger" role="alert">
-          Use {step === 1 ? 'a whole number' : 'a number'} from 0 to {max}.
+          {rejected
+            ? rejectionHint
+            : `Use ${step === 1 ? 'a whole number' : 'a number'} from ${min} to ${max}.`}
         </p>
       )}
     </div>

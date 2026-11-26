@@ -26,6 +26,7 @@ import type {
 } from './sim/types';
 import { useCoarsePointer } from './useCoarsePointer';
 import type { ChaosConfig } from './sim/chaos';
+import { parseChaosConfig } from './sim/chaos';
 import { ChaosWorkbench } from './components/ChaosWorkbench';
 import { useGithubStars, useCountUp, formatStars } from './useGithubStars';
 import { useBarFit } from './useBarFit';
@@ -684,6 +685,7 @@ function loadSession(): Session {
     // The seed goes with the faults: the same faults on another seed land in
     // a different run from the one that was recorded or shared.
     const seed = sanitizeSeed((s.topology as { seed?: unknown }).seed);
+    const chaos = parseChaosConfig(s.topology.chaos);
     return {
       topology: {
         nodes: s.topology.nodes,
@@ -691,6 +693,7 @@ function loadSession(): Session {
         ...(annotations.length > 0 ? { annotations } : {}),
         ...(faults.length > 0 ? { faults } : {}),
         ...(seed !== undefined ? { seed } : {}),
+        ...(chaos ? { chaos } : {}),
       },
       rps: Math.min(5000, Math.max(0, rps)),
       presetId: typeof s.presetId === 'string' ? s.presetId : null,
@@ -1440,8 +1443,7 @@ export default function App() {
         // reader's own workspace.
         onSelect: () => {
           if (challengeLiveRef.current !== null) return;
-          setBreakOpen(true);
-          setIncidentId(null);
+          toggleBreakRef.current();
         },
       },
       {
@@ -2113,6 +2115,7 @@ export default function App() {
 
   const handleChaosConfig = useCallback(
     (chaos: ChaosConfig) => {
+      if (JSON.stringify(topoLiveRef.current.chaos) === JSON.stringify(chaos)) return;
       history.touch('chaos experiment settings', snapRef.current);
       const next = { ...topoLiveRef.current, chaos };
       topoLiveRef.current = next;
@@ -3771,11 +3774,16 @@ export default function App() {
      was when it closes. Hidden, not ended: its first step says to break it
      on purpose, and that is not a reason to lose it. An incident's panel
      takes the same room. */
-  const tourShown = tour.open && !breakShown && !incident;
+  const tourShown = tour.open && !breakShown && !incident && !chaosOpen;
   /* The task card takes the tour's corner, so it waits for the tour, and
      for the panels that take the same column. */
   const taskShown =
-    taskView.kind !== 'none' && !challenge && !tour.open && !breakShown && !incident;
+    taskView.kind !== 'none' &&
+    !challenge &&
+    !tour.open &&
+    !breakShown &&
+    !incident &&
+    !chaosOpen;
   const taskOpen = taskShown && !taskView.hidden && !(phone && inspectorVisible);
   /* A brief, an outage or a task card takes a corner of the canvas as it
      opens, so the diagram is framed again in what is left. Loading a design
@@ -4202,6 +4210,8 @@ export default function App() {
       if (!fromBrief && challengeLiveRef.current !== null) return;
       const picked = incidentById(id);
       if (!picked) return;
+      engine.stopChaos('Opened an incident. Experiment-owned faults restored.');
+      setChaosOpen(false);
       if (breakShown) handleCloseBreak();
       const scene = structuredClone(picked.scene);
       replaceDesign(scene, null, 'incident');
@@ -4216,7 +4226,7 @@ export default function App() {
       setIncidentFocus((n) => n + 1);
       say(`Opened ${picked.name}. Undo brings your design back.`);
     },
-    [breakShown, handleCloseBreak, replaceDesign, history, say],
+    [engine, breakShown, handleCloseBreak, replaceDesign, history, say],
   );
 
   /* The scene opening installed, still at its first instant, only needs
@@ -5027,8 +5037,7 @@ export default function App() {
         fit: () => menuApiRef.current?.fitAll(),
         share: handleOpenShare,
         breakIt: () => {
-          setBreakOpen(true);
-          setIncidentId(null);
+          if (!breakShown) handleToggleBreak();
         },
         glossary: openGlossary,
         examples: () => setExamplesOpen(true),
@@ -5285,7 +5294,7 @@ export default function App() {
               className="btn app-share-btn"
               aria-label="Chaos workbench"
               aria-expanded={chaosOpen}
-              disabled={breakBlocked !== null}
+              disabled={!chaosOpen && breakBlocked !== null}
               onClick={() => {
                 if (chaosOpen) {
                   engine.stopChaos(
@@ -5293,6 +5302,7 @@ export default function App() {
                   );
                   setSnapshot(engine.snapshot());
                 } else {
+                  setIncidentId(null);
                   if (breakShown) handleCloseBreak();
                   else setBreakOpen(false);
                   if (taskShown) exampleTask.setHidden(taskView.task.presetId, true);

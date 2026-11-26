@@ -1422,6 +1422,16 @@ export class Engine implements BehaviourCtx {
 
   updateNodeConfig(id: string, patch: Partial<NodeConfig>): void {
     const node = this.topology.nodes.find((n) => n.id === id);
+    if (
+      node &&
+      (Object.keys(patch) as (keyof NodeConfig)[]).some(
+        (key) => !Object.is(node.config[key], patch[key]),
+      )
+    ) {
+      this.stopChaos(
+        'Design changed. Review the remedy, then rerun the same experiment.',
+      );
+    }
     if (node) Object.assign(node.config, patch);
     if (patch.cacheReadPolicy !== undefined) {
       this.trackCacheVersions = this.topology.nodes.some(
@@ -1729,6 +1739,16 @@ export class Engine implements BehaviourCtx {
   /** Edges severed by cutEdge() right now, in the order they were cut. */
   activeCuts(): string[] {
     return [...this.severed];
+  }
+
+  /** True only while the live cut is still the experiment's original cut. */
+  isChaosOwnedCut(edgeId: string): boolean {
+    const version = this.chaosOwnedEdges.get(edgeId);
+    return (
+      version !== undefined &&
+      this.severed.has(edgeId) &&
+      this.cutVersions.get(edgeId) === version
+    );
   }
 
   /**
@@ -2288,6 +2308,12 @@ export class Engine implements BehaviourCtx {
       out.push(describeFault(nodeId, f));
     }
     return out;
+  }
+
+  /** Replacing even an identical-looking fault transfers ownership to the caller. */
+  isChaosOwnedFailure(nodeId: string): boolean {
+    const fault = this.chaosOwnedNodes.get(nodeId);
+    return fault !== undefined && this.faults.get(nodeId) === fault;
   }
 
   /**

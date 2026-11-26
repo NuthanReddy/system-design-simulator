@@ -274,7 +274,7 @@ JSON and `validation/` logs. They are not committed generated build output.
 | Three independent source audits | Complete, including bounded scenario follow-up.                                                                                                | Source evidence and limitations recorded above.                                                        |
 | Carbon phase-0 review           | Completed using `gemini-4-carbon`; bounded confirmation resolves all eight documentation findings. Partial plan ready for attachment delivery. | Document review only, not runtime approval or a passed dual gate.                                      |
 | Intended Astra6.1 review        | Not run; requirement removed by explicit user direction to use only Carbon.                                                                    | No second-model blocker remains. Independent Carbon runtime/phase gates still apply.                   |
-| Carbon runtime entry review     | In progress against unreleased chaos checkpoint.                                                                                               | Plan approval is not runtime approval; dependent phase changes wait for this gate.                     |
+| Carbon runtime entry review     | Completed with six runtime findings; accepted fixes implemented, integrated checks and bounded confirmation underway.                          | Plan approval is not runtime approval; dependent phase changes wait for this gate.                     |
 | Accepted fixes                  | Plan incorporates compatibility, provenance, scope and measurable acceptance constraints. Code candidates remain unreproduced/pending gate.    | A plan entry is not an implemented fix.                                                                |
 | Full simulator regression       | Final rerun: 3,528 pass across 204 files. Latest compiled chaos browser smoke also passes.                                                     | Test-environment canvas warnings remain; actual compiled-browser smoke reports zero page/asset errors. |
 | Public release                  | Unchanged at `5309508db0d60a969e1455e0eb1c858e5b8f62eb`.                                                                                       | No newly gated code deployed.                                                                          |
@@ -354,3 +354,26 @@ write-policy-only configurations still use legacy read semantics.
 cases, not a fix. The worker ran those with existing cache/seed selectors
 (41 tests passed). Any fix must constrain changed decisions to classified
 managed requests while preserving random-number consumption and legacy behavior.
+
+### Carbon runtime findings and local corrections
+
+The separate runtime reviewer inspected chaos checkpoint `9103c2f...`, not the
+later phases, and returned **needs corrections**. The six accepted findings:
+
+| ID   | Finding                                                                                                               | Local correction / evidence status                                                                                                                                   |
+| ---- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R-01 | Plain browser-session reload omitted persisted chaos settings; shared-hash reload masked it.                          | Session loader includes validated config; no-hash local-session regression passes and compiled smoke now explicitly covers plain reload.                             |
+| R-02 | Ordinary chaos-only history edits skipped undo; no-op Start dirtied untouched shared designs.                         | Topology equality includes chaos settings; identical config updates do nothing. Undo/redo and untouched-share/session regressions pass.                              |
+| R-03 | Invalid numeric drafts could run stale settings or wedge Start after blur; percentages exposed floating artifacts.    | Independent draft-invalid state, explicit minima/cross-field validation, blur/Escape recovery and stable percentage display. Worker reports 35 focused tests passed. |
+| R-04 | Live node/traffic edits contaminated active experiments.                                                              | Changed node config aborts before mutation and restores owned faults; true no-ops do not abort. Targeted engine regressions pass.                                    |
+| R-05 | Undoing manual overrides could persist expired experiment-owned faults.                                               | BEFORE captures ignore still-owned fault identities/cut versions while preserving manual replacements. Node/edge ownership regressions pass.                         |
+| R-06 | Menu/shortcut/manual/incidents/tour/task panels could overlap chaos; invalid topology prevented closing the launcher. | Shared manual toggle, incident/chaos exclusivity, tour/task suppression and close-safe launcher. Menu/shortcut/incomplete-topology regressions pass.                 |
+
+Two independent implementation workers owned engine/fault-undo and form-control
+fixes; this session integrated shell/history/persistence and tests. The combined
+focused run passes 147 tests across eight matched files; root typecheck passes.
+Production build and MCP typecheck pass. The updated compiled Edge smoke passes
+plain no-hash session reload, share reload without auto-start, before/after
+spare, owned abort, zone outage/recovery, bounds and mobile checks with zero
+page/asset errors (`chaos-carbon-fixes/chaos-smoke-results.json`). Final full
+regression and Carbon's bounded confirmation are pending, not claimed passed.

@@ -4,6 +4,7 @@ import { Engine } from './sim/engine';
 import { makeNode } from './sim/presets';
 import { makeNote } from './sim/annotations';
 import { HISTORY_LIMIT, SessionHistory, syncEngine } from './history';
+import { defaultChaosConfig } from './sim/chaos';
 import type { HistorySnapshot } from './history';
 
 /*
@@ -51,6 +52,21 @@ describe('SessionHistory', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('undoes ordinary chaos-only settings without skipping an earlier graph edit', () => {
+    const h = new SessionHistory();
+    const t = makeTopology();
+    const configured = { ...t, chaos: defaultChaosConfig(t) };
+    const edited = { ...configured, chaos: { ...configured.chaos, seed: 19 } };
+    h.commit('add', snap(t));
+    h.touch('chaos experiment settings', snap(configured));
+    vi.advanceTimersByTime(1000);
+    const undo = h.undo(snap(edited));
+    expect(undo?.label).toBe('chaos experiment settings');
+    expect(undo?.topology.chaos?.seed).toBe(configured.chaos.seed);
+    const redo = h.redo(snap(configured));
+    expect(redo?.topology.chaos?.seed).toBe(19);
   });
 
   it('keeps an entry that differs only in which brief the canvas belonged to', () => {
