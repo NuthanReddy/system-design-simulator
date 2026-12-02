@@ -28,6 +28,8 @@
   display: flex;
   flex-direction: column;
   width: min(520px, 100%);
+  min-width: 0;
+  max-width: 100%;
   max-height: min(640px, 100%);
   min-height: 0;
   background: var(--surface);
@@ -107,6 +109,7 @@
    canvas at least as often as to fetch something back. */
 .dz-save {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-2);
   padding: var(--sp-4) var(--sp-5) var(--sp-3);
 }
@@ -156,6 +159,47 @@
   padding: 0 var(--sp-5) var(--sp-3);
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
+  overscroll-behavior: contain;
+}
+
+.dz-content {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.dz-content .dz-body {
+  overflow: visible;
+}
+.dz-save .btn,
+.dz-actions .btn,
+.dz-confirm .btn,
+.dz-open {
+  min-height: 44px;
+}
+.dz-head > .btn {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+}
+.dz-save .dz-name {
+  flex-basis: 100%;
+  min-height: 44px;
+}
+.dz-confirm {
+  flex-basis: 100%;
+  padding: var(--sp-2);
+  background: var(--surface-2);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--r-btn);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.dz-confirm p {
+  margin: 0 0 var(--sp-2);
+}
+.dz-item {
+  flex-wrap: wrap;
 }
 
 .dz-empty {
@@ -292,7 +336,31 @@
 
 /* The 44px touch floor the shared .btn takes in index.css. */
 @media (pointer: coarse) {
+  .dz-actions {
+    opacity: 1;
+  }
   .dz-name {
     height: 44px;
+  }
+  @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+    .dz-head,
+    .dz-save,
+    .dz-body,
+    .dz-foot {
+      padding-left: var(--sp-3);
+      padding-right: var(--sp-3);
+    }
+    .dz-foot {
+      font-size: var(--fs-sm);
+    }
+    .dz-item .dz-open {
+      flex-basis: 100%;
+    }
+    .dz-actions {
+      opacity: 1;
+    }
+    .dz-card {
+      max-height: calc(100dvh - max(var(--sp-7), env(safe-area-inset-top, 0px)));
+    }
   }
 }

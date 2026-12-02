@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Engine } from '../sim/engine';
-import { PRESETS } from '../sim/presets';
+import { PRESETS, defaultConfig } from '../sim/presets';
 import type { NodeStats, Topology } from '../sim/types';
 import { readoutFor } from './Canvas';
 
@@ -29,6 +29,52 @@ function cells(topology: Topology, id: string, stats: NodeStats) {
 }
 
 describe('p99 on a box before anything is measured', () => {
+  it('distinguishes Anycast PoP health from converging and withdrawn downstream routes', () => {
+    const stats = {
+      ...statsAfter(preset('single-server'), 0).api!,
+      healthyPops: 6,
+      routesTotal: 2,
+      routesActive: 2,
+      routesConverging: 1,
+    };
+    const converging = readoutFor('anycast', stats, defaultConfig('anycast'));
+    expect(converging.primary).toEqual({ value: '6', label: 'healthy PoPs' });
+    expect(converging.a).toEqual({ value: '2/2', label: 'routes up' });
+    expect(converging.b).toEqual({ value: '1', label: 'converging' });
+    const withdrawn = readoutFor(
+      'anycast',
+      { ...stats, routesActive: 1, routesConverging: 0 },
+      defaultConfig('anycast'),
+    );
+    expect(withdrawn.a).toEqual({ value: '1/2', label: 'routes up' });
+  });
+
+  it('distinguishes measured vector query service latency from an unmeasured zero', () => {
+    const source = preset('single-server');
+    const topology: Topology = {
+      ...source,
+      nodes: source.nodes.map((node) =>
+        node.id === 'db'
+          ? { ...node, kind: 'vectordb', config: defaultConfig('vectordb') }
+          : node,
+      ),
+    };
+    const before = statsAfter(topology, 0).db!;
+    expect(cells(topology, 'db', before)[0]).toEqual({
+      value: 'none yet',
+      label: 'query latency',
+    });
+    const after = statsAfter(topology, 5000).db!;
+    expect(after.throughput).toBeGreaterThan(0);
+    expect(cells(topology, 'db', after)[0]).toEqual({
+      value: expect.stringMatching(/^[\d.]+ms$/),
+      label: 'query latency',
+    });
+    expect(
+      cells(topology, 'db', { ...after, throughput: 0, queryCostMs: 0 })[0]?.value,
+    ).toBe('none yet');
+  });
+
   it('reads none yet on every box before the run starts', () => {
     const t = preset('single-server');
     const stats = statsAfter(t, 0);

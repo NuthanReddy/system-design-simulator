@@ -20,6 +20,22 @@ describe('read_me', () => {
     for (const kind of NODE_KINDS) expect(readme).toContain(`- \`${kind}\``);
   });
 
+  it('explains optional edge filtering, expanded-payload memory, and autoscaling signals', () => {
+    expect(docs.lbHeaderFilter).toContain('L7');
+    expect(docs.badHeaderFraction).toContain('badIpFraction');
+    expect(docs.memoryWorkingSetMultiplier).toContain('expanded');
+    expect(docs.maxDecompressedPayloadMb).toContain('even without memoryMb');
+    expect(docs.metric).toContain('cpu-or-memory');
+    for (const field of [
+      'lbHeaderFilter',
+      'badHeaderFraction',
+      'memoryWorkingSetMultiplier',
+      'maxDecompressedPayloadMb',
+      'metric',
+    ])
+      expect(readme).toContain(`- \`${field}\`: ${docs[field]}`);
+  });
+
   // A model copies the example, so it has to be accepted and it has to
   // show what it claims: the limiter refusing, the backend comfortable.
   it('has an example that runs the way it is meant to', () => {

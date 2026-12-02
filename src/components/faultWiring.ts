@@ -305,6 +305,11 @@ export interface FaultActions {
 /** Everything the inspector needs to show and drive the fault controls. */
 export type InspectorFaults = FaultView & FaultActions;
 
+export interface ManualFaultTarget {
+  kind: 'node' | 'edge';
+  id: string;
+}
+
 /** The part of the engine the fault controls touch. */
 export type FaultEngine = Pick<
   Engine,

@@ -3,6 +3,7 @@ import { sanitizeAnnotations } from './sim/annotations';
 import { sanitizeFaults } from './sim/faults';
 import { sanitizeSeed } from './sim/seed';
 import { parseChaosConfig } from './sim/chaos';
+import { normalizePayloadCompression } from './sim/packet-size';
 import type { Topology, NodeKind } from './sim/types';
 import { defaultConfig } from './sim/presets';
 import { packTopology, unpackTopology } from './share/wire';
@@ -452,7 +453,14 @@ export async function decodeBytes(payload: Bytes): Promise<ShareResult> {
 function validate(parsed: Parsed | null): ShareResult {
   if (!parsed) return { status: 'invalid', message: BAD_LINK };
 
-  const candidate = { nodes: parsed.nodes, edges: parsed.edges };
+  const candidate = {
+    nodes: parsed.nodes,
+    edges: parsed.edges,
+    ...(parsed.packetSize !== undefined ? { packetSize: parsed.packetSize } : {}),
+    ...(parsed.payloadCompression !== undefined
+      ? { payloadCompression: parsed.payloadCompression }
+      : {}),
+  };
   // The SAME structural gate the clipboard and the saved session use. A
   // dangling edge, an unknown kind or a non-finite coordinate is rejected
   // here, before the engine is ever handed the graph.
@@ -474,6 +482,14 @@ function validate(parsed: Parsed | null): ShareResult {
     topology: {
       nodes: candidate.nodes,
       edges: candidate.edges,
+      ...(candidate.packetSize ? { packetSize: candidate.packetSize } : {}),
+      ...(normalizePayloadCompression(candidate.payloadCompression)
+        ? {
+            payloadCompression: normalizePayloadCompression(
+              candidate.payloadCompression,
+            ),
+          }
+        : {}),
       ...(annotations.length > 0 ? { annotations } : {}),
       ...(faults.length > 0 ? { faults } : {}),
       ...(seed !== undefined ? { seed } : {}),
@@ -484,6 +500,8 @@ function validate(parsed: Parsed | null): ShareResult {
 
 /** The loose shape a link yields before validation. */
 interface Parsed {
+  payloadCompression?: unknown;
+  packetSize?: unknown;
   chaos?: unknown;
   nodes?: unknown;
   edges?: unknown;

@@ -4,10 +4,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from './App';
 import { makeNode } from './sim/presets';
+import { Engine } from './sim/engine';
 import type { Topology } from './sim/types';
 
 /**
- * Play speed from the bar and from [ and ]. The engine only ever sees
+ * Play speed from canvas controls and from [ and ]. The engine only ever sees
  * advance(dt) in frame-sized steps (speed.test.ts); this is the shell.
  */
 
@@ -89,7 +90,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const speedBtn = () => document.querySelector<HTMLButtonElement>('.transport-speed')!;
+const speedBtn = () => document.querySelector<HTMLSelectElement>('.transport-speed')!;
+function chooseSpeed(value: string): void {
+  act(() => {
+    speedBtn().value = value;
+    speedBtn().dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
 
 function keyDown(key: string, init: KeyboardEventInit = {}): void {
   act(() => {
@@ -107,18 +114,45 @@ function simAfter(ms: number): number {
 }
 
 describe('play speed', () => {
-  it('starts at 1x and the button steps round the speeds', () => {
+  it('clears the current achieved rate on pause and reset, and rebaselines resume', () => {
+    const advance = Engine.prototype.advance;
+    vi.spyOn(Engine.prototype, 'advance').mockImplementation(function (
+      this: Engine,
+      ms: number,
+    ) {
+      return advance.call(this, ms / 10);
+    });
     mount();
-    expect(speedBtn().textContent).toBe('1×');
-    press(speedBtn());
-    expect(speedBtn().textContent).toBe('2×');
-    press(speedBtn());
-    expect(speedBtn().textContent).toBe('4×');
-    press(speedBtn());
-    expect(speedBtn().textContent).toBe('0.5×');
-    expect(speedBtn().getAttribute('aria-label')).toBe(
-      'Speed 0.5 times. Press for 1 times',
+    press(document.querySelector('[aria-label="Run"]')!);
+    act(() => vi.advanceTimersByTime(1200));
+    expect(document.querySelector('.transport-achieved')?.textContent).toContain(
+      'Actual',
     );
+    press(document.querySelector('[aria-label="Pause"]')!);
+    expect(document.querySelector('.transport-achieved')).toBeNull();
+    act(() => vi.advanceTimersByTime(2000));
+    press(document.querySelector('[aria-label="Run"]')!);
+    act(() => vi.advanceTimersByTime(300));
+    expect(document.querySelector('.transport-achieved')).toBeNull();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(document.querySelector('.transport-achieved')).not.toBeNull();
+    press(document.querySelector('[aria-label="Reset simulation"]')!);
+    expect(document.querySelector('.transport-achieved')).toBeNull();
+  });
+
+  it('selects 1024x directly while paused without changing load or clock', () => {
+    mount();
+    const before = clock();
+    const saved = localStorage.getItem(SESSION_KEY);
+    expect(speedBtn().value).toBe('1');
+    chooseSpeed('1024');
+    expect(speedBtn().value).toBe('1024');
+    act(() => vi.advanceTimersByTime(1000));
+    expect(clock()).toBe(before);
+    chooseSpeed('1');
+    expect(speedBtn().value).toBe('1');
+    expect(localStorage.getItem(SESSION_KEY)).toBe(saved);
+    expect(document.querySelector('[aria-label="Run"]')).not.toBeNull();
   });
 
   it('[ and ] step slower and faster, hold at the ends, and are said aloud', () => {
@@ -126,23 +160,25 @@ describe('play speed', () => {
     keyDown(']');
     keyDown(']');
     keyDown(']');
-    expect(speedBtn().textContent).toBe('4×');
+    expect(speedBtn().value).toBe('8');
     keyDown('[');
-    expect(speedBtn().textContent).toBe('2×');
+    expect(speedBtn().value).toBe('4');
     expect(document.querySelector('.traffic [aria-live="polite"]')?.textContent).toBe(
-      'Speed 2 times',
+      'Speed 4 times',
     );
     keyDown('[');
     keyDown('[');
     keyDown('[');
-    expect(speedBtn().textContent).toBe('0.5×');
+    keyDown('[');
+    expect(speedBtn().value).toBe('0.5');
     // A modifier belongs to the browser.
     keyDown(']', { metaKey: true });
-    expect(speedBtn().textContent).toBe('0.5×');
+    expect(speedBtn().value).toBe('0.5');
   });
 
   it('2x moves the clock twice as far in the same frames', () => {
     mount();
+    press(document.querySelector('[aria-label="Run"]')!);
     const one = simAfter(2000);
     keyDown(']');
     const two = simAfter(2000);

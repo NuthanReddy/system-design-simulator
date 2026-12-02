@@ -118,12 +118,12 @@ describe('buildCommands', () => {
 
   it('says why a row cannot run', () => {
     const m = byId(facts({ inChallenge: true, canPin: false, empty: true }));
-    expect(m.get('share.break')?.disabled).toBe('Off during a challenge.');
+    expect(m.has('share.break')).toBe(false);
     expect(m.get('incident.s3')?.disabled).toBe('Leave the challenge first.');
     expect(m.get('run.pin')?.disabled).toMatch(/^Nothing measured yet/);
     expect(m.get('view.fit')?.disabled).toBe('The diagram is empty.');
     const blocked = byId(facts({ breakBlocked: 'Add a client first.' }));
-    expect(blocked.get('share.break')?.disabled).toBe('Add a client first.');
+    expect(blocked.has('share.break')).toBe(false);
   });
 
   it('prints keys in the reader’s own form, and none on touch', () => {
@@ -131,7 +131,7 @@ describe('buildCommands', () => {
     expect(byId(facts()).get('help.shortcuts')?.hint).toBe('Ctrl+/');
     const touch = byId(facts({ coarse: true }));
     expect(touch.get('run.toggle')?.hint).toBeUndefined();
-    expect(touch.has('help.shortcuts')).toBe(false);
+    expect(touch.has('help.shortcuts')).toBe(true);
   });
 
   it('follows presenting and full screen', () => {

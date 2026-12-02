@@ -149,6 +149,29 @@ const done = (result: typeof broke): BreakView => ({
 });
 
 describe('BreakPanel', () => {
+  it('embeds without outer controls and exposes fix/retest while the canvas is unlocked', () => {
+    if (broke.status !== 'broke') throw new Error('expected a break');
+    const search = fake(done(broke));
+    const onCanvasMode = vi.fn();
+    show(search, { embedded: true, onCanvasMode });
+    expect(container.querySelector('h2')).toBeNull();
+    expect(container.querySelector('.chal-collapse')).toBeNull();
+    expect(container.querySelector('[aria-label="Close"]')).toBeNull();
+    const fix = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Try to fix it',
+    )!;
+    press(fix);
+    expect(onCanvasMode).toHaveBeenLastCalledWith(true);
+    expect(search.remember).toHaveBeenCalledWith(broke.attacks);
+    show(search, { embedded: true, canvasMode: true, onCanvasMode });
+    const retest = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Test the fix',
+    )!;
+    press(retest);
+    expect(onCanvasMode).toHaveBeenLastCalledWith(false);
+    expect(search.start).toHaveBeenCalledOnce();
+  });
+
   it('offers the goals, the single points and the button', () => {
     show(fake({ status: 'picking' }));
     const text = container.textContent ?? '';
@@ -270,9 +293,9 @@ describe('BreakPanel', () => {
     expect(text).toContain('The goal was 1% or less.');
     const byText = (s: string) =>
       [...container.querySelectorAll('button')].find((b) => b.textContent === s);
-    press(byText('Watch the replay') as Element);
+    press(byText('Watch it break') as Element);
     expect(props.onWatch).toHaveBeenCalledTimes(1);
-    press(byText('Replay link') as Element);
+    press(byText('Copy replay link') as Element);
     expect(props.onReplayLink).toHaveBeenCalledTimes(1);
   });
 

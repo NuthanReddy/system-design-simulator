@@ -20,6 +20,8 @@ export default defineConfig({
     // Many component tests mount the whole App and run the engine for
     // simulated seconds; on a busy machine or runner that passes 5s.
     testTimeout: 30_000,
+    // Keep CPU-heavy simulations from starving each other on shared runners.
+    maxWorkers: 2,
     coverage: {
       provider: 'v8',
       include: ['src/sim/**', 'src/content/**', 'src/components/format.ts'],

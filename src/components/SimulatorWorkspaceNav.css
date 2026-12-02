@@ -1,0 +1,118 @@
+.simulator-workspace-nav {
+  position: relative;
+  font-family: var(--workspace-font);
+  color: var(--workspace-text);
+  background: var(--workspace-surface);
+}
+.simulator-chrome-host {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 45;
+}
+.simulator-global-nav {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  min-height: 52px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--workspace-border);
+}
+.simulator-product {
+  font-size: 16px;
+  white-space: nowrap;
+}
+.simulator-global-nav nav {
+  display: flex;
+  gap: 4px;
+}
+.simulator-global-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 14px;
+  color: var(--workspace-muted);
+  text-decoration: none;
+  border-radius: var(--workspace-radius);
+}
+.simulator-global-nav a[aria-current='page'] {
+  background: var(--workspace-selected);
+  color: var(--workspace-action);
+  font-weight: 600;
+}
+.simulator-global-nav a:hover {
+  background: var(--workspace-canvas);
+}
+.simulator-global-nav :focus-visible {
+  outline: 2px solid var(--workspace-action);
+  outline-offset: 2px;
+}
+.simulator-workspace-nav .workspace-mode {
+  text-decoration: none;
+}
+.simulator-workspace-nav [aria-disabled='true'] {
+  opacity: 0.65;
+  cursor: wait;
+}
+.app.is-presenting .simulator-workspace-nav {
+  display: none;
+}
+.app.is-presenting .simulator-chrome-host {
+  display: none;
+}
+
+/* Only the transport strip participates in useBarFit. The workspace chrome
+   is measured separately, including wrapped modes on narrow screens. */
+.app:not(.is-presenting) .app-bar {
+  top: var(--workspace-clear, 160px);
+  left: 0;
+  right: 0;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.app:not(.is-presenting) .app-island {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.app:not(.is-presenting) .app-island-load {
+  max-width: none;
+}
+@media (max-width: 760px) {
+  .simulator-global-nav {
+    gap: 8px;
+    padding: 0 12px;
+    flex-wrap: wrap;
+  }
+  .simulator-product {
+    font-size: 14px;
+  }
+  .simulator-global-nav a {
+    padding: 8px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 380px) {
+  .simulator-global-nav {
+    gap: 0;
+  }
+  .simulator-product {
+    flex: 1 1 100%;
+    padding-top: 8px;
+  }
+}
+
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  /* A retained review needs reading space, not another live-control surface.
+     Keep product navigation and the actual Simulator modes visible. */
+  .app.is-reviewing .workspace-purpose,
+  .app.is-reviewing .workspace-modebar-main > strong,
+  .app.is-reviewing .workspace-more,
+  .app.is-reviewing .app-bar {
+    display: none;
+  }
+
+  .app.is-reviewing .workspace-modebar {
+    padding-block: 6px;
+  }
+}

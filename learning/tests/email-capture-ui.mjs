@@ -34,10 +34,10 @@ try {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto('https://systemdesigner.io/?utm_source=linkedin');
     await page.waitForFunction(() => sessionStorage.getItem('sd.reading.source.v1') === 'linkedin');
-    await page.goto('https://systemdesigner.io/guides/notification-service-walkthrough/');
+    await page.goto('https://systemdesigner.io/interview/design-a-notification-system/');
     const form = page.locator('[data-email-capture]');
     await form.locator('fieldset:not([disabled])').waitFor();
-    assert.equal(await form.getByRole('checkbox').isChecked(), false, `${country} guide box starts unticked`);
+    assert.equal(await form.getByRole('checkbox').isChecked(), false, `${country} reading consent starts unticked`);
     assert.equal(await page.locator('.sd-gated').isVisible(), false);
     const decline = page.getByRole('button', { name: 'Decline', exact: true });
     if (await decline.isVisible()) await decline.click();
@@ -53,7 +53,7 @@ try {
     await page.locator('.sd-gated:not([hidden])').waitFor();
     assert.equal(app.db.marketingJobs(NOW, true).length, 0);
     assert.equal(await page.evaluate(() => JSON.stringify(localStorage)).then(x => x.includes('@example.com')), false);
-    await page.goto('https://systemdesigner.io/learn/caching/');
+    await page.goto('https://systemdesigner.io/interview/design-a-url-shortener/');
     await page.locator('.sd-gated:not([hidden])').waitFor();
     await page.goto('https://systemdesigner.io/p/news-site/');
     await page.locator('[data-email-capture] fieldset:not([disabled])').waitFor();
@@ -73,9 +73,9 @@ try {
     await context.close();
   }
   const fork = await browser.newPage();
-  await fork.goto(site.base + 'learn/caching/');
+  await fork.goto(site.base + 'interview/design-a-url-shortener/');
   await fork.locator('.sd-gated:not([hidden])').waitFor();
   assert.equal(await fork.locator('[data-email-capture]').isVisible(), false);
   await fork.close();
-  console.log('Real capture service: US/DE/CA/unknown weekly defaults, unticked guide consent, errors, unlock persistence, attribution, mobile and forks passed.');
+  console.log('Real capture service: US/DE/CA/unknown weekly defaults, unticked reading consent, errors, unlock persistence, attribution, mobile and forks passed.');
 } finally { await browser.close(); await app.close(); await site.close(); }

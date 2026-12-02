@@ -7,7 +7,13 @@ import {
   glanceLayout,
   glanceScale,
   nodeHitPad,
+  poolGlance,
 } from './glance';
+
+it('keeps true anonymous fleet counts distinct from pending and down units at compact zoom', () => {
+  expect(poolGlance(12, 3, 5)).toEqual({ value: '9/12', label: 'up +5 warming' });
+  expect(poolGlance(12, 12)).toEqual({ value: '0/12', label: 'up' });
+});
 
 describe('glanceScale', () => {
   it('is off at and above the detail zoom, where the full card draws', () => {

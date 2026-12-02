@@ -134,10 +134,10 @@ describe('an empty canvas', () => {
     expect(dialogTitle()).toMatch(/example/i);
   });
 
-  it('opens the challenges', () => {
+  it('opens Practice for challenges', () => {
     mount();
     press(must('Try a challenge'));
-    expect(dialogTitle()).toMatch(/challenge/i);
+    expect(dialogTitle()).toBe('Practice');
   });
 });
 
@@ -168,7 +168,7 @@ describe('Your designs on an empty canvas', () => {
         onOpenFile={onOpenFile}
       />,
     );
-    const save = must('Save');
+    const save = must('Save current design');
     // Still focusable, so the hint is heard; the press does nothing.
     expect(save.disabled).toBe(false);
     expect(save.getAttribute('aria-disabled')).toBe('true');
@@ -177,7 +177,7 @@ describe('Your designs on an empty canvas', () => {
     const hint = document.getElementById(save.getAttribute('aria-describedby') ?? '');
     expect(hint?.textContent).toBe('Add something to the canvas first.');
 
-    press(must('Open a file'));
+    press(must('Open design file'));
     expect(onOpenFile).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onSave).not.toHaveBeenCalled();
@@ -194,7 +194,7 @@ describe('Your designs on an empty canvas', () => {
         suggestedName="Mine"
       />,
     );
-    const save = must('Save');
+    const save = must('Save current design');
     expect(save.hasAttribute('aria-disabled')).toBe(false);
     expect(save.hasAttribute('aria-describedby')).toBe(false);
     press(save);

@@ -49,6 +49,14 @@
   bottom: calc(var(--cue-bottom) + var(--sp-3));
 }
 
+@media (min-width: 721px) and (max-width: 1100px) {
+  .app-body:has(.task) .cv-cues {
+    top: calc(
+      var(--cue-top) + 32px + var(--sp-2) + var(--task-chrome-h, 0px) + var(--sp-2)
+    );
+  }
+}
+
 @media (pointer: coarse) {
   .cv-cues {
     --cue-fit-w: 44px;
@@ -58,13 +66,14 @@
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
   .cv-cue-fit {
     display: inline-flex;
+    bottom: calc(max(var(--cue-bottom), var(--mobile-key-clear, 0px)) + var(--sp-3));
   }
 
   /* In a row with the fit button. Square glyph buttons, named by their
      words, which are kept for a screen reader. */
   .cv-cues {
     top: auto;
-    bottom: calc(var(--cue-bottom) + var(--sp-3));
+    bottom: calc(max(var(--cue-bottom), var(--mobile-key-clear, 0px)) + var(--sp-3));
     right: calc(var(--cue-right) + var(--sp-3) + var(--cue-fit-w) + var(--sp-2));
   }
 

@@ -199,6 +199,8 @@ export function NetworkEdgeControls({
   onChange: (patch: Partial<SimEdge>) => void;
 }) {
   const { edge, profile, observed } = network;
+  const [customBandwidthId, setCustomBandwidthId] = useState<string | null>(null);
+  const customBandwidth = customBandwidthId === edge.id;
   return (
     <>
       <p className="ins-hint">
@@ -208,6 +210,53 @@ export function NetworkEdgeControls({
         Old unplaced links delay requests only.
       </p>
       <div className="ins-fields">
+        <label className="ins-owned-field">
+          <span>Connection bandwidth</span>
+          <select
+            aria-label="Connection bandwidth"
+            value={
+              edge.bandwidthGbps === undefined
+                ? 'off'
+                : !customBandwidth &&
+                    [0.1, 1, 10, 25, 100, 400, 1000].includes(edge.bandwidthGbps)
+                  ? String(edge.bandwidthGbps)
+                  : 'custom'
+            }
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              setCustomBandwidthId(value === 'custom' ? edge.id : null);
+              onChange({
+                bandwidthGbps:
+                  value === 'off'
+                    ? undefined
+                    : value === 'custom'
+                      ? (edge.bandwidthGbps ?? 100)
+                      : Number(value),
+              });
+            }}
+          >
+            <option value="off">Unlimited (legacy)</option>
+            {[0.1, 1, 10, 25, 100, 400, 1000].map((n) => (
+              <option key={n} value={n}>
+                {n === 1000 ? '1 Tbps' : n === 0.1 ? '100 Mbps' : `${n} Gbps`}
+              </option>
+            ))}
+            <option value="custom">Custom</option>
+          </select>
+        </label>
+        <SimulationNumber
+          label="Bandwidth limit"
+          value={edge.bandwidthGbps}
+          blankWhenUnset
+          min={0.001}
+          max={100000}
+          step={0.001}
+          unit="Gbps"
+          onChange={(bandwidthGbps) => {
+            setCustomBandwidthId(bandwidthGbps !== undefined ? edge.id : null);
+            onChange({ bandwidthGbps });
+          }}
+        />
         <SimulationNumber
           label="Request delay override"
           value={edge.latencyMs}
@@ -234,6 +283,34 @@ export function NetworkEdgeControls({
           onChange={(percent) => onChange({ responseLossRate: (percent ?? 0) / 100 })}
         />
       </div>
+      <p className="ins-hint">
+        Full duplex: each direction has this limit independently, with a 250 ms TX
+        buffer. Clear the limit for unlimited bandwidth. Experiment controls payload
+        sizes; limits without an explicit distribution use a runtime 4 KiB request / 16
+        KiB reply fallback.
+      </p>
+      {observed?.throughputGbps !== undefined && (
+        <div className="ins-stats" aria-live="polite">
+          <p
+            className={`ins-hint ${(observed.bandwidthDropRate ?? 0) > 0 ? 'is-danger' : (observed.bandwidthUtil ?? 0) >= 0.85 ? 'is-warn' : ''}`}
+          >
+            Peak direction: {observed.throughputGbps.toFixed(3)} Gbps
+            {edge.bandwidthGbps !== undefined
+              ? ` / ${edge.bandwidthGbps} Gbps limit`
+              : ' / unlimited'}
+            {observed.bandwidthUtil !== undefined &&
+              ` · ${(observed.bandwidthUtil * 100).toFixed(1)}% utilization`}
+          </p>
+          <p className="ins-hint">
+            Request: {(observed.requestGbps ?? 0).toFixed(3)} Gbps · Reply:{' '}
+            {(observed.responseGbps ?? 0).toFixed(3)} Gbps
+          </p>
+          <p className="ins-hint">
+            TX queue wait: {formatMs(observed.txQueueWaitMs ?? 0)} · Bandwidth drops:{' '}
+            {(observed.bandwidthDropRate ?? 0).toFixed(1)}/s
+          </p>
+        </div>
+      )}
       <p className="ins-hint">
         Reply loss silently drops answers after work completes: configure a caller
         timeout to stop waiting. Request packet loss below reports an immediate crossing

@@ -78,6 +78,9 @@ export interface Cond {
 /** What a step's button does. */
 export type TaskAction =
   | { readonly kind: 'load'; readonly rps: number }
+  | { readonly kind: 'build' }
+  | { readonly kind: 'run' }
+  | { readonly kind: 'inspect-workload' }
   | { readonly kind: 'select'; readonly node: string };
 
 /** A number the card shows live beside a step, labelled in words. */
@@ -89,6 +92,9 @@ export interface Fig {
 export interface TaskStep {
   /** What to do or watch, in one sentence. */
   readonly text: string;
+  /** Explicit design/run criterion for a manually verified guided exercise. */
+  readonly criteria?: string;
+  readonly review?: { readonly key: string; readonly prompt: string };
   /** All must hold for the step to tick. */
   readonly when: readonly Cond[];
   /** Simulated time they must hold for, in ms. Zero ticks at once. */
@@ -222,7 +228,16 @@ export function probeValue(
         s.shedRate +
         (s.rejectedRate ?? 0) +
         (s.throttledRate ?? 0) +
-        (s.bulkheadRejectedRate ?? 0)
+        (s.bulkheadRejectedRate ?? 0) +
+        Object.values(s.hostControls ?? {}).reduce(
+          (total, control) => total + (control?.enabled
+            ? (control.rejectedRate ?? 0) + (control.throttledRate ?? 0) +
+              (control.bulkheadRejectedRate ?? 0) + (control.lowSheddedRate ?? 0) +
+              (control.highSheddedRate ?? 0) +
+              (control.authRejectRate ?? 0)
+            : 0),
+          0,
+        )
       );
     case 'behind':
       return s.consumerLagByGroup ? sum(s.consumerLagByGroup) : (s.consumerLag ?? null);
@@ -235,11 +250,13 @@ export function probeValue(
     case 'served':
       return s.throughput;
     case 'shardAverage': {
-      const list = s.shardUtilization;
+      const list = s.shardUtilization.length ? s.shardUtilization : (s.perInstance ?? []);
       return list.length > 0 ? sum(list) / list.length : null;
     }
     case 'breakerOpen':
-      return s.breakerState === 'open' ? 1 : 0;
+      return (s.hostControls?.circuitBreaker?.enabled
+        ? s.hostControls.circuitBreaker.breakerState
+        : s.breakerState) === 'open' ? 1 : 0;
   }
 }
 

@@ -15,6 +15,17 @@ import type {
   Topology,
 } from '../sim/types';
 import { TRAFFIC_PATTERNS } from '../sim/types';
+import { parseHostControls, validateHostConfig } from '../sim/host-controls';
+import { parseQueueDeliveryRetry } from '../sim/queue-delivery';
+import { validatePostgresConfig } from '../sim/postgres-profile';
+import { parseBandwidthGbps } from '../sim/network';
+import {
+  parsePacketSizeDistribution,
+  parsePayloadCompressionConfig,
+  normalizePayloadCompression,
+  type PacketSizeDistribution,
+  type PayloadCompressionConfig,
+} from '../sim/packet-size';
 
 /* ------------------------------------------------------------------ *
  * Share wire format, generation 3.
@@ -110,6 +121,7 @@ const KINDS = [
   'edgecompute',
   'writebehind',
   'loadshedder',
+  'anycast',
 ] as const satisfies readonly NodeKind[];
 
 /** Every kind the wire can name; exported so a test can prove it is complete. */
@@ -125,6 +137,7 @@ export const WIRE_KINDS: readonly NodeKind[] = KINDS;
 const LABELS: Readonly<Record<NodeKind, string>> = {
   client: 'Client',
   lb: 'Load Balancer',
+  anycast: 'Anycast',
   service: 'Service',
   cache: 'Cache',
   db: 'Database',
@@ -247,6 +260,19 @@ const FIELDS = [
   'interZoneMs',
   'crossRegionMs',
   'networkJitterMs',
+  'postgresProfile',
+  'databaseSharding',
+  'lbCategory',
+  'lbIpFilter',
+  'lbDdosMitigation',
+  'lbHeaderFilter',
+  'lbWafEnabled',
+  'lbRateLimitEnabled',
+  'lbRoutingMode',
+  'dnsTtlMs',
+  'ddosMitigation',
+  'badIpFraction',
+  'badHeaderFraction',
 ] as const satisfies readonly ConfigField[];
 
 const CACHE_READ_POLICIES = [
@@ -256,9 +282,34 @@ const CACHE_READ_POLICIES = [
   'stale-while-revalidate',
 ] as const;
 const CACHE_WRITE_POLICIES = ['write-through', 'write-around', 'write-back'] as const;
+const EDGE_ENUMS: Partial<Record<ConfigField, readonly string[]>> = {
+  lbCategory: ['l4', 'l7', 'dns'],
+  lbRoutingMode: ['weighted', 'least-loaded', 'affinity'],
+};
+const EDGE_BOOLEANS = new Set<ConfigField>([
+  'lbIpFilter',
+  'lbDdosMitigation',
+  'lbHeaderFilter',
+  'lbWafEnabled',
+  'lbRateLimitEnabled',
+  'ddosMitigation',
+]);
 
 /** Every field the wire can carry; exported so a test can prove it is complete. */
-export const WIRE_FIELDS: readonly ConfigField[] = FIELDS;
+const PAYLOAD_NUMERIC_FIELDS = [
+  'memoryMb',
+  'baseMemoryMb',
+  'memoryWorkingSetMultiplier',
+  'memoryPerReqKb',
+  'targetMemoryUtil',
+  'maxDecompressedPayloadMb',
+] as const;
+const PAYLOAD_CONFIG_FIELDS = [...PAYLOAD_NUMERIC_FIELDS, 'metric'] as const;
+// Tail-only fields must never change the frozen literal field indices.
+export const WIRE_FIELDS: readonly ConfigField[] = [
+  ...FIELDS,
+  ...PAYLOAD_CONFIG_FIELDS,
+];
 
 const FIELD_INDEX = new Map<string, number>(FIELDS.map((f, i) => [f, i]));
 
@@ -314,6 +365,7 @@ const SCHEMA: Record<NodeKind, readonly ConfigField[]> = {
     'herdSpreadMs',
   ],
   lb: [...COMMON, ...CORRECTNESS],
+  anycast: [...COMMON, 'failoverMs', 'ddosMitigation', 'lbRoutingMode'],
   service: [...COMMON, ...CORRECTNESS],
   cache: ['hitRate', ...COMMON.filter((f) => f !== 'hitRate'), ...CORRECTNESS],
   db: ['readFraction', 'lockMs', ...COMMON, ...CORRECTNESS, 'flushEveryMs'],
@@ -435,7 +487,16 @@ const SECTION_KNOWN = (1 << 6) - 1;
 const TAIL_SEED = 1 << 0;
 const TAIL_FAULTS = 1 << 1;
 const TAIL_CHAOS = 1 << 2;
-const TAIL_KNOWN = TAIL_SEED | TAIL_FAULTS | TAIL_CHAOS;
+const TAIL_HOST_CONTROLS = 1 << 3;
+const TAIL_DELIVERY_RETRY = 1 << 4;
+const TAIL_PAYLOAD_MODELS = 1 << 5;
+const TAIL_KNOWN =
+  TAIL_SEED |
+  TAIL_FAULTS |
+  TAIL_CHAOS |
+  TAIL_HOST_CONTROLS |
+  TAIL_DELIVERY_RETRY |
+  TAIL_PAYLOAD_MODELS;
 
 /**
  * Fault operations. Index is the wire value. Each injection is its own op,
@@ -709,10 +770,55 @@ function packTail(w: Writer, topology: Topology, nodeIndex: Map<string, number>)
   const chaos =
     topology.chaos === undefined ? undefined : parseChaosConfig(topology.chaos);
   if (chaos === null) throw new WireError('invalid chaos configuration');
+  const hosts = topology.nodes.flatMap((node, index) => {
+    validateHostConfig(node.kind, node.config);
+    return node.config.hostControls === undefined
+      ? []
+      : [{ index, controls: node.config.hostControls }];
+  });
+  const queues = topology.nodes.flatMap((node, index) =>
+    node.config.deliveryRetry === undefined
+      ? []
+      : [{ index, deliveryRetry: node.config.deliveryRetry }],
+  );
+  const memories = topology.nodes.flatMap((node, index) => {
+    const config = Object.fromEntries(
+      PAYLOAD_CONFIG_FIELDS.filter((field) => node.config[field] !== undefined).map(
+        (field) => [field, node.config[field]],
+      ),
+    );
+    return Object.keys(config).length ? [{ index, config }] : [];
+  });
+  const bandwidths = topology.edges.flatMap((edge, index) =>
+    edge.bandwidthGbps === undefined
+      ? []
+      : [{ index, bandwidthGbps: edge.bandwidthGbps }],
+  );
+  const compression = normalizePayloadCompression(topology.payloadCompression);
+  if (
+    topology.payloadCompression !== undefined &&
+    !parsePayloadCompressionConfig(topology.payloadCompression)
+  )
+    throw new WireError('invalid payload compression');
+  const payloadModels =
+    topology.packetSize !== undefined ||
+    !!compression ||
+    memories.length > 0 ||
+    bandwidths.length > 0;
+  if (
+    topology.packetSize !== undefined &&
+    !parsePacketSizeDistribution(topology.packetSize)
+  )
+    throw new WireError('invalid packet distribution');
+  if (bandwidths.some((edge) => parseBandwidthGbps(edge.bandwidthGbps) === null))
+    throw new WireError('invalid bandwidth');
   let h = 0;
   if (seed !== undefined) h |= TAIL_SEED;
   if (faults.length > 0) h |= TAIL_FAULTS;
   if (chaos) h |= TAIL_CHAOS;
+  if (hosts.length > 0) h |= TAIL_HOST_CONTROLS;
+  if (queues.length > 0) h |= TAIL_DELIVERY_RETRY;
+  if (payloadModels) h |= TAIL_PAYLOAD_MODELS;
   if (h === 0) return;
   w.varint(h);
   if (seed !== undefined) w.varint(seed);
@@ -734,6 +840,20 @@ function packTail(w: Writer, topology: Topology, nodeIndex: Map<string, number>)
       }),
     );
   }
+  if (hosts.length > 0) {
+    w.str(JSON.stringify({ version: 1, hosts }));
+  }
+  if (queues.length > 0) w.str(JSON.stringify({ version: 1, queues }));
+  if (payloadModels)
+    w.str(
+      JSON.stringify({
+        version: 1,
+        ...(topology.packetSize ? { packetSize: topology.packetSize } : {}),
+        ...(compression ? { payloadCompression: compression } : {}),
+        ...(memories.length ? { nodes: memories } : {}),
+        ...(bandwidths.length ? { edges: bandwidths } : {}),
+      }),
+    );
 }
 
 function packFault(
@@ -806,7 +926,7 @@ function packNode(w: Writer, node: SimNode): void {
   packConfig(w, node.kind, node.config);
 }
 
-type ConfigValue = number | string;
+type ConfigValue = number | string | boolean;
 
 /**
  * The fields worth sending: present, of a type the wire carries, and
@@ -819,6 +939,15 @@ function overrides(kind: NodeKind, config: NodeConfig): Map<ConfigField, ConfigV
   for (const field of FIELDS) {
     const v = (config as unknown as Record<string, unknown>)[field];
     if (v === undefined || v === def[field]) continue;
+    const edgeOptions = EDGE_ENUMS[field];
+    if (edgeOptions) {
+      if (typeof v === 'string' && edgeOptions.includes(v)) out.set(field, v);
+      continue;
+    }
+    if (EDGE_BOOLEANS.has(field)) {
+      if (typeof v === 'boolean') out.set(field, v);
+      continue;
+    }
     if (field === 'cacheReadPolicy' || field === 'cacheWritePolicy') {
       const options: readonly string[] =
         field === 'cacheReadPolicy' ? CACHE_READ_POLICIES : CACHE_WRITE_POLICIES;
@@ -842,7 +971,12 @@ function overrides(kind: NodeKind, config: NodeConfig): Map<ConfigField, ConfigV
 }
 
 function packValue(w: Writer, field: ConfigField, v: ConfigValue): void {
-  if (field === 'cacheReadPolicy' || field === 'cacheWritePolicy') {
+  const edgeOptions = EDGE_ENUMS[field];
+  if (edgeOptions) {
+    w.varint(edgeOptions.indexOf(v as string));
+  } else if (EDGE_BOOLEANS.has(field)) {
+    w.varint(v === true ? 1 : 0);
+  } else if (field === 'cacheReadPolicy' || field === 'cacheWritePolicy') {
     const options: readonly string[] =
       field === 'cacheReadPolicy' ? CACHE_READ_POLICIES : CACHE_WRITE_POLICIES;
     w.varint(options.indexOf(v as string));
@@ -856,6 +990,7 @@ function packValue(w: Writer, field: ConfigField, v: ConfigValue): void {
 }
 
 function packConfig(w: Writer, kind: NodeKind, config: NodeConfig): void {
+  validatePostgresConfig(kind, config);
   const set = overrides(kind, config);
   const schema = SCHEMA[kind];
   let mask = 0;
@@ -1037,6 +1172,10 @@ export function unpackTopology(bytes: Uint8Array): Topology | null {
       ...(tail?.faults !== undefined ? { faults: tail.faults } : {}),
       ...(tail?.seed !== undefined ? { seed: tail.seed } : {}),
       ...(tail?.chaos !== undefined ? { chaos: tail.chaos } : {}),
+      ...(tail?.packetSize !== undefined ? { packetSize: tail.packetSize } : {}),
+      ...(tail?.payloadCompression !== undefined
+        ? { payloadCompression: tail.payloadCompression }
+        : {}),
     };
   } catch (e) {
     if (e instanceof WireError) return null;
@@ -1049,11 +1188,23 @@ function unpackTail(
   r: Reader,
   nodes: readonly SimNode[],
   edges: readonly SimEdge[],
-): { seed?: number; faults?: FaultEvent[]; chaos?: ChaosConfig } {
+): {
+  seed?: number;
+  faults?: FaultEvent[];
+  chaos?: ChaosConfig;
+  packetSize?: PacketSizeDistribution;
+  payloadCompression?: PayloadCompressionConfig;
+} {
   const h = r.varint();
   // An empty tail is never written, so one here is not a link of ours.
   if (h === 0 || h & ~TAIL_KNOWN) throw new WireError('bad tail header');
-  const out: { seed?: number; faults?: FaultEvent[]; chaos?: ChaosConfig } = {};
+  const out: {
+    seed?: number;
+    faults?: FaultEvent[];
+    chaos?: ChaosConfig;
+    packetSize?: PacketSizeDistribution;
+    payloadCompression?: PayloadCompressionConfig;
+  } = {};
   if (h & TAIL_SEED) {
     const seed = r.varint();
     if (seed > MAX_SEED) throw new WireError('seed out of range');
@@ -1085,6 +1236,177 @@ function unpackTail(
     const chaos = parseChaosConfig({ ...c, targets });
     if (!chaos) throw new WireError('invalid chaos config');
     out.chaos = chaos;
+  }
+  if (h & TAIL_HOST_CONTROLS) {
+    const raw = JSON.parse(r.str()) as unknown;
+    if (!raw || typeof raw !== 'object')
+      throw new WireError('invalid host-control tail');
+    const value = raw as { version?: unknown; hosts?: unknown };
+    if (
+      Object.keys(value).some((key) => key !== 'version' && key !== 'hosts') ||
+      value.version !== 1 ||
+      !Array.isArray(value.hosts) ||
+      value.hosts.length === 0 ||
+      value.hosts.length > nodes.length
+    )
+      throw new WireError('invalid host-control tail version/count');
+    const seen = new Set<number>();
+    for (const item of value.hosts) {
+      if (
+        !item ||
+        typeof item !== 'object' ||
+        Object.keys(item).some((key) => key !== 'index' && key !== 'controls') ||
+        !Number.isInteger(item.index) ||
+        item.index < 0 ||
+        seen.has(item.index)
+      )
+        throw new WireError('invalid host reference');
+      const host = nodes[item.index];
+      const controls = parseHostControls(item.controls);
+      if (!host || (host.kind !== 'service' && host.kind !== 'worker') || !controls)
+        throw new WireError('invalid host controls');
+      seen.add(item.index);
+      host.config.hostControls = controls;
+    }
+  }
+  if (h & TAIL_DELIVERY_RETRY) {
+    const raw = JSON.parse(r.str()) as { version?: unknown; queues?: unknown } | null;
+    if (
+      !raw ||
+      Object.keys(raw).some((key) => key !== 'version' && key !== 'queues') ||
+      raw.version !== 1 ||
+      !Array.isArray(raw.queues) ||
+      raw.queues.length === 0 ||
+      raw.queues.length > nodes.length
+    )
+      throw new WireError('invalid queue-delivery tail');
+    const seen = new Set<number>();
+    for (const item of raw.queues) {
+      if (
+        !item ||
+        typeof item !== 'object' ||
+        Object.keys(item).some((key) => key !== 'index' && key !== 'deliveryRetry') ||
+        !Number.isInteger(item.index) ||
+        seen.has(item.index)
+      )
+        throw new WireError('invalid queue reference');
+      const node = nodes[item.index];
+      const deliveryRetry = parseQueueDeliveryRetry(item.deliveryRetry);
+      if (!node || node.kind !== 'queue' || !deliveryRetry)
+        throw new WireError('invalid queue delivery retry');
+      seen.add(item.index);
+      node.config.deliveryRetry = deliveryRetry;
+    }
+  }
+  if (h & TAIL_PAYLOAD_MODELS) {
+    const parsed: unknown = JSON.parse(r.str());
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      throw new WireError('invalid payload models');
+    const raw = parsed as Record<string, unknown>;
+    if (
+      raw.version !== 1 ||
+      Object.keys(raw).some(
+        (key) =>
+          !['version', 'packetSize', 'payloadCompression', 'nodes', 'edges'].includes(
+            key,
+          ),
+      )
+    )
+      throw new WireError('invalid payload model version');
+    if (raw.packetSize !== undefined) {
+      const packetSize = parsePacketSizeDistribution(raw.packetSize);
+      if (!packetSize) throw new WireError('invalid packet distribution');
+      out.packetSize = packetSize;
+    }
+    if (raw.payloadCompression !== undefined) {
+      const compression = parsePayloadCompressionConfig(raw.payloadCompression);
+      if (!compression) throw new WireError('invalid payload compression');
+      const normalized = normalizePayloadCompression(compression);
+      if (normalized) out.payloadCompression = normalized;
+    }
+    if (raw.nodes !== undefined) {
+      if (
+        !Array.isArray(raw.nodes) ||
+        raw.nodes.length === 0 ||
+        raw.nodes.length > nodes.length
+      )
+        throw new WireError('invalid memory references');
+      const seen = new Set<number>();
+      for (const entry of raw.nodes) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry))
+          throw new WireError('invalid memory reference');
+        const item = entry as Record<string, unknown>;
+        if (
+          Object.keys(item).some((key) => !['index', 'config'].includes(key)) ||
+          typeof item.index !== 'number' ||
+          !Number.isInteger(item.index) ||
+          seen.has(item.index) ||
+          !nodes[item.index] ||
+          !item.config ||
+          typeof item.config !== 'object' ||
+          Array.isArray(item.config)
+        )
+          throw new WireError('invalid memory reference');
+        const config = item.config as Record<string, unknown>;
+        if (
+          !Object.keys(config).length ||
+          Object.keys(config).some(
+            (key) => !PAYLOAD_CONFIG_FIELDS.some((field) => field === key),
+          )
+        )
+          throw new WireError('invalid payload fields');
+        for (const field of PAYLOAD_NUMERIC_FIELDS) {
+          const value = config[field];
+          if (value === undefined) continue;
+          if (typeof value !== 'number') throw new WireError('invalid memory value');
+          nodes[item.index].config[field] = value;
+        }
+        if (config.metric !== undefined) {
+          if (
+            config.metric !== 'cpu' &&
+            config.metric !== 'memory' &&
+            config.metric !== 'cpu-or-memory'
+          )
+            throw new WireError('invalid autoscaler metric');
+          nodes[item.index].config.metric = config.metric;
+        }
+        validateHostConfig(nodes[item.index].kind, nodes[item.index].config);
+        seen.add(item.index);
+      }
+    }
+    if (raw.edges !== undefined) {
+      if (
+        !Array.isArray(raw.edges) ||
+        raw.edges.length === 0 ||
+        raw.edges.length > edges.length
+      )
+        throw new WireError('invalid bandwidth references');
+      const seen = new Set<number>();
+      for (const entry of raw.edges) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry))
+          throw new WireError('invalid bandwidth reference');
+        const item = entry as Record<string, unknown>;
+        if (
+          Object.keys(item).some((key) => !['index', 'bandwidthGbps'].includes(key)) ||
+          typeof item.index !== 'number' ||
+          !Number.isInteger(item.index) ||
+          seen.has(item.index) ||
+          !edges[item.index] ||
+          typeof item.bandwidthGbps !== 'number' ||
+          parseBandwidthGbps(item.bandwidthGbps) === null
+        )
+          throw new WireError('invalid bandwidth reference');
+        edges[item.index].bandwidthGbps = item.bandwidthGbps;
+        seen.add(item.index);
+      }
+    }
+    if (
+      raw.packetSize === undefined &&
+      raw.payloadCompression === undefined &&
+      raw.nodes === undefined &&
+      raw.edges === undefined
+    )
+      throw new WireError('empty payload models');
   }
   return out;
 }
@@ -1187,6 +1509,17 @@ function unpackNode(r: Reader, perKind: Map<NodeKind, number>): SimNode {
 }
 
 function unpackValue(r: Reader, field: ConfigField): ConfigValue {
+  const edgeOptions = EDGE_ENUMS[field];
+  if (edgeOptions) {
+    const value = edgeOptions[r.varint()];
+    if (value === undefined) throw new WireError('unknown edge routing option');
+    return value;
+  }
+  if (EDGE_BOOLEANS.has(field)) {
+    const value = r.varint();
+    if (value > 1) throw new WireError('invalid edge protection boolean');
+    return value === 1;
+  }
   if (field === 'cacheReadPolicy' || field === 'cacheWritePolicy') {
     const options: readonly string[] =
       field === 'cacheReadPolicy' ? CACHE_READ_POLICIES : CACHE_WRITE_POLICIES;
@@ -1227,7 +1560,9 @@ function unpackConfig(r: Reader, kind: NodeKind): NodeConfig {
       config[field] = unpackValue(r, field);
     }
   }
-  return config as unknown as NodeConfig;
+  const result = config as unknown as NodeConfig;
+  validatePostgresConfig(kind, result);
+  return result;
 }
 
 function unpackEdge(

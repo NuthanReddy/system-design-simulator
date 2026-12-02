@@ -97,8 +97,15 @@ export const Trace = memo(function Trace({ trace, nameOf, idleText }: TraceProps
 
       {!trace.ok && (
         <p className="tr-failed">
-          This one did not finish: <strong>{trace.reason}</strong>. The hops below are
-          how far it got.
+          This one did not finish:{' '}
+          <strong>
+            {trace.reason === 'bandwidth'
+              ? 'connection bandwidth exhausted'
+              : trace.reason === 'oom'
+                ? 'out of memory'
+                : trace.reason}
+          </strong>
+          . The hops below are how far it got.
         </p>
       )}
 

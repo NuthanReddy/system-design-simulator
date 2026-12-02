@@ -333,7 +333,7 @@ export const AWS: Vendor = {
 
     queue: {
       product: 'Amazon SQS',
-      note: 'A queue one consumer drains. Kafka-style fan-out to many independent readers is a different shape and belongs on the stream broker.',
+      note: 'Consumers receive messages under a visibility timeout; a message not deleted can be redelivered. A dead-letter queue is optional. The simulator’s Retry failed deliveries switch uses its relay/retry abstraction, not SQS visibility-timeout semantics or automatic exponential backoff. Kafka-style fan-out to independent readers belongs on the stream broker.',
     },
 
     worker: {

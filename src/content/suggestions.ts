@@ -31,6 +31,8 @@ export function suggestionFor(kind: NodeKind): string | null {
       // A load balancer being the bottleneck is unusual; its own limit is
       // rarely the real story.
       return 'A load balancer saturating is uncommon. Check the components behind it are not the actual limit before adding capacity here.';
+    case 'anycast':
+      return 'Check active origin routes and withdrawal convergence before adding PoPs or slots. More edge capacity cannot restore an unavailable origin.';
     case 'sidecar':
       // Every hop through a sidecar pays its tax; retries multiply it.
       return 'Each hop pays this proxy a tax. Check retries and timeouts before adding capacity; a retry storm here costs more than the base load does.';

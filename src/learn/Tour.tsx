@@ -21,6 +21,8 @@ interface TourProps {
   snapshot: SimSnapshot | null;
   selectedId: string | null;
   rps: number;
+  running: boolean;
+  onRun: () => void;
   onSetLoad: (rps: number) => void;
   onSelect: (nodeId: string) => void;
   onOpenPath: () => void;
@@ -65,6 +67,8 @@ export function Tour({
   snapshot,
   selectedId,
   rps,
+  running,
+  onRun,
   onSetLoad,
   onSelect,
   onOpenPath,
@@ -142,7 +146,7 @@ export function Tour({
       body = (
         <p>
           This slider sets how many requests your users send each second. Drag it up to
-          about {TOUR_RPS} and watch what happens.
+          about {TOUR_RPS}, then press Run to observe what happens.
         </p>
       );
       actions =
@@ -320,6 +324,9 @@ export function Tour({
         </h2>
         <div id="tour-body" className="tour-body">
           {body}
+          {!running && stage.kind !== 'fixed' ? (
+            <p>Simulation paused. Run when you are ready to observe this step.</p>
+          ) : null}
           {shown.length > 0 ? (
             <ul className="tour-figs" aria-label={`${label ?? 'It'} right now`}>
               {shown.map((f) => (
@@ -339,7 +346,16 @@ export function Tour({
             </ul>
           ) : null}
         </div>
-        {actions ? <div className="card-float-actions">{actions}</div> : null}
+        {actions || (!running && stage.kind !== 'fixed') ? (
+          <div className="card-float-actions">
+            {actions}
+            {!running && stage.kind !== 'fixed' ? (
+              <button type="button" className="btn btn-sm btn-primary" onClick={onRun}>
+                Simulate
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </section>
     </div>
   );

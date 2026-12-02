@@ -5,12 +5,12 @@ import { h, ico, clear, append, lessonOf, buildHash } from './dom.js';
 import { mountPlayHost } from './playhost.js';
 import { modal } from './overlay.js';
 import { transferFor, transferCorrect } from '../../content/transfers.js';
-import { sceneMarkup } from '../../assets/scenes/index.js';
-import { lessonScene } from '../../assets/scenes/workloads.js';
 import { mountAllocation } from './allocation.js';
 import { drawDefend } from './defend.js';
 import { lessonVisualStyles, readingDiagram, predictionBrief, predictionQuestion } from './lesson-visuals.js';
 import { predictionGate } from './prediction.js';
+import { workspaceHash, rememberLesson } from './learn-workspace.js';
+import { nativePractice } from './simulator-workspace.js';
 
 function notFoundLesson() {
   return h('div', { class: 'sh-page sh-page--narrow sh-empty' },
@@ -67,7 +67,7 @@ const approx = (v) => { const s = String(v); return s.trim().startsWith('≈') ?
 export function renderLesson(host, ctx, route) {
   const lesson = lessonOf(ctx, route.parts[1]);
   if (!lesson) { host.append(notFoundLesson()); return {}; }
-  if (lesson.id === 'intro') { ctx.router.replace('#/intro'); return {}; }
+  if (lesson.id === 'intro') { ctx.router.replace(buildHash('intro', { q: route.query.q })); return {}; }
 
   lessonVisualStyles();
   const transfer = lesson.transfer || transferFor(lesson.id);
@@ -81,6 +81,7 @@ export function renderLesson(host, ctx, route) {
   let suspended = false;
   const total = steps.length + 1; // last page is the takeaway
   let idx = Math.max(0, Math.min(total - 1, parseInt(route.query.step, 10) || 0));
+  let browseQuery = route.query.q || '';
   let play = null;
   let prepareDemo = null;
   let goalOff = null;
@@ -104,7 +105,7 @@ export function renderLesson(host, ctx, route) {
 
   function go(n, replace = false) {
     idx = Math.max(0, Math.min(total - 1, n));
-    const hash = buildHash(`learn/${lesson.id}`, idx ? { step: idx } : {});
+    const hash = buildHash(`learn/${lesson.id}`, { q: browseQuery, ...(idx ? { step: idx } : {}) });
     (replace ? ctx.router.replace : ctx.router.go)(hash);
     draw();
   }
@@ -121,24 +122,21 @@ export function renderLesson(host, ctx, route) {
     const dots = h('ol', { class: 'sh-dots', 'aria-label': `Step ${idx + 1} of ${total}` },
       Array.from({ length: total }, (_, i) => h('li', { class: 'sh-dot' + (i < idx ? ' is-done' : i === idx ? ' is-now' : ''), 'aria-current': i === idx ? 'step' : null })));
     head.append(
-      h('a', { class: 'sh-back', href: '#/learn' }, ico('ui.chevron-left', 18), 'Lessons'),
-      h('div', { class: 'sh-lp-title' }, h('span', { class: 'sh-eyebrow', text: lesson.track || 'Lesson' }), h('h1', { class: 'sh-h1 sh-h1--sm', text: lesson.title })),
-      dots);
+      h('a', { class: 'sh-back', href: workspaceHash(lesson.id, browseQuery) }, ico('ui.chevron-left', 18), 'Back to lessons'),
+      h('div', { class: 'sh-lp-title' }, h('h1', { class: 'sh-h1 sh-h1--sm', text: lesson.title }), h('span', { class: 'study-lesson-location', text: lesson.track || 'Lesson' })),
+      h('div', { class: 'study-step-location' }, h('span', { text: `Step ${idx + 1} of ${total}` }), dots));
   }
 
   function draw() {
+    rememberLesson(ctx, lesson.id, idx);
     stopPlay();
     clear(body);
     drawHead();
-    document.title = `${lesson.title} | System Designer`;
+    document.title = `${lesson.title} | System Design Simulator`;
     const step = steps[idx];
     if (!step) return drawTakeaway();
     const card = h('section', { class: 'sh-card sh-lp-card', 'aria-live': 'polite' });
     body.append(card);
-    if (step.kind === 'read' && !step.tap && (idx === 0 || !lesson.steps.some(s => s.kind === 'figure'))) {
-      card.classList.add('sh-lp-card--illustrated');
-      card.append(h('figure', { class: 'sh-concept-plate', 'aria-label': `${lesson.title}: the people behind the workload`, html: sceneMarkup(lessonScene(lesson.id)) }));
-    }
     if (step.kind === 'read' && step.tap) {
       drawTap(card, step);
     } else if (step.kind === 'read') {
@@ -360,7 +358,7 @@ export function renderLesson(host, ctx, route) {
   }
 
   function drawTakeaway() {
-    if (transfer && !transferDone) { idx = steps.length - 1; drawHead(); const check = h('section', { class: 'sh-card sh-lp-card' }); body.append(check); drawTransfer(check, transfer); return; }
+    if (transfer && !transferDone) { idx = steps.length - 1; rememberLesson(ctx, lesson.id, idx); drawHead(); const check = h('section', { class: 'sh-card sh-lp-card' }); body.append(check); drawTransfer(check, transfer); return; }
     ctx.progress.lessonDone(lesson.id);
     metrics.once('lesson_finished', lesson.id);
     const all = ctx.content.lessons || [];
@@ -369,12 +367,12 @@ export function renderLesson(host, ctx, route) {
     const related = (ctx.content.problems || []).filter((p) => (p.concepts || []).includes(lesson.id));
     const card = h('section', { class: 'sh-card sh-lp-card sh-lp-done' },
       h('div', { class: 'sh-lp-hero-ico is-ok' }, ico('ui.check', 40)),
-      h('p', { class: 'sh-eyebrow', text: 'Takeaway' }),
+      h('h2', { class: 'sh-h2', text: 'Takeaway' }),
       h('p', { class: 'sh-takeaway', text: lesson.takeaway || lesson.summary || '' }),
       related.length ? h('div', { class: 'sh-lp-related' },
         h('h2', { class: 'sh-h3', text: `Try it on ${related.length} real problem${related.length === 1 ? '' : 's'}` }),
-        h('div', { class: 'sh-chip-wrap' }, related.slice(0, 6).map((p) => h('a', { class: 'sh-chip', href: '#/practice/' + p.id }, p.title)),
-          related.length > 6 ? h('a', { class: 'sh-chip', href: '#/practice?c=' + lesson.id }, `All ${related.length}`) : null)) : null,
+        h('div', { class: 'sh-chip-wrap' }, related.slice(0, 6).map((p) => h('a', { class: 'sh-chip', href: nativePractice(p.id) }, p.title)),
+          related.length > 6 ? h('a', { class: 'sh-chip', href: nativePractice('', { c: lesson.id }) }, `All ${related.length}`) : null)) : null,
       h('div', { class: 'sh-lp-nav' },
         h('button', { type: 'button', class: 'sh-btn sh-btn--ghost', onclick: () => go(0) }, ico('ui.restart', 18), 'Replay'),
         nextLesson ? h('a', { class: 'sh-btn sh-btn--primary', href: '#/learn/' + nextLesson.id }, `Next: ${nextLesson.title}`, ico('ui.chevron-right', 18))
@@ -391,6 +389,7 @@ export function renderLesson(host, ctx, route) {
     title: lesson.title,
     preparePlay() { prepareDemo?.(); },
     update(r) {
+      browseQuery = r.query.q || '';
       const n = Math.max(0, Math.min(total - 1, parseInt(r.query.step, 10) || 0));
       if (n !== idx || suspended) { idx = n; suspended = false; draw(); }
     },
@@ -400,17 +399,18 @@ export function renderLesson(host, ctx, route) {
 }
 
 // The 3-minute intro: full-screen, scripted by ui/play, skippable.
-export function renderIntro(host, ctx) {
+export function renderIntro(host, ctx, route = { query: {} }) {
   const lesson = lessonOf(ctx, 'intro');
   if (!lesson) { host.append(notFoundLesson()); return {}; }
   const wrap = h('div', { class: 'sh-intro' });
   host.append(wrap);
   let finished = false;
+  rememberLesson(ctx, 'intro', 0);
   const markSeen = () => ctx.store.set('seenIntro', true);
 
   const skip = h('a', { class: 'sh-btn sh-intro-skip', href: '#/' }, 'Skip intro', ico('ui.chevron-right', 18));
   // r4-lesson: the same way back the other lesson screens have
-  const back = h('a', { class: 'sh-btn sh-intro-back', href: '#/learn' }, ico('ui.chevron-left', 18), 'Lessons');
+  const back = h('a', { class: 'sh-btn sh-intro-back', href: workspaceHash('intro', route.query.q) }, ico('ui.chevron-left', 18), 'Back to lessons');
   const play = mountPlayHost(wrap, ctx, { mode: 'intro', lesson: touchWording(lesson), stepIndex: 0, seed: 'intro', placeholder: introSketch() });
   wrap.append(skip, back);
 
@@ -432,7 +432,7 @@ export function renderIntro(host, ctx) {
       actions: [{ label: 'Learn the building blocks', value: 'learn' }, { label: 'Quick drill, 1 minute', value: 'drill' }, { label: 'Try the URL shortener', value: 'practice', primary: true }],
       dismissible: false,
     });
-    ctx.router.go(pick === 'learn' ? '#/learn' : pick === 'drill' ? '#/drill' : '#/practice/url-shortener');
+    ctx.router.go(pick === 'learn' ? workspaceHash('intro', route.query.q) : pick === 'drill' ? '#/drill' : '#/practice/url-shortener');
   });
 
   return {

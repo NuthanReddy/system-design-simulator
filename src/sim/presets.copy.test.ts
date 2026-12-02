@@ -62,6 +62,13 @@ function measure(
       for (const [field, v] of Object.entries(snap as NodeStats)) {
         if (typeof v === 'number') acc[field] = (acc[field] ?? 0) + v / windowS;
       }
+      for (const control of Object.values(snap.hostControls ?? {})) {
+        if (!control?.enabled) continue;
+        for (const [field, v] of Object.entries(control)) {
+          if (typeof v === 'number' && typeof snap[field as keyof NodeStats] !== 'number')
+            acc[field] = (acc[field] ?? 0) + v / windowS;
+        }
+      }
     }
   }
   return { mean: sums };
@@ -152,7 +159,7 @@ describe('example copy agrees with the engine', () => {
     // so it never reports closed again.
     for (let i = 0; i < 60 * 15; i += 1) {
       engine.advance(FRAME);
-      expect(engine.snapshot().nodes.breaker.breakerState).not.toBe('closed');
+      expect(engine.snapshot().nodes.api.hostControls?.circuitBreaker?.breakerState).not.toBe('closed');
     }
   });
 });

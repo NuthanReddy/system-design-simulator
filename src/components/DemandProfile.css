@@ -1,0 +1,41 @@
+.experiment-editor .packet-size-controls,
+.experiment-editor .packet-size-controls .ins-owned-field,
+.experiment-editor .packet-size-controls .ins-number-wrap {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.experiment-editor .packet-size-controls select {
+  box-sizing: border-box;
+}
+
+.experiment-editor .packet-size-controls .ins-number {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+}
+
+.experiment-editor .packet-size-controls .ins-unit {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .experiment-editor .packet-size-controls select {
+    min-height: 44px;
+  }
+}
+@media (min-width: 721px) and (min-height: 501px),
+  (min-width: 721px) and (pointer: fine),
+  (min-width: 721px) and (pointer: none) {
+  .app[data-navigation='canvas'] .primary-traffic-panel {
+    bottom: 116px;
+    max-height: calc(100dvh - var(--canvas-chrome-clear, var(--bar-clear)) - 116px);
+  }
+  .app[data-navigation='canvas'] .has-metrics .primary-traffic-panel {
+    bottom: calc(var(--strip-shown) + 116px);
+    max-height: calc(
+      100dvh - var(--canvas-chrome-clear, var(--bar-clear)) - var(--strip-shown) - 116px
+    );
+  }
+}

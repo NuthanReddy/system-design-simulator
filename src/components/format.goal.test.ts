@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatGoalMs, formatGoalPct, formatShareDown } from './format';
+import { formatGoalMs, formatGoalPct, formatRateBare, formatShareDown } from './format';
 
 /**
  * A reading set beside a "no more than" goal rounds toward failing it, so a
@@ -9,6 +9,14 @@ import { formatGoalMs, formatGoalPct, formatShareDown } from './format';
  */
 
 describe('against a goal', () => {
+  it('keeps low rates readable and uses million units for the offered-load endpoint', () => {
+    expect(formatRateBare(50)).toBe('50');
+    expect(formatRateBare(1000)).toBe('1k');
+    expect(formatRateBare(100_000)).toBe('100k');
+    expect(formatRateBare(1_000_000)).toBe('1M');
+    expect(formatRateBare(1_500_000)).toBe('1.5M');
+  });
+
   it('prints a latency just over the goal as over it', () => {
     expect(formatGoalMs(200.4)).toBe('201ms');
     expect(formatGoalMs(200)).toBe('200ms');

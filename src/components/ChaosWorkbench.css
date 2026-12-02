@@ -64,3 +64,76 @@
   padding-left: var(--sp-4);
   font-size: var(--fs-sm);
 }
+
+.chaos-workbench [hidden] {
+  display: none !important;
+}
+.chaos-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  flex-shrink: 0;
+  padding-block: var(--sp-2);
+  border-bottom: var(--bw) solid var(--border);
+}
+.chaos-tabs [aria-selected='true'] {
+  background: var(--surface-3);
+  border-color: var(--text-muted);
+}
+.chaos-workbench .chaos-break-controls {
+  border: 0;
+  padding: 0;
+}
+.brk-embedded {
+  min-width: 0;
+}
+.brk-embedded .chal-body {
+  overflow: visible;
+  padding: var(--sp-2) 0;
+}
+.brk-embedded .chal-head {
+  padding: var(--sp-2) 0;
+  border: 0;
+}
+.chaos-compact .chal-kicker {
+  display: none;
+}
+.chaos-compact .chal-head {
+  flex-wrap: wrap;
+}
+.app-body .chaos-workbench.chaos-compact {
+  height: auto;
+  max-height: 35vh;
+  overflow-y: auto;
+}
+@media (min-width: 721px) and (min-height: 501px),
+  (min-width: 721px) and (pointer: fine),
+  (min-width: 721px) and (pointer: none) {
+  .app[data-navigation='canvas'] .chal.chaos-workbench {
+    top: var(--bar-clear);
+    bottom: 116px;
+    max-height: calc(100dvh - var(--bar-clear) - 116px);
+    overflow-y: auto;
+  }
+  .app[data-navigation='canvas'] .has-metrics .chal.chaos-workbench {
+    bottom: calc(var(--strip-shown) + 116px);
+    max-height: calc(100dvh - var(--bar-clear) - var(--strip-shown) - 116px);
+  }
+}
+
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .app-body .chaos-workbench {
+    /* A contextual lab opens over, rather than dismissing, the inspector sheet. */
+    z-index: 11;
+  }
+  dialog.chaos-workbench {
+    margin: 0;
+    color: var(--text);
+  }
+  dialog.chaos-workbench:not([open]) {
+    display: none;
+  }
+  dialog.chaos-workbench::backdrop {
+    background: var(--scrim);
+  }
+}

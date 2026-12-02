@@ -3,6 +3,7 @@ import { applyLoad, splitLoad } from './challenge';
 import type { Challenge } from './challenge';
 import { CHALLENGES } from './challenges';
 import { Engine } from './engine';
+import { defaultHostControls } from './host-controls';
 import {
   CHECK_SEEDS,
   checkDesign,
@@ -625,6 +626,34 @@ const set =
     Object.assign(nodeIn(t, id).config, config);
   };
 
+const limit =
+  (config: Partial<NodeConfig>): Edit =>
+  (t) => {
+    const c = nodeIn(t, 'api').config;
+    c.hostControls = {
+      ...c.hostControls,
+      version: 1,
+      rateLimiter: {
+        enabled: true,
+        config: { ...defaultHostControls().rateLimiter!.config, ...config },
+      },
+    };
+  };
+
+const shed =
+  (config: Partial<NodeConfig>): Edit =>
+  (t) => {
+    const c = nodeIn(t, 'api').config;
+    c.hostControls = {
+      ...c.hostControls,
+      version: 1,
+      loadShedder: {
+        enabled: true,
+        config: { ...defaultHostControls().loadShedder!.config, ...config },
+      },
+    };
+  };
+
 /** Several edits, in order. */
 const all =
   (...edits: Edit[]): Edit =>
@@ -1080,34 +1109,28 @@ const FIXTURES: Record<string, BriefFixtures> = {
   },
   'say-no-fast': {
     answers: [
-      fx('limiter at 220', set('limiter', { rateLimitRps: 220, burst: 220 })),
-      fx(
-        'limiter at 230 with a burst of 20',
-        set('limiter', { rateLimitRps: 230, burst: 20 }),
-      ),
+      fx('API rate limit at 220', limit({ rateLimitRps: 220, burst: 220 })),
+      fx('limiter at 230 with a burst of 20', limit({ rateLimitRps: 230, burst: 20 })),
       fx('api line of 4', set('api', { queueLimit: 4 })),
       fx('api line of 8', set('api', { queueLimit: 8 })),
       fx('api line of 16', set('api', { queueLimit: 16 })),
-      fx(
-        'a load shedder at 230 after the client',
-        afterClient('loadshedder', { rateLimitRps: 230, burst: 230 }),
-      ),
+      fx('API load shedding at 230', shed({ rateLimitRps: 230, burst: 230 })),
     ],
     wrong: [
-      fx('limiter at 240', set('limiter', { rateLimitRps: 240, burst: 240 })),
-      fx('limiter at 250', set('limiter', { rateLimitRps: 250, burst: 250 })),
-      fx('limiter at 260', set('limiter', { rateLimitRps: 260, burst: 260 })),
-      fx('limiter at 300', set('limiter', { rateLimitRps: 300, burst: 300 })),
+      fx('limiter at 240', limit({ rateLimitRps: 240, burst: 240 })),
+      fx('limiter at 250', limit({ rateLimitRps: 250, burst: 250 })),
+      fx('limiter at 260', limit({ rateLimitRps: 260, burst: 260 })),
+      fx('limiter at 300', limit({ rateLimitRps: 300, burst: 300 })),
       fx(
         'limiter at 230 with a burst of 230',
-        set('limiter', { rateLimitRps: 230, burst: 230 }),
+        limit({ rateLimitRps: 230, burst: 230 }),
       ),
       fx(
         'limiter at 230 with a burst of 2000',
-        set('limiter', { rateLimitRps: 230, burst: 2000 }),
+        limit({ rateLimitRps: 230, burst: 2000 }),
       ),
-      fx('limiter at 200', set('limiter', { rateLimitRps: 200, burst: 200 })),
-      fx('limiter at 100', set('limiter', { rateLimitRps: 100, burst: 100 })),
+      fx('limiter at 200', limit({ rateLimitRps: 200, burst: 200 })),
+      fx('limiter at 100', limit({ rateLimitRps: 100, burst: 100 })),
       fx('no api line', set('api', { queueLimit: 0 })),
       fx('api line of 32', set('api', { queueLimit: 32 })),
       fx('api line of 48, as the preset ships', set('api', { queueLimit: 48 })),
@@ -1124,11 +1147,13 @@ const FIXTURES: Record<string, BriefFixtures> = {
       ...aroundEveryBrief(),
       fx(
         'limiter at 10, turning nearly everyone away',
-        set('limiter', { rateLimitRps: 10, burst: 10 }),
+        limit({ rateLimitRps: 10, burst: 10 }),
       ),
-      fx('limiter deleted', all(remove('limiter'), connect('client', 'api'))),
-      fx('api deleted', all(remove('api'), connect('limiter', 'db'))),
-      fx('api cut off', cut('limiter', 'api')),
+      fx('API rate control disabled', (t) => {
+        nodeIn(t, 'api').config.hostControls!.rateLimiter!.enabled = false;
+      }),
+      fx('api deleted', all(remove('api'), connect('client', 'db'))),
+      fx('api cut off', cut('client', 'api')),
       fx('api retyped to a cache', retype('api', 'cache')),
       fx('a cache after the client', afterClient('cache', { capacity: 1, hitRate: 1 })),
     ],
@@ -1454,10 +1479,10 @@ const FIXTURES: Record<string, BriefFixtures> = {
     ],
     exploits: [
       ...aroundEveryBrief(),
-      fx('shedding at the front', set('shedder', { rateLimitRps: 190, burst: 190 })),
+      fx('API load shedding', shed({ rateLimitRps: 190, burst: 190 })),
       fx(
         'a bigger low-priority share at 150',
-        set('shedder', { rateLimitRps: 150, burst: 150, lowPriorityShare: 0.5 }),
+        shed({ rateLimitRps: 150, burst: 150, lowPriorityShare: 0.5 }),
       ),
       fx('a write-behind line of 1', set('writebuf', { queueLimit: 1, capacity: 32 })),
       fx('api line of 2', set('api', { queueLimit: 2 })),

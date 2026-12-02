@@ -121,6 +121,28 @@ function asAutoscaler(state: NodeStateLike): AutoscalerState | null {
   return (state.ext as AutoscalerState | null) ?? null;
 }
 
+/** Adopt an authored resize without letting an earlier warm-up undo it. */
+export function resyncAutoscalerTarget(ctx: BehaviourCtx, state: NodeStateLike): void {
+  const st = asAutoscaler(state);
+  if (!st) return;
+  st.watchedId = ctx.controlTargetOf(state);
+  st.targetInstances = ctx.scaleOf(st.watchedId) ?? 0;
+  st.pendingInstances = st.targetInstances;
+  st.warmupDueMs = -1;
+  st.lastDecisionMs = ctx.now;
+  st.observeUntilMs =
+    ctx.now + Math.max(0, knob(state.config.cooldownMs, DEFAULT_COOLDOWN_MS));
+}
+/** Opt-in memory observations must be real even before the first simulation tick. */
+export function initializeMemoryAutoscaler(
+  ctx: BehaviourCtx,
+  state: NodeStateLike,
+): void {
+  const st = asAutoscaler(state);
+  if (!st || (state.config.metric ?? 'cpu') === 'cpu') return;
+  if (st.watchedId !== ctx.controlTargetOf(state)) resyncAutoscalerTarget(ctx, state);
+}
+
 /**
  * A fleet controller: it adds and removes INSTANCES.
  *
@@ -208,15 +230,8 @@ const autoscaler: ComponentBehaviour = {
     // because it is not a traffic path.
     const watched = ctx.controlTargetOf(state);
     if (watched !== st.watchedId) {
-      st.watchedId = watched;
-      // A new target invalidates every decision made about the old one.
-      st.warmupDueMs = -1;
-      st.targetInstances = 0;
-      st.lastDecisionMs = -Infinity;
-      // ...and starts a fresh observation window, because the new node's
-      // smoothed utilisation is not a signal yet.
-      st.observeUntilMs =
-        ctx.now + Math.max(0, knob(state.config.cooldownMs, DEFAULT_COOLDOWN_MS));
+      resyncAutoscalerTarget(ctx, state);
+      return;
     }
     if (watched === '') return;
 
@@ -274,6 +289,20 @@ const autoscaler: ComponentBehaviour = {
     // readings coincide, because those nodes run exactly one instance.
     const { min: minInst, max: maxInst } = fleetBounds(cfg);
     const target = clamp01(knob(cfg.targetUtil, DEFAULT_TARGET_UTIL));
+    const metric = cfg.metric ?? 'cpu';
+    const memory = metric === 'cpu' ? null : ctx.memoryUtilizationOf(watched);
+    if (metric === 'memory' && memory === null) return;
+    const memoryTarget = cfg.targetMemoryUtil ?? 0.75;
+    const watchedState = metric !== 'cpu' ? ctx.nodeState(watched) : undefined;
+    const memoryMb = watchedState?.config.memoryMb;
+    const baseline =
+      memoryMb === undefined
+        ? 0
+        : Math.min(
+            0.9 * memoryMb,
+            watchedState?.config.baseMemoryMb ??
+              (watchedState?.kind === 'worker' ? 256 : 128),
+          ) / memoryMb;
     const step = Math.max(0.01, knob(cfg.scaleStepPct, DEFAULT_STEP_PCT));
     // An instance count is integral, so a step must move at least one machine:
     // a small percentage of a small fleet would otherwise round to a permanent
@@ -292,19 +321,45 @@ const autoscaler: ComponentBehaviour = {
     // threads, which is why moving the controller onto instances changed the
     // unit without changing the control law.
     const busyInstances = util * st.targetInstances;
-    const idealInstances = Math.max(
+    let idealInstances = Math.max(
       1,
       Math.ceil(busyInstances / (target > 0 ? target : 1)),
     );
+    let above = util > target;
+    let below = util < target - DEAD_BAND;
+    if (metric === 'cpu-or-memory' && memory === null) below = false;
+    if (metric !== 'cpu' && memory !== null) {
+      const memoryIdeal =
+        memoryTarget > baseline
+          ? Math.max(
+              1,
+              Math.ceil(
+                (Math.max(0, memory - baseline) * st.targetInstances) /
+                  (memoryTarget - baseline),
+              ),
+            )
+          : st.targetInstances;
+      const memoryAbove = memory > memoryTarget && memoryTarget > baseline;
+      const memoryBelow = memory < memoryTarget - DEAD_BAND;
+      if (metric === 'memory') {
+        idealInstances = memoryIdeal;
+        above = memoryAbove;
+        below = memoryBelow && memoryTarget > baseline;
+      } else {
+        idealInstances = Math.max(idealInstances, memoryIdeal);
+        above = above || memoryAbove;
+        below = below && memoryBelow && memoryTarget > baseline;
+      }
+    }
 
     let want = st.targetInstances;
-    if (util > target) {
+    if (above) {
       // Scale up by a step, but never past what the setpoint actually needs.
       want = Math.min(
         st.targetInstances + delta,
         Math.max(idealInstances, st.targetInstances + 1),
       );
-    } else if (util < target - DEAD_BAND) {
+    } else if (below) {
       // Scale down by a step, but never below what the setpoint needs. The
       // asymmetry with scale-up is deliberate: shedding too much capacity
       // causes an immediate outage, while adding too much only costs money.
@@ -366,6 +421,26 @@ const autoscaler: ComponentBehaviour = {
     stats.scaling = scaling;
     stats.watchedUtil = st.watchedId ? (ctx.utilizationOf(st.watchedId) ?? 0) : 0;
     stats.setpoint = clamp01(knob(state.config.targetUtil, DEFAULT_TARGET_UTIL));
+    if (
+      state.config.metric !== undefined ||
+      state.config.targetMemoryUtil !== undefined
+    ) {
+      stats.watchedMetric = state.config.metric ?? 'cpu';
+      const memory = st.watchedId ? ctx.memoryUtilizationOf(st.watchedId) : null;
+      stats.watchedMemoryUtil = memory ?? undefined;
+      stats.memorySetpoint = state.config.targetMemoryUtil ?? 0.75;
+      stats.memoryUnconfigured = stats.watchedMetric !== 'cpu' && memory === null;
+      const watched = ctx.nodeState(st.watchedId);
+      const mb = watched?.config.memoryMb;
+      stats.memoryBaselineLimited =
+        mb !== undefined &&
+        Math.min(
+          0.9 * mb,
+          watched?.config.baseMemoryMb ?? (watched?.kind === 'worker' ? 256 : 128),
+        ) /
+          mb >=
+          stats.memorySetpoint;
+    }
 
     // Which of the three waits it is in, and how much of it is left. Resolved
     // in the same order onTick() applies them, so the label never claims the

@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../App';
 import { TOUR_KEY } from './tourSteps';
+import { PRESETS } from '../sim/presets';
 
 /**
  * An answer belongs to the run it was read from. In the whole app, a Reset
@@ -75,6 +76,14 @@ beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
+  localStorage.setItem(
+    'breakscale.session.v1',
+    JSON.stringify({
+      topology: PRESETS.find((preset) => preset.id === 'single-server')!.topology,
+      rps: 50,
+      presetId: 'single-server',
+    }),
+  );
   act(() => root.render(<App />));
 });
 
@@ -91,6 +100,7 @@ afterEach(() => {
 // stretch past the default 5s.
 describe('Find the problem across runs', { timeout: 30_000 }, () => {
   it('does not bring an old answer back after a Reset', () => {
+    press(button('Run'));
     run(2000);
     press(button('Find the problem'));
     expect(answer()).toMatch(/^Nothing is struggling right now\./);

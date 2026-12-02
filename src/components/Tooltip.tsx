@@ -124,6 +124,7 @@ let lastCloseAt = 0;
 let openedAt = 0;
 /** Set while the pointer is inside the open panel itself. */
 let pointerInPanel = false;
+let restoringTriggerFocus = false;
 
 /**
  * Where "see also" links go. The shell registers the glossary panel's opener
@@ -211,7 +212,12 @@ function closeNow(): void {
 function dismissAndRestoreFocus(): void {
   const trigger = state?.trigger;
   closeNow();
-  trigger?.focus();
+  restoringTriggerFocus = true;
+  try {
+    trigger?.focus();
+  } finally {
+    restoringTriggerFocus = false;
+  }
 }
 
 function scheduleOpen(next: OpenState): void {
@@ -282,6 +288,7 @@ function onTriggerPointerLeave(e: React.PointerEvent<HTMLElement>): void {
 }
 
 function onTriggerFocus(e: React.FocusEvent<HTMLElement>): void {
+  if (restoringTriggerFocus) return;
   const el = e.currentTarget;
   const entry = entryOf(el);
   if (!entry) return;
@@ -363,6 +370,19 @@ function onTriggerClick(e: React.MouseEvent<HTMLElement>): void {
 }
 
 function onTriggerKeyDown(e: React.KeyboardEvent<HTMLElement>): void {
+  if (
+    e.key === 'Tab' &&
+    !e.shiftKey &&
+    state?.trigger === e.currentTarget &&
+    state.entry.sources?.length
+  ) {
+    const link = panelEl?.querySelector<HTMLAnchorElement>('a[href]');
+    if (link) {
+      e.preventDefault();
+      link.focus();
+      return;
+    }
+  }
   if (e.key === 'Enter' || e.key === ' ') {
     // Space would scroll the nearest scroll container.
     e.preventDefault();
@@ -379,6 +399,8 @@ function onTriggerKeyDown(e: React.KeyboardEvent<HTMLElement>): void {
  * ------------------------------------------------------------------ */
 
 export interface TermProps {
+  /** Explicit About help stays available when ambient tooltips are disabled. */
+  always?: boolean;
   /**
    * Glossary entry id. An unknown id renders the children completely
    * unchanged and attaches nothing, so a typo degrades to plain text rather
@@ -412,6 +434,7 @@ export interface TermProps {
  * re-renders at 10Hz.
  */
 export function Term({
+  always = false,
   id,
   children,
   className,
@@ -431,7 +454,7 @@ export function Term({
    * An unknown id degrades the same way, which is why the glossary wiring test
    * exists: silence here is indistinguishable from a missing entry.
    */
-  if (!enabled || !entry) return <>{children}</>;
+  if ((!enabled && !always) || !entry) return <>{children}</>;
 
   /*
    * One shared description node per glossary id, rendered once by
@@ -724,6 +747,22 @@ export function TooltipLayer() {
               <p className="tip-term">{entry.term}</p>
               <p className="tip-short">{entry.short}</p>
               <p className="tip-why">{entry.why}</p>
+              {entry.sources?.length ? (
+                <p className="tip-see">
+                  <span className="tip-see-label">Official sources</span>
+                  {entry.sources.map((source) => (
+                    <a
+                      key={source.href}
+                      className="tip-see-link"
+                      href={source.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {source.label}
+                    </a>
+                  ))}
+                </p>
+              ) : null}
 
               {see.length > 0 && navigateHandler ? (
                 <p className="tip-see">

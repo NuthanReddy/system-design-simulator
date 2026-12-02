@@ -6,7 +6,7 @@ import { esc, num, pct, para, list, link, relative } from './site-template.mjs';
 const SAFETY = { 'no-loss':'No acknowledged write may be lost.', 'rpo-1m':'At most 1 minute of writes may be lost.', 'best-effort':'Best effort: small losses are tolerated.' };
 const CURVE = {flat:'Fairly steady traffic throughout the day', 'consumer-evening':'Consumer traffic, busiest in the evening', 'business-hours':'Traffic concentrated in working hours', commute:'Morning and evening commute peaks', meals:'Lunch and evening meal peaks', 'market-hours':'Traffic concentrated around market hours', 'global-follow-sun':'Traffic following users around the world', 'night-batch':'Most background work runs at night', deadline:'Traffic builds toward a deadline', drop:'A quiet baseline followed by the scheduled rush'};
 const field = (k,v)=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`;
-export function requirements(p, catalog) {
+export function requirements(p, catalog, { includeBudget = true } = {}) {
   const r = p.requirements;
   const request = id => catalog.requestById.get(id);
   const region = id => catalog.world.regions.find(x=>x.id===id)?.name || id;
@@ -18,7 +18,7 @@ export function requirements(p, catalog) {
     ['Speed for 99 of 100 requests',Object.keys(r.mix).filter(id=>request(id)?.interactive).map(id=>`${request(id)?.name || id}: ≈ ${num(latencyTarget(r.latencyP99Ms, request(id)))} ms`).join('; ') || 'Background workload; see waiting deadlines'],
     ['Successful requests',pct(r.availability)],
     ['Data safety',SAFETY[r.dataSafety] || r.dataSafety],
-    ['Monthly budget',`≈ $${num(r.budgetPerMonth)}`],
+    ...(includeBudget ? [['Monthly budget',`≈ $${num(r.budgetPerMonth)}`]] : []),
     ...(r.storageTb != null ? [['Data at rest',`≈ ${num(r.storageTb)} TB`]]:[]),
     ['Where users are',Object.entries(r.userRegions || {}).map(([id,share])=>`${region(id)}: ${pct(share)}`).join('; ')],
     ...(r.homeRegion ? [['Home region',region(r.homeRegion)]]:[]),
@@ -29,7 +29,8 @@ export function requirements(p, catalog) {
     ...(r.privateReads ? [['Personal reads',`${pct(r.privateReads)} of reads are private; a shared public copy cannot answer them.`]]:[]),
     ...(r.compliance?.length ? [['Required proofs',r.compliance.map(id=>catalog.world.complianceChecks.find(c=>c.id===id)?.name || id).join('; ')]]:[])
   ];
-  return `<dl class="site-facts">${rows.map(([k,v])=>field(k,v)).join('')}</dl><p class="site-note">≈ marks an approximation, just as in the game. Waiting deadlines measure the age of queued work and are separate from interactive response time.</p>${list(r.notes || [])}`;
+  const notes = includeBudget ? r.notes || [] : (r.notes || []).filter(note => !/\$\s*\d|monthly\s+budget|spend\s+limit/i.test(note));
+  return `<dl class="site-facts">${rows.map(([k,v])=>field(k,v)).join('')}</dl><p class="site-note">These are authored assumptions and targets, not measured results. ≈ marks an approximation. Waiting deadlines measure the age of queued work and are separate from interactive response time.</p>${list(notes)}`;
 }
 export function estimates(p) {
   return `<dl class="site-facts">${(p.numbers || []).map(n=>field(n.label,`≈ ${num(n.value)} ${n.unit}. ${n.how}`)).join('')}</dl>`;

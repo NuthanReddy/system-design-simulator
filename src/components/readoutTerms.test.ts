@@ -107,4 +107,14 @@ describe('readout terms', () => {
     expect(readoutTermFor('service', 'p99')).toBe('p99');
     expect(readoutTermFor('service', 'waiting')).toBe('backlog');
   });
+
+  it('explains vector query milliseconds as measured latency, not configured recall', () => {
+    const id = readoutTermFor('vectordb', 'query latency');
+    const entry = GLOSSARY_BY_ID.get(id!);
+    expect(entry?.short).toBe(
+      'Mean query service time in ms, not recall accuracy',
+    );
+    expect(entry?.why).toContain('Recall target is a separate configured');
+    expect(readoutTermFor('vectordb', 'query')).toBeUndefined();
+  });
 });

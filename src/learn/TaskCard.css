@@ -31,6 +31,13 @@
 .task > * {
   pointer-events: auto;
 }
+.task-card[data-primary='true'] .task-observation {
+  block-size: 104px;
+  min-block-size: 104px;
+  overflow-y: auto;
+  margin: var(--sp-2) 0 0;
+  overscroll-behavior: contain;
+}
 
 .app-body.has-inspector .task {
   right: calc(var(--ins-w) + var(--sp-3) * 2);
@@ -172,6 +179,32 @@
   min-width: 0;
 }
 
+.task-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.task-check-short {
+  display: none;
+}
+
+.task-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: 100%;
+}
+
+.task-review textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.task-checklist {
+  font-size: var(--fs-sm);
+}
+
 .task-step-text {
   font-size: var(--fs-base);
   line-height: var(--lh-sm);
@@ -242,20 +275,35 @@
     position: fixed;
     z-index: 12;
     top: auto;
-    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + var(--sp-2));
+    bottom: calc(
+      var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + var(--sp-2) +
+        var(--mobile-drawer-clear, 0px) + var(--chaos-compact-clear, 0px)
+    );
     left: var(--sp-3);
     right: var(--sp-3);
     align-items: stretch;
-    max-height: 46vh;
+    max-height: min(
+      46dvh,
+      max(
+        0px,
+        calc(
+          100dvh - var(--task-viewport-clear, var(--bar-clear)) - var(--tabbar-h) -
+            env(safe-area-inset-bottom, 0px) - var(--mobile-drawer-clear, 0px) -
+            var(--chaos-compact-clear, 0px) - var(--sp-2) * 2
+        )
+      )
+    );
   }
 
-  /* Right, clear of the sheet's own buttons, which sit at its left. */
+  /* Task and Key have separate corners; both dock above any live sheet. */
   .task-chip {
-    align-self: flex-end;
+    align-self: flex-start;
   }
 
   .task-card {
     width: auto;
+    min-height: 0;
+    max-height: inherit;
     gap: var(--sp-2);
     padding: var(--sp-3) var(--sp-4) var(--sp-4);
   }
@@ -271,6 +319,53 @@
     line-height: var(--lh-sm);
   }
 
+  .task-card[data-primary='true'] .task-step-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .task-card[data-primary='true'] .task-criteria,
+  .task-card[data-primary='true'] .task-check-long {
+    display: none;
+  }
+
+  .task-card[data-primary='true'] .task-check-short {
+    display: inline;
+  }
+
+  .app-body:has(.task-card[data-primary='true']) .cv-zoom {
+    display: flex;
+    left: var(--sp-3);
+    right: auto;
+    bottom: calc(
+      var(--tabbar-h) + env(safe-area-inset-bottom, 0px) +
+        var(--task-chrome-h, var(--task-phone-h)) + var(--mobile-drawer-clear, 0px) +
+        var(--sp-2)
+    );
+  }
+
+  .app-body:has(.task-card[data-primary='true']) .cv-zoom > :not(:last-child) {
+    display: none;
+  }
+
+  .app-body:has(.task-card[data-primary='true']) .cv-zoom > button:last-child {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-1);
+    min-height: 44px;
+  }
+
+  .app-body:has(.task-card[data-primary='true']) .cv-zoom > button:last-child::after {
+    content: 'Fit';
+  }
+
+  .app-body:is(.has-inspector, .has-library, .has-metrics, .has-traffic-controls, [data-mobile-key-obscured]):has(.task-card)
+    :is(.cv-zoom, .cv-cues, .cv-cue-fit) {
+    display: none;
+  }
+
   /* Only the step in hand on a phone, so the card keeps one height from
      step to step and the diagram above it keeps its room. The count in the
      head says where it is in the whole task. */
@@ -280,8 +375,19 @@
 
   /* The canvas fit leaves the card's room free, as it does for a brief on
      a desktop: the diagram sits above it, not under it. */
-  .app-body.has-task .stage-safe {
-    bottom: calc(var(--task-phone-h) + var(--sp-2));
+  .app-body.has-task .stage-canvas > .stage-safe,
+  .app-body.has-task.has-inspector .stage-canvas > .stage-safe {
+    bottom: calc(
+      var(--task-chrome-h, var(--task-phone-h)) + var(--mobile-drawer-clear, 0px) +
+        var(--sp-2) * 2
+    );
+  }
+
+  .app-body.has-task:has(.task-card[data-primary='true']) .stage-canvas > .stage-safe {
+    bottom: calc(
+      var(--task-chrome-h, var(--task-phone-h)) + var(--mobile-drawer-clear, 0px) +
+        var(--sp-2) * 2 + 56px
+    );
   }
 
   .task-fig-v {

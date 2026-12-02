@@ -152,7 +152,7 @@ describe('run tail round trip', () => {
   });
 
   it('carries every action, every option, ties in list order and unsorted times', () => {
-    const base = onWire('circuit-breaker');
+    const base = onWire('load-balanced');
     const [a, b, c] = servers(base);
     const [e0, e1] = base.edges;
     if (!a || !b || !c || !e0 || !e1) throw new Error('fixture too small');
@@ -235,11 +235,11 @@ describe('run tail round trip', () => {
     const packed = packTopology(withRun).length - packTopology(t).length;
     const link =
       (await encodeTopology(withRun)).length - (await encodeTopology(t)).length;
-    // Measured at 24 bytes packed (21 for the five entries, one each for the
-    // header, the seed and the count) and 39 characters of link once
-    // deflated. Exact for the packed bytes; the link has slack because
+    // Measured at 23 bytes packed (21 for the five entries, one each for the
+    // seed and the count; the host-controls tail already has a header).
+    // Exact for the packed bytes; the link has slack because
     // deflate's choices are its own.
-    expect(packed).toBe(24);
+    expect(packed).toBe(23);
     expect(link).toBeLessThanOrEqual(50);
   });
 });

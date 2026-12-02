@@ -50,7 +50,7 @@ function press(el: Element): void {
 
 function must(name: string): HTMLElement {
   const el = [
-    ...document.querySelectorAll<HTMLElement>('button, [role="menuitem"]'),
+    ...document.querySelectorAll<HTMLElement>('button, a, [role="menuitem"]'),
   ].find(
     (b) =>
       b.getAttribute('aria-label') === name ||
@@ -103,9 +103,9 @@ describe('Charged twice', () => {
     root = createRoot(container);
     act(() => root.render(<App />));
 
-    press(must('Menu'));
-    press(must('Challenges'));
-    press(must(brief.name));
+    press(must('Practice'));
+    press(document.querySelector(`[data-practice-item="challenge:${brief.id}"]`)!);
+    press(must('Start challenge'));
     advance(400);
     expect(panel()?.textContent).toContain(brief.name);
 

@@ -9,12 +9,22 @@ import {
 
 const BASE = 'https://breakscale.tech/';
 
-describe('use-case catalog route', () => {
-  it('preserves the Pages base path and current design while navigating the catalog', () => {
+describe('Examples route and old catalog aliases', () => {
+  it.each(['examples', 'designs', 'use-case-designs'])(
+    'preselects Examples for view=%s without describing a graph load',
+    (view) => {
+      expect(parseUseCaseRoute(`?view=${view}&case=chat`)).toEqual({
+        open: true,
+        id: 'chat',
+      });
+    },
+  );
+  it('preserves the Pages base path and current design while selecting Examples', () => {
     const base =
       'https://nuthanreddy.github.io/system-design-simulator/?example=single-server#d3.saved';
     const linked = buildUseCaseHref(base, 'url-shortener');
     expect(new URL(linked).pathname).toBe('/system-design-simulator/');
+    expect(new URL(linked).searchParams.get('view')).toBe('examples');
     expect(parseUseCaseRoute(new URL(linked).search)).toEqual({
       open: true,
       id: 'url-shortener',

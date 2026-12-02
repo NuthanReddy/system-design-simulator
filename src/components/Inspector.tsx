@@ -6,8 +6,20 @@ import type { ReactNode } from 'react';
  * (each button holds one <svg> of its own), and the package is marked
  * side-effect-free so the build keeps only these four.
  */
-import { Info, Minus, Pause, Play, Plus, RotateCcw, StepForward } from 'lucide-react';
-import { cycleSpeed, formatSpeed, type Speed } from '../speed';
+import {
+  Info,
+  Minus,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Square,
+  StepForward,
+} from 'lucide-react';
+import { SPEEDS, formatSpeed, type Speed } from '../speed';
+import { PostgresControls, PostgresEvidence } from './PostgresControls';
+import { EdgeTrafficControls } from './EdgeTrafficControls';
+import { MAX_OFFERED_RPS, type SimulationRuntimeStatus } from '../sim/traffic-limits';
 import { useCoarsePointer } from '../useCoarsePointer';
 import type {
   NodeConfig,
@@ -16,13 +28,11 @@ import type {
   SimEdge,
   SimNode,
   SystemStats,
+  Topology,
 } from '../sim/types';
-import {
-  behaviourFor,
-  canCrashOneInstance,
-  canPause,
-  takesCorrectness,
-} from '../sim/behaviour';
+import { behaviourFor, takesCorrectness } from '../sim/behaviour';
+import type { CacheOriginInfo } from '../sim/behaviour-cache';
+import { DEFAULT_CACHE_TTL_MS } from '../sim/behaviour-cache';
 import { hottestKeyShare, MAX_KEY_SKEW } from '../sim/keys';
 import { DEFAULT_TRAFFIC_PERIOD_S } from '../sim/types';
 import {
@@ -37,6 +47,11 @@ import { defaultConfig } from '../sim/presets';
 import { suggestionFor } from '../content/suggestions';
 import { cacheAdvice } from '../learn/cacheAdvice';
 import { NetworkEdgeControls, NetworkNodeControls } from './NetworkControls';
+import { MemoryControls } from './MemoryControls';
+import type {
+  PacketSizeDistribution,
+  PayloadCompressionConfig,
+} from '../sim/packet-size';
 import { KIND_NAME, KIND_TERM } from './nodeVisuals';
 import {
   NA,
@@ -57,17 +72,17 @@ import { readoutFor } from './Canvas';
 import { readoutTermFor } from './readoutTerms';
 import { GLOSSARY_BY_ID } from '../content/glossary';
 import { VendorPanel } from './VendorPanel';
-import {
-  EdgeFaultControls,
-  LinkLossControls,
-  NodeFaultControls,
-} from './FaultControls';
-import { restartLosesFor } from './faultWiring';
-import type { InspectorFaults } from './faultWiring';
+import { LinkLossControls } from './FaultControls';
+import { faultStatus } from './faultWiring';
+import type { InspectorFaults, ManualFaultTarget } from './faultWiring';
 import { FlushRow } from './Durability';
 import { listParts } from './loops';
 import { MAX_HOP_DEPTH } from '../sim/engine';
 import './Inspector.css';
+import { StorageTypeControls } from './StorageTypeControls';
+import { isStorageKind, type StorageKind } from './storageType';
+import { OwnedControls } from './OwnedControls';
+import { HOST_CONTROL_SCOPES, type HostControlKey } from '../sim/host-controls';
 
 /* ------------------------------------------------------------------ *
  * Which knobs actually apply to which kind.
@@ -174,6 +189,7 @@ const FIELDS_BY_KIND: Record<NodeKind, Field[]> = {
   // A load balancer forwards; its own service time is near-zero but its
   // connection pool and backlog are real and can saturate.
   lb: ['instances', 'capacity', 'serviceMs', 'queueLimit'],
+  anycast: ['instances', 'capacity', 'serviceMs', 'queueLimit'],
   // The general workhorse: everything except cache hits and offered load.
   service: [
     'instances',
@@ -411,6 +427,7 @@ const FIELDS_BY_KIND: Record<NodeKind, Field[]> = {
 const ESSENTIAL_FIELDS_BY_KIND: Record<NodeKind, readonly Field[]> = {
   client: [
     'rps',
+    'readFraction',
     'traffic',
     'trafficPeriodS',
     'burstSize',
@@ -421,6 +438,7 @@ const ESSENTIAL_FIELDS_BY_KIND: Record<NodeKind, readonly Field[]> = {
     'retries',
   ],
   lb: ['instances', 'capacity', 'serviceMs'],
+  anycast: ['instances', 'capacity', 'serviceMs'],
   service: ['instances', 'capacity', 'serviceMs', 'timeoutMs', 'retries'],
   cache: [
     'cacheReadPolicy',
@@ -435,7 +453,15 @@ const ESSENTIAL_FIELDS_BY_KIND: Record<NodeKind, readonly Field[]> = {
     'capacity',
     'serviceMs',
   ],
-  db: ['readFraction', 'instances', 'capacity', 'serviceMs', 'lockMs'],
+  db: [
+    'readFraction',
+    'instances',
+    'capacity',
+    'shardCount',
+    'shardCapacity',
+    'serviceMs',
+    'lockMs',
+  ],
   queue: ['queueLimit', 'serviceMs'],
   worker: ['instances', 'capacity', 'serviceMs'],
   replica: [
@@ -531,6 +557,7 @@ const GATE_KINDS: ReadonlySet<NodeKind> = new Set<NodeKind>([
 /** Kinds whose throughput ceiling is capacity x (1000 / serviceMs). */
 const HAS_THROUGHPUT_CEILING: ReadonlySet<NodeKind> = new Set<NodeKind>([
   'lb',
+  'anycast',
   'service',
   'cache',
   'db',
@@ -558,6 +585,8 @@ const KIND_BLURB: Record<NodeKind, string> = {
   client:
     'Sends requests and waits for each answer. Its timeout decides when a slow reply becomes a failure.',
   lb: 'Spreads requests across its targets. Its own pool and backlog can saturate before theirs do.',
+  anycast:
+    'One global IP across active-active edge PoPs. Withdraws failed routes after BGP convergence and can scrub L3/L4 attack traffic before origins.',
   service:
     'The workhorse. How many it handles at once, divided by how long each takes, is the ceiling everything else queues behind.',
   cache:
@@ -748,8 +777,33 @@ const SHAPE_FIELDS: Partial<Record<Field, ReadonlySet<string>>> = {
 };
 
 /** This kind's fields, less the ones the node's traffic shape does not read. */
-function shownFields(kind: NodeKind, config: NodeConfig): readonly Field[] {
-  const fields = FIELDS_BY_KIND[kind];
+function shownFields(
+  kind: NodeKind,
+  config: NodeConfig,
+  operationModelActive = false,
+): readonly Field[] {
+  const fields =
+    kind === 'client' && operationModelActive
+      ? [...FIELDS_BY_KIND[kind], 'readFraction' as const]
+      : FIELDS_BY_KIND[kind].filter(
+          (field) => !operationModelActive || field !== 'readFraction',
+        );
+  if (kind === 'coldstorage') return fields.filter((field) => field !== 'queueLimit');
+  if (kind === 'db' && config.databaseSharding === 1)
+    return [
+      ...fields.filter(
+        (field) => !['capacity', 'instances', 'lockMs', 'readFraction'].includes(field),
+      ),
+      'shardCount',
+      'shardCapacity',
+    ];
+  if (kind === 'db' && config.postgresProfile)
+    return fields.filter(
+      (field) =>
+        !['serviceMs', 'serviceCv', 'lockMs', 'readFraction', 'instances'].includes(
+          field,
+        ),
+    );
   if (kind === 'cache') {
     const managed = config.cacheReadPolicy && config.cacheReadPolicy !== 'legacy';
     return fields.filter((field) => {
@@ -798,7 +852,7 @@ function contextHint(field: Field, config: NodeConfig): string | undefined {
  * Without these the panel would show 0 for a cycle the engine runs at 60s.
  */
 const ABSENT_FIELD: Partial<Record<Field, number>> = {
-  cacheTtlMs: 5000,
+  cacheTtlMs: DEFAULT_CACHE_TTL_MS,
   cacheInvalidationMs: 0,
   cacheStaleMs: 5000,
   flushDelayMs: 200,
@@ -874,7 +928,7 @@ const FIELD_SPECS: Record<Field, FieldSpec> = {
     label: 'Offered load',
     unit: 'requests per second',
     min: 1,
-    max: 5000,
+    max: MAX_OFFERED_RPS,
     step: 1,
     display: (v) => formatRate(v),
   },
@@ -1545,6 +1599,26 @@ const FIELD_SPECS: Record<Field, FieldSpec> = {
 const KIND_FIELD_OVERRIDES: Partial<
   Record<NodeKind, Partial<Record<Field, Partial<FieldSpec>>>>
 > = {
+  service: {
+    instances: {
+      label: 'Instances',
+      unit: 'Pod replicas · modeled pools',
+      hint: 'How many modeled Pod replicas are running. Changes take effect immediately; these are concurrency pools, not scheduled Kubernetes Pods.',
+    },
+    capacity: {
+      unit: 'slots per modeled Pod replica',
+    },
+  },
+  worker: {
+    instances: {
+      label: 'Instances',
+      unit: 'VM instances · modeled pools',
+      hint: 'How many modeled VM instances are running. Changes take effect immediately; these are concurrency pools, not real VM provisioning.',
+    },
+    capacity: {
+      unit: 'slots per modeled VM instance',
+    },
+  },
   websocket: {
     capacity: {
       // Overrides the shared `capacity` term too: a slot here is a held
@@ -2463,21 +2537,215 @@ function RegionPanel({ stats }: { stats: NodeStats }) {
 }
 
 /**
- * Kind-specific live rows for the "Right now" section.
- *
- * Every one of these fields already existed in NodeStats; the panel simply
- * never showed them. The breaker was the worst case: its panel contained
- * NOTHING breaker-specific while the node was failing fast at 93 rps.
- * A row appears only for the kinds it applies to.
+ * Host-owned readouts use only the nested typed control snapshots. A retry
+ * budget is configuration, since the engine has no separate retry-rate counter.
  */
+export function OwnedLiveStats({
+  stats,
+  config,
+}: {
+  stats: NodeStats;
+  config: NodeConfig;
+}) {
+  const controls = stats.hostControls;
+  if (!controls) return null;
+  const names: Partial<Record<HostControlKey, string>> = {
+    circuitBreaker: 'Circuit breaker',
+    rateLimiter: 'Rate limiting',
+    loadShedder: 'Load shedding',
+    apiGateway: 'Gateway',
+    bulkhead: 'Bulkheads',
+    sidecar: 'Sidecar',
+  };
+  return (
+    <>
+      {controls.autoscaler?.enabled && (
+        <Section title="Autoscaling · live">
+          <p className="ins-hint">
+            Watched metric: {controls.autoscaler.watchedMetric ?? 'cpu'} ·{' '}
+            {controls.autoscaler.scalePhase === 'observing'
+              ? 'Observing'
+              : controls.autoscaler.scalePhase === 'warming'
+                ? 'Warming'
+                : controls.autoscaler.scalePhase === 'cooldown'
+                  ? 'Cooldown'
+                  : controls.autoscaler.scalePhase === 'steady'
+                    ? 'Steady'
+                    : 'No observation yet'}
+            {controls.autoscaler.scalePhase !== 'steady' &&
+              controls.autoscaler.phaseRemainingMs !== undefined &&
+              ` · ${(controls.autoscaler.phaseRemainingMs / 1000).toFixed(1)}s remaining`}
+          </p>
+          <div className="ins-stats">
+            <StatRow
+              label="Watched CPU utilization / target"
+              value={`${formatPct(controls.autoscaler.watchedUtil)} / ${formatPct(controls.autoscaler.setpoint)}`}
+            />
+            {controls.autoscaler.watchedMetric !== 'cpu' &&
+              controls.autoscaler.watchedMetric !== undefined && (
+                <StatRow
+                  label="Watched memory utilization (smoothed, 500 ms) / target"
+                  value={`${formatPct(controls.autoscaler.watchedMemoryUtil)} / ${formatPct(controls.autoscaler.memorySetpoint)}`}
+                />
+              )}
+            <StatRow
+              label="Instances running / target"
+              value={`${formatCount(controls.autoscaler.watchedInstances)} / ${formatCount(controls.autoscaler.targetInstances)}`}
+            />
+            <StatRow
+              label="Warming instances"
+              value={formatCount(controls.autoscaler.pendingInstances)}
+            />
+          </div>
+          {controls.autoscaler.memoryUnconfigured && (
+            <p className="ins-hint is-warn">
+              Memory metric has no configured memory limit. Set a per-instance memory
+              limit to observe memory pressure.
+            </p>
+          )}
+          {controls.autoscaler.memoryBaselineLimited && (
+            <p className="ins-hint is-warn">
+              Baseline memory is above the target. Adding instances cannot reduce
+              per-instance baseline memory.
+            </p>
+          )}
+          <p className="ins-hint">
+            CPU measures active work; slots parked waiting on dependencies can exhaust
+            concurrency while CPU stays low. Targets and phases are controller
+            observations, not inferred from utilization.
+          </p>
+        </Section>
+      )}
+      {(Object.keys(names) as HostControlKey[]).map((key) => {
+        const s = controls[key];
+        if (!s?.enabled) return null;
+        return (
+          <Section key={key} title={`${names[key]} · live`}>
+            <p className="ins-hint">{HOST_CONTROL_SCOPES[key]}</p>
+            {key === 'circuitBreaker' && s.breakerState === 'open' && (
+              <p className="ins-hint">
+                The error window resets when the circuit trips. Refusals are not
+                downstream errors.
+              </p>
+            )}
+            <div className="ins-stats">
+              {(key === 'circuitBreaker' || key === 'sidecar') && (
+                <>
+                  <StatRow
+                    label={key === 'sidecar' ? 'Outlier circuit' : 'Circuit state'}
+                    value={s.breakerState ?? NA}
+                    tone={
+                      s.breakerState === 'open'
+                        ? 'is-danger'
+                        : s.breakerState === 'half-open'
+                          ? 'is-warn'
+                          : undefined
+                    }
+                  />
+                  {key === 'circuitBreaker' && (
+                    <StatRow
+                      label="Downstream errors, windowed"
+                      value={formatPct(s.breakerErrorRate)}
+                    />
+                  )}
+                  <StatRow
+                    label="Circuit refusals"
+                    value={formatRate(s.rejectedRate)}
+                  />
+                  <StatRow
+                    label={key === 'sidecar' ? 'Times ejected' : 'Times tripped'}
+                    value={formatCount(s.breakerTrips)}
+                  />
+                  {key === 'sidecar' && (
+                    <>
+                      <StatRow
+                        label="Consecutive outlier failures"
+                        value={formatCount(s.consecutiveFails)}
+                      />
+                      <StatRow
+                        label="Upstream failures"
+                        value={formatRate(s.upstreamFailRate)}
+                      />
+                      <StatRow
+                        label="Dependency retry budget"
+                        value={formatCount(
+                          config.hostControls?.sidecar?.config.retries,
+                        )}
+                      />
+                      <p className="ins-hint">
+                        Retry budget is configured; retry attempts are not separately
+                        measured. Upstream failures are observed attempts.
+                      </p>
+                    </>
+                  )}
+                </>
+              )}
+              {(key === 'rateLimiter' ||
+                key === 'loadShedder' ||
+                key === 'apiGateway') && (
+                <>
+                  <StatRow label="Admitted" value={formatRate(s.admittedRate)} />
+                  {key !== 'loadShedder' && (
+                    <StatRow label="Throttled" value={formatRate(s.throttledRate)} />
+                  )}
+                  {key === 'loadShedder' && (
+                    <>
+                      <StatRow
+                        label="Best-effort shed"
+                        value={formatRate(s.lowSheddedRate)}
+                      />
+                      <StatRow
+                        label="Priority shed"
+                        value={formatRate(s.highSheddedRate)}
+                      />
+                    </>
+                  )}
+                  {key === 'apiGateway' && (
+                    <StatRow
+                      label="Authentication failures"
+                      value={formatRate(s.authRejectRate)}
+                    />
+                  )}
+                </>
+              )}
+              {key === 'bulkhead' && (
+                <>
+                  <StatRow
+                    label="Dependency groups in use"
+                    value={`${formatCount(s.bulkheadInFlight)} of ${formatCount(s.bulkheadLimit)}`}
+                  />
+                  <StatRow
+                    label="Pool rejections"
+                    value={formatRate(s.bulkheadRejectedRate)}
+                  />
+                  <StatRow
+                    label="Waiting dependency groups"
+                    value={formatCount(s.bulkheadWaiting)}
+                  />
+                  <StatRow
+                    label="Acquire timeouts"
+                    value={formatRate(s.bulkheadAcquireTimeoutRate)}
+                  />
+                </>
+              )}
+            </div>
+          </Section>
+        );
+      })}
+    </>
+  );
+}
+
 function KindStatRows({
   kind,
   config,
   stats,
+  cacheOrigin,
 }: {
   kind: NodeKind;
   config: NodeConfig;
   stats: NodeStats;
+  cacheOrigin?: CacheOriginInfo;
 }) {
   switch (kind) {
     case 'cache':
@@ -2528,10 +2796,24 @@ function KindStatRows({
               />
               <StatRow label="Database flushes" value={formatRate(stats.flushedRate)} />
               <StatRow label="Failed flushes" value={formatRate(stats.flushFailRate)} />
-              {stats.cacheOriginConnected === false ? (
+              {cacheOrigin?.eligible === 0 ? (
                 <p className="ins-empty">
-                  No unique backing Database. Connect cache to one Database; cache-aside
-                  can also use its API's direct Database link.
+                  No unique eligible backing Database route in the current topology.
+                  Connect cache to one Database; cache-aside can also use its API's
+                  direct Database link.
+                </p>
+              ) : cacheOrigin ? (
+                <p className="ins-empty">
+                  Eligible backing Database: {cacheOrigin.names.join(', ')}.
+                  {cacheOrigin.unavailable > 0 &&
+                    ' Some caller routes cannot resolve a unique origin.'}
+                  {stats.cacheOriginConnected === false &&
+                    ' No runtime origin is currently recorded; topology eligibility is not a measured request.'}
+                </p>
+              ) : stats.cacheOriginConnected === false ? (
+                <p className="ins-empty">
+                  No runtime origin is currently recorded. Topology eligibility has not
+                  been checked.
                 </p>
               ) : null}
               <p className="ins-empty">
@@ -2723,6 +3005,60 @@ function KindStatRows({
         </>
       );
 
+    case 'anycast':
+      return (
+        <>
+          <StatRow label="Healthy edge PoPs" value={formatCount(stats.healthyPops)} />
+          {stats.routesTotal !== undefined && (
+            <>
+              <StatRow
+                label="Downstream origins active"
+                value={`${stats.routesActive ?? 0}/${stats.routesTotal}`}
+              />
+              <StatRow
+                label="Routes converging"
+                value={formatCount(stats.routesConverging ?? 0)}
+                tone={(stats.routesConverging ?? 0) > 0 ? 'is-warn' : undefined}
+              />
+              <StatRow
+                label="Routes withdrawn"
+                value={formatCount(
+                  Math.max(0, stats.routesTotal - (stats.routesActive ?? 0)),
+                )}
+              />
+            </>
+          )}
+          <StatRow label="Scrubbed (DDoS)" value={formatRate(stats.filteredRate)} />
+          <StatRow label="Forwarded" value={formatRate(stats.forwardedRate)} />
+        </>
+      );
+
+    case 'lb':
+      return config.lbCategory ? (
+        <>
+          <StatRow
+            label="Category"
+            value={
+              config.lbCategory === 'dns'
+                ? 'DNS / GSLB'
+                : config.lbCategory.toUpperCase()
+            }
+          />
+          {config.lbCategory !== 'dns' && (
+            <StatRow
+              label={
+                config.lbCategory === 'l4'
+                  ? 'Filtered (IP/DDoS)'
+                  : 'Filtered (Header/WAF)'
+              }
+              value={formatRate(stats.filteredRate)}
+            />
+          )}
+          <StatRow label="Rate-limited" value={formatRate(stats.throttledRate)} />
+          <StatRow label="Forwarded" value={formatRate(stats.forwardedRate)} />
+        </>
+      ) : null;
+
     case 'apigateway':
       return (
         <>
@@ -2747,18 +3083,20 @@ function KindStatRows({
         <>
           <StatRow label="Reads" value={formatRate(stats.readRate)} />
           <StatRow label="Writes" value={formatRate(stats.writeRate)} />
-          <StatRow
-            label="Lock wait per write"
-            term="lock-contention"
-            value={formatMs(stats.lockWaitMs)}
-            tone={
-              (stats.lockWaitMs ?? 0) > 2 * Math.max(1, stats.p50)
-                ? 'is-danger'
-                : (stats.lockWaitMs ?? 0) > 0.5 * Math.max(1, stats.p50)
-                  ? 'is-warn'
-                  : undefined
-            }
-          />
+          {config.databaseSharding !== 1 && config.postgresProfile === undefined && (
+            <StatRow
+              label="Lock wait per write"
+              term="lock-contention"
+              value={formatMs(stats.lockWaitMs)}
+              tone={
+                (stats.lockWaitMs ?? 0) > 2 * Math.max(1, stats.p50)
+                  ? 'is-danger'
+                  : (stats.lockWaitMs ?? 0) > 0.5 * Math.max(1, stats.p50)
+                    ? 'is-warn'
+                    : undefined
+              }
+            />
+          )}
         </>
       );
 
@@ -3026,13 +3364,26 @@ function FieldSettings({
   fields,
   locked,
   onChange,
+  stats,
+  topology,
 }: {
   nodes: readonly SimNode[];
   fields: readonly Field[];
   locked: readonly string[];
   onChange: (patch: Partial<NodeConfig>) => void;
+  stats?: NodeStats | null;
+  topology?: Topology;
 }) {
   const node = nodes[0]!;
+  const connected = topology?.nodes.find(
+    (source) =>
+      source.kind === 'autoscaler' &&
+      topology.edges.some((edge) => edge.from === source.id && edge.to === node.id),
+  );
+  const auto = node.config.hostControls?.autoscaler?.enabled
+    ? node.config.hostControls.autoscaler.config
+    : connected?.config;
+  const autoscaled = Boolean(auto || stats?.hostControls?.autoscaler?.enabled);
   const essentials = ESSENTIAL_FIELDS_BY_KIND[node.kind];
   const primary = fields.filter((field) => essentials.includes(field));
   const secondary = fields.filter((field) => !essentials.includes(field));
@@ -3040,44 +3391,74 @@ function FieldSettings({
     (field) => locked.includes(field) || nodes.some((n) => needsIndicator(n, field)),
   );
   const renderField = (field: Field) => {
-    const spec = specFor(node.kind, field);
+    const base = specFor(node.kind, field);
+    const spec =
+      field === 'instances' && autoscaled
+        ? {
+            ...base,
+            label: 'Starting instances',
+            hint: 'Autoscaling enabled. This saved baseline is restored by Reset; manual changes take effect immediately.',
+          }
+        : base;
     const shared = commonValue(nodes, field);
     const value = shared ?? readField(node, field);
     const note = locked.includes(field) ? lockNoteFor(node.kind) : undefined;
-    return spec.control === 'slider' ? (
-      <SliderRow
-        key={field}
-        spec={spec}
-        value={value}
-        mixed={shared === null}
-        locked={note}
-        onChange={(v) => onChange({ [field]: v })}
-      />
-    ) : spec.control === 'choice' ? (
-      <ChoiceRow
-        key={field}
-        spec={spec}
-        value={readChoice(node, field, spec)}
-        mixed={nodes.some(
-          (n) => readChoice(n, field, spec) !== readChoice(node, field, spec),
-        )}
-        locked={note}
-        onChange={(v) => onChange({ [field]: v })}
-      />
-    ) : (
-      <NumberRow
-        key={field}
-        spec={spec}
-        value={value}
-        mixed={shared === null}
-        locked={note}
-        hint={
-          nodes.length === 1
-            ? (contextHint(field, node.config) ?? spec.hint)
-            : spec.hint
-        }
-        onChange={(v) => onChange({ [field]: v })}
-      />
+    const control =
+      spec.control === 'slider' ? (
+        <SliderRow
+          key={field}
+          spec={spec}
+          value={value}
+          mixed={shared === null}
+          locked={note}
+          onChange={(v) => onChange({ [field]: v })}
+        />
+      ) : spec.control === 'choice' ? (
+        <ChoiceRow
+          key={field}
+          spec={spec}
+          value={readChoice(node, field, spec)}
+          mixed={nodes.some(
+            (n) => readChoice(n, field, spec) !== readChoice(node, field, spec),
+          )}
+          locked={note}
+          onChange={(v) => onChange({ [field]: v })}
+        />
+      ) : (
+        <NumberRow
+          key={field}
+          spec={spec}
+          value={value}
+          mixed={shared === null}
+          locked={note}
+          hint={
+            nodes.length === 1
+              ? (contextHint(field, node.config) ?? spec.hint)
+              : spec.hint
+          }
+          onChange={(v) => onChange({ [field]: v })}
+        />
+      );
+    if (field !== 'instances' || !autoscaled || nodes.length !== 1) return control;
+    const live = stats?.instances ?? node.config.instances;
+    const unit =
+      node.kind === 'service'
+        ? 'Pod replicas'
+        : node.kind === 'worker'
+          ? 'VM instances'
+          : 'instances';
+    return (
+      <div key={field} className="ins-instance-setting">
+        {control}
+        <p className="ins-hint ins-live-instances" role="status">
+          <strong>
+            Running now: {formatCount(live)} {unit}
+          </strong>{' '}
+          {live === node.config.instances
+            ? `(matches starting count; autoscaling active${auto ? `, min ${auto.minCapacity} – max ${auto.maxCapacity}` : ''})`
+            : `(autoscaled from starting count ${formatCount(node.config.instances)}; Reset restores ${formatCount(node.config.instances)})`}
+        </p>
+      </div>
     );
   };
   return (
@@ -3137,12 +3518,18 @@ export interface InspectorLoop {
 }
 
 export interface InspectorProps {
+  packetSize?: PacketSizeDistribution;
+  payloadCompression?: PayloadCompressionConfig;
+  cacheOrigin?: CacheOriginInfo;
+  operationModelActive?: boolean;
+  onChangeKind?: (id: string, kind: StorageKind) => boolean;
   /**
    * The single selected node, or null. Unchanged, so the existing shell
    * call site keeps working exactly as it does today.
    */
   node: SimNode | null;
   stats: NodeStats | null;
+  topology?: Topology;
   onChange: (id: string, patch: Partial<NodeConfig>) => void;
   onDelete: (id: string) => void;
   onRename: (id: string, label: string) => void;
@@ -3191,10 +3578,10 @@ export interface InspectorProps {
   /** Delete the whole selection. Falls back to per-node `onDelete`. */
   onDeleteMany?: (ids: readonly string[]) => void;
   /**
-   * Breaking things on purpose. Optional: without it the panel shows no
-   * fault controls at all, which is how every caller before them renders.
+   * Current runtime faults. Manual injection lives in the Chaos workbench.
    */
   faults?: InspectorFaults;
+  onOpenChaos?: (target: ManualFaultTarget) => void;
   /**
    * Set the packet loss on the one selected connection. Optional: without
    * it, or without `faults`, a connection shows no loss control.
@@ -3213,8 +3600,14 @@ export interface InspectorProps {
 export type { InspectorFaults };
 
 export function Inspector({
+  packetSize,
+  payloadCompression,
+  cacheOrigin,
+  operationModelActive,
+  onChangeKind,
   node,
   stats,
+  topology,
   onChange,
   onDelete,
   onRename,
@@ -3225,6 +3618,7 @@ export function Inspector({
   onChangeMany,
   onDeleteMany,
   faults,
+  onOpenChaos,
   onEdgeLoss,
   onEdgeNetwork,
   onDuplicate,
@@ -3284,28 +3678,24 @@ export function Inspector({
                         />
                       </Section>
                     )}
-                  <Section title="Break it on purpose">
-                    <EdgeFaultControls
-                      key={faults.edge.id}
-                      cable={faults.edge}
-                      cutBy={faults.edge.cutBy}
-                      onCut={faults.onCut}
-                      onRestore={faults.onRestore}
-                      dup={faults.edge.dup}
-                      replyCut={faults.edge.replyCut}
-                      stranded={faults.edge.stranded}
-                      callerWaits={faults.edge.callerWaits}
-                      {...(faults.edge.carriesRequests
-                        ? {
-                            onDuplicate: faults.onDuplicate,
-                            onUndup: faults.onUndup,
-                            onCutReplies: faults.onCutReplies,
-                            onRestoreReplies: faults.onRestoreReplies,
-                          }
-                        : {})}
-                      recorded={faults.recorded}
-                      onForget={faults.onForget}
-                    />
+                  <Section title="Fault status">
+                    <p className="ins-hint" role="status">
+                      Connection {faults.edge.state}.
+                      {faults.edge.dup ? ' Duplicate delivery is active.' : ''}
+                      {faults.edge.replyCut ? ' Replies are cut.' : ''}
+                    </p>
+                    {onOpenChaos && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          if (faults.edge)
+                            onOpenChaos({ kind: 'edge', id: faults.edge.id });
+                        }}
+                      >
+                        Open in Chaos lab
+                      </button>
+                    )}
                   </Section>
                 </>
               ) : (
@@ -3327,6 +3717,7 @@ export function Inspector({
   if (multi) {
     return (
       <MultiInspector
+        operationModelActive={operationModelActive}
         nodes={nodes}
         edgeCount={selectedEdgeCount}
         onChange={onChange}
@@ -3342,14 +3733,21 @@ export function Inspector({
 
   return (
     <SingleInspector
+      packetSize={packetSize}
+      payloadCompression={payloadCompression}
+      cacheOrigin={cacheOrigin}
+      operationModelActive={operationModelActive}
+      onChangeKind={onChangeKind}
       node={nodes[0]!}
       stats={stats}
+      topology={topology}
       onChange={onChange}
       onDelete={onDelete}
       onRename={onRename}
       lockedFields={lockedFields?.(nodes[0]!.kind)}
       suggestions={suggestions}
       faults={faults}
+      onOpenChaos={onOpenChaos}
       onDuplicate={onDuplicate}
       onCopy={onCopy}
       loop={loop}
@@ -3655,11 +4053,43 @@ const HOT_KEY_NOTE = 0.1;
  * shedding. Printing hottest and coldest side by side makes the gap
  * unmissable.
  */
-function UnitsPanel({ node, stats }: { node: SimNode; stats: NodeStats }) {
-  const per = stats.perInstance;
-  if (!per || per.length === 0) return null;
+function instanceCounts(
+  node: SimNode,
+  stats: NodeStats | null,
+  faults?: InspectorFaults,
+) {
+  const fleet = Math.max(1, Math.floor(stats?.instances ?? node.config.instances ?? 1));
+  const kind = faults?.fault?.kind;
+  const down =
+    kind === 'crash' || kind === 'restart'
+      ? fleet
+      : Math.min(
+          fleet,
+          Math.max(0, stats?.instancesDown ?? (kind === 'crash-instance' ? 1 : 0)),
+        );
+  const booting =
+    stats?.instancesPending ?? stats?.hostControls?.autoscaler?.pendingInstances ?? 0;
+  return { fleet, down, up: fleet - down, booting };
+}
 
-  if (node.kind === 'shard') {
+function UnitsPanel({
+  node,
+  stats,
+  faults,
+}: {
+  node: SimNode;
+  stats: NodeStats;
+  faults?: InspectorFaults;
+}) {
+  const per = stats.perInstance;
+
+  if (
+    node.kind === 'shard' ||
+    (node.kind === 'db' && node.config.databaseSharding === 1)
+  ) {
+    const configured = Math.max(1, Math.floor(node.config.shardCount));
+    const hasSnapshot = per !== undefined && per.length > 0;
+    const previousCount = hasSnapshot && per.length !== configured;
     const hot = stats.maxShardUtilization;
     const cold = stats.minShardUtilization;
     // A hot key is not "one shard is busier"; it is one shard pinned while
@@ -3671,19 +4101,39 @@ function UnitsPanel({ node, stats }: { node: SimNode; stats: NodeStats }) {
     return (
       <Section title="Across the partitions">
         <div className="ins-stats">
-          <StatRow label="Partitions" term="shard" value={formatCount(per.length)} />
           <StatRow
-            label="Busiest one"
-            value={formatPct(hot)}
-            tone={toneClass(healthOfLoad(hot))}
+            label="Configured partitions"
+            term="shard"
+            value={formatCount(configured)}
           />
-          <StatRow label="Quietest one" value={formatPct(cold)} />
-          <StatRow label="Average" value={formatPct(stats.utilization)} />
-          {keyShare !== undefined && (
-            <StatRow label="Hottest key" term="zipf" value={formatPct(keyShare)} />
+          <StatRow
+            label="Snapshot partitions"
+            value={hasSnapshot ? formatCount(per.length) : 'not available'}
+          />
+          <p className={previousCount ? 'ins-hint is-warn' : 'ins-hint'}>
+            {!hasSnapshot
+              ? 'No partition snapshot is available yet. Utilization is not inferred from configuration.'
+              : previousCount
+                ? `Utilization and key readings below describe the last snapshot of ${formatCount(per.length)} partitions, not the current ${formatCount(configured)}-partition configuration.`
+                : 'Utilization and key readings below describe the last simulation snapshot.'}
+          </p>
+          {hasSnapshot && (
+            <>
+              <StatRow
+                label="Busiest one"
+                value={formatPct(hot)}
+                tone={toneClass(healthOfLoad(hot))}
+              />
+              <StatRow label="Quietest one" value={formatPct(cold)} />
+              <StatRow label="Average" value={formatPct(stats.utilization)} />
+              {keyShare !== undefined && (
+                <StatRow label="Hottest key" term="zipf" value={formatPct(keyShare)} />
+              )}
+            </>
           )}
         </div>
-        {keyShare !== undefined &&
+        {hasSnapshot &&
+          keyShare !== undefined &&
           keyShard !== undefined &&
           keyShare >= HOT_KEY_NOTE && (
             <p className="ins-hint">
@@ -3692,7 +4142,7 @@ function UnitsPanel({ node, stats }: { node: SimNode; stats: NodeStats }) {
               single key.
             </p>
           )}
-        {skewed && (
+        {hasSnapshot && skewed && (
           <p className="ins-hint is-warn">
             Badly uneven. One partition is doing most of the work while the others sit
             idle. Adding shards will not help until the keys spread out.
@@ -3702,19 +4152,49 @@ function UnitsPanel({ node, stats }: { node: SimNode; stats: NodeStats }) {
     );
   }
 
-  if (node.kind === 'replica') return <ReplicaSetSection per={per} stats={stats} />;
+  const computeFleet = node.kind === 'worker' || node.kind === 'service';
+  if ((!per || per.length === 0) && !computeFleet) return null;
+  if (node.kind === 'replica')
+    return per ? <ReplicaSetSection per={per} stats={stats} /> : null;
 
   // service / worker / db / cache / lb / cdn: interchangeable machines.
-  const booting = stats.instancesPending ?? 0;
-  if (per.length <= 1 && booting === 0) return null;
+  const { fleet, down, up, booting } = instanceCounts(node, stats, faults);
+  const desired = stats.hostControls?.autoscaler?.targetInstances;
+  if (!computeFleet && fleet <= 1 && booting === 0 && down === 0) return null;
   return (
     <Section title="The fleet">
       <div className="ins-stats">
-        <StatRow label="Instances serving" value={formatCount(per.length)} />
+        <StatRow
+          label={
+            node.kind === 'service'
+              ? 'Pod replicas serving now'
+              : node.kind === 'worker'
+                ? 'VM instances serving now'
+                : 'Instances serving'
+          }
+          value={formatCount(up)}
+        />
+        {down > 0 && (
+          <StatRow label="Instances down" value={formatCount(down)} tone="is-danger" />
+        )}
         {booting > 0 && (
           <StatRow label="Booting now" value={formatCount(booting)} tone="is-warn" />
         )}
+        {desired !== undefined && desired !== fleet && (
+          <StatRow label="Autoscaler desired instances" value={formatCount(desired)} />
+        )}
       </div>
+      {computeFleet && (
+        <p className="ins-hint">
+          Current fleet: {fleet} allocated{down > 0 ? `, ${down} down` : ''}. Saved
+          {node.config.hostControls?.autoscaler?.enabled ||
+          desired !== undefined ||
+          fleet !== node.config.instances
+            ? ` starting count: ${node.config.instances ?? 1}. Autoscaling does not edit the saved baseline.`
+            : ` instances: ${node.config.instances ?? 1}.`}{' '}
+          Manual edits update the fleet immediately, even while paused.
+        </p>
+      )}
       {booting > 0 && (
         <p className="ins-hint is-warn">
           These are not serving traffic yet. Requests can still fail while they boot;
@@ -3801,39 +4281,55 @@ function CopyActions({
  * ------------------------------------------------------------------ */
 
 function SingleInspector({
+  packetSize,
+  payloadCompression,
+  cacheOrigin,
+  operationModelActive,
+  onChangeKind,
   node,
   stats,
+  topology,
   onChange,
   onDelete,
   onRename,
   lockedFields,
   suggestions,
   faults,
+  onOpenChaos,
   onDuplicate,
   onCopy,
   loop,
 }: {
+  packetSize?: PacketSizeDistribution;
+  payloadCompression?: PayloadCompressionConfig;
+  cacheOrigin?: CacheOriginInfo;
+  operationModelActive?: boolean;
+  onChangeKind?: (id: string, kind: StorageKind) => boolean;
   node: SimNode;
   stats: NodeStats | null;
+  topology?: Topology;
   onChange: (id: string, patch: Partial<NodeConfig>) => void;
   onDelete: (id: string) => void;
   onRename: (id: string, label: string) => void;
   lockedFields?: readonly string[];
   suggestions: boolean;
   faults?: InspectorFaults;
+  onOpenChaos?: (target: ManualFaultTarget) => void;
   onDuplicate?: () => void;
   onCopy?: () => void;
   loop?: InspectorLoop;
 }) {
-  const fields = shownFields(node.kind, node.config);
+  const fields = shownFields(node.kind, node.config, operationModelActive);
   const cfg = node.config;
 
   /** The node's name when the title field took focus; Escape restores it. */
   const labelAtFocusRef = useRef(node.label);
+  const nameInputId = useId();
 
   // Derived ceiling: how many requests per second this node can finish if
   // every slot stays busy. Recomputed live as capacity/serviceMs move.
-  const showCeiling = HAS_THROUGHPUT_CEILING.has(node.kind) && cfg.serviceMs > 0;
+  const showCeiling =
+    !cfg.postgresProfile && HAS_THROUGHPUT_CEILING.has(node.kind) && cfg.serviceMs > 0;
   /**
    * The ceiling is `instances x capacity` slots, not `capacity` alone.
    *
@@ -3845,13 +4341,22 @@ function SingleInspector({
    * the autoscaler scaled the fleet, which is the one moment a student is
    * looking at it.
    */
-  const fleet = Math.max(1, Math.floor(stats?.instances ?? cfg.instances ?? 1));
+  const partitioned = node.kind === 'db' && cfg.databaseSharding === 1;
+  const fleet = Math.max(
+    1,
+    Math.floor(partitioned ? cfg.shardCount : (stats?.instances ?? cfg.instances ?? 1)),
+  );
+  const slotsEach = partitioned ? cfg.shardCapacity : cfg.capacity;
   // A machine down to 'Crash one instance' takes its slots with it, so the
   // ceiling is the machines still up. With one machine that is a crashed
   // node, whose status line already says nothing is serving.
-  const down = fleet > 1 ? Math.min(stats?.instancesDown ?? 0, fleet - 1) : 0;
+  const down = partitioned
+    ? faults?.fault?.kind === 'crash' || faults?.fault?.kind === 'restart'
+      ? fleet
+      : Math.min(stats?.instancesDown ?? 0, fleet)
+    : instanceCounts(node, stats, faults).down;
   const up = fleet - down;
-  const maxThroughput = showCeiling ? up * cfg.capacity * (1000 / cfg.serviceMs) : 0;
+  const maxThroughput = showCeiling ? up * slotsEach * (1000 / cfg.serviceMs) : 0;
 
   /*
    * A node that blocks on its calls (the engine publishes waitingOnDownstream
@@ -3862,7 +4367,7 @@ function SingleInspector({
    * every slot held. Slots held is measured, so it takes headroom's place.
    */
   const blocking = stats?.waitingOnDownstream !== undefined;
-  const slots = up * cfg.capacity;
+  const slots = up * slotsEach;
   const held = stats ? stats.inFlight + (stats.waitingOnDownstream ?? 0) : 0;
   const heldShare = slots > 0 ? held / slots : 0;
 
@@ -3903,6 +4408,9 @@ function SingleInspector({
     <aside className="ins" aria-label="Inspector">
       <div className="ins-scroll scroll">
         <header className="ins-head">
+          <label htmlFor={nameInputId} className="label">
+            Display name · rename
+          </label>
           {/*
             Writes through per keystroke (the canvas label should follow the
             typing), but Escape reverts to the name the field had when focus
@@ -3911,6 +4419,7 @@ function SingleInspector({
             surface cancelled on Escape, the other kept the half-typed name.
           */}
           <input
+            id={nameInputId}
             className="ins-title"
             type="text"
             value={node.label}
@@ -3953,7 +4462,69 @@ function SingleInspector({
         </header>
 
         {/* Outside the pinned header, which stays one line tall. */}
+        {onChangeKind && isStorageKind(node.kind) && (
+          <StorageTypeControls
+            key={node.id + node.kind}
+            node={node}
+            onChangeKind={onChangeKind}
+          />
+        )}
         <KindWhat kind={node.kind} />
+        {(node.kind === 'lb' || node.kind === 'anycast' || node.kind === 'client') && (
+          <EdgeTrafficControls
+            node={node}
+            locked={Boolean(lockedFields?.length)}
+            onChange={onChange}
+          />
+        )}
+        {node.kind === 'cache' &&
+          (!cfg.cacheReadPolicy || cfg.cacheReadPolicy === 'legacy') && (
+            <p className="ins-hint">
+              For write-behind, choose a managed Read policy, then Write-back /
+              write-behind under Cache write policy. Only writes are buffered; reads
+              keep their read policy.
+            </p>
+          )}
+        {node.kind === 'db' && !lockedFields?.length && (
+          <PostgresControls
+            key={`${node.id}-${cfg.postgresProfile ?? 0}-${cfg.databaseSharding ?? 0}`}
+            node={node}
+            onChange={onChange}
+          />
+        )}
+        {stats?.postgres && (
+          <details className="ins-advanced">
+            <summary>Operation evidence (since reset)</summary>
+            <PostgresEvidence stats={stats.postgres} />
+          </details>
+        )}
+        {node.kind === 'client' && operationModelActive && (
+          <p className="ins-hint">
+            Reads sets the business-operation mix once at this Client. Opt-in Database
+            models, caches and retries preserve that operation identity.
+          </p>
+        )}
+        {node.kind === 'coldstorage' && (
+          <p className="ins-hint">
+            Archive restoration uses compressed illustrative time, not provider restore
+            latency. This component has no admission queue.
+          </p>
+        )}
+        <p className="ins-hint">
+          Name is display-only. Focus a canvas component and press F2 to rename; IDs,
+          connections and policies are unchanged.
+        </p>
+        {(!lockedFields || lockedFields.length === 0) && (
+          <OwnedControls key={node.id} node={node} onChange={onChange} />
+        )}
+        <MemoryControls
+          node={node}
+          stats={stats}
+          packetSize={packetSize ?? topology?.packetSize}
+          payloadCompression={payloadCompression ?? topology?.payloadCompression}
+          onChange={onChange}
+          locked={Boolean(lockedFields?.length)}
+        />
         {fields.length > 0 &&
           lockedFields
             ?.filter(
@@ -3975,6 +4546,9 @@ function SingleInspector({
             the reading. See VitalsMeter. */}
         {stats ? <VitalsMeter kind={node.kind} stats={stats} cfg={cfg} /> : null}
         {stats ? <BoxKey kind={node.kind} stats={stats} cfg={cfg} /> : null}
+        {stats && (node.kind === 'service' || node.kind === 'worker') && (
+          <OwnedLiveStats stats={stats} config={cfg} />
+        )}
 
         {/* WHAT THIS COMPONENT IS MADE OF.
 
@@ -3987,7 +4561,7 @@ function SingleInspector({
         {stats && node.kind === 'cron' && <CronPanel stats={stats} />}
         {stats && node.kind === 'region' && <RegionPanel stats={stats} />}
         {stats && node.kind !== 'queue' && node.kind !== 'autoscaler' && (
-          <UnitsPanel node={node} stats={stats} />
+          <UnitsPanel node={node} stats={stats} faults={faults} />
         )}
 
         {/* Above the settings: a loop is a wiring mistake, and no setting
@@ -4020,6 +4594,8 @@ function SingleInspector({
               fields={group.fields}
               locked={lockedFields ?? []}
               onChange={(patch) => onChange(node.id, patch)}
+              stats={stats}
+              topology={topology}
             />
           </Section>
         ))}
@@ -4092,16 +4668,46 @@ function SingleInspector({
           <Section title="What that works out to">
             <div className="ins-stats">
               <StatRow
-                label="Most it can finish"
+                label={
+                  partitioned ? 'Nominal balanced capacity' : 'Derived service ceiling'
+                }
                 term="capacity"
                 value={formatRate(maxThroughput)}
               />
               <p className="ins-expr">
-                {fleet > 1
-                  ? `${formatCount(up)} ${down > 0 ? 'running ' : ''}${up === 1 ? 'instance' : 'instances'} × ${formatCount(cfg.capacity)} slots ÷ ${serviceMsLabel}ms each`
-                  : `${formatCount(cfg.capacity)} at once ÷ ${serviceMsLabel}ms each`}
+                {partitioned
+                  ? `${formatCount(up)} ${down > 0 ? 'running ' : ''}partitions × ${formatCount(slotsEach)} slots per partition ÷ ${serviceMsLabel}ms each`
+                  : fleet > 1
+                    ? `${formatCount(up)} ${down > 0 ? 'running ' : ''}${up === 1 ? 'instance' : 'instances'} × ${formatCount(cfg.capacity)} slots ÷ ${serviceMsLabel}ms each`
+                    : `${formatCount(cfg.capacity)} at once ÷ ${serviceMsLabel}ms each`}
                 {blocking && ', if everything it calls answered instantly'}
               </p>
+              {partitioned && (
+                <p className="ins-hint">
+                  Assumes evenly distributed keys, not measured completions. A single
+                  hot key is limited to one partition's nominal{' '}
+                  {formatRate((slotsEach * 1000) / cfg.serviceMs)} before faults or
+                  downstream waits. SQL row-lock waits are not modeled in this mode.
+                </p>
+              )}
+              {!partitioned && stats?.instances !== undefined && (
+                <p className="ins-hint">
+                  {up} serving / {fleet} allocated · {cfg.instances ?? 1}{' '}
+                  starting/manual
+                  {down > 0 ? ` · ${down} down` : ''}
+                  {instanceCounts(node, stats, faults).booting > 0
+                    ? ` · ${instanceCounts(node, stats, faults).booting} warming (not yet serving)`
+                    : ''}
+                  {node.kind === 'service'
+                    ? '. Intended units: Pod replicas for a containerized application; measured here as abstract concurrency pools, not Kubernetes scheduling.'
+                    : node.kind === 'worker'
+                      ? '. Intended units: VM instances for a VM-backed worker; measured here as abstract concurrency pools, not real VM provisioning.'
+                      : '. Fleet units are anonymous concurrency pools.'}
+                  {down > 0 && arrivals > 0 && up > 0
+                    ? ` Current arrivals per survivor: ${formatRate(arrivals / up)} (derived).`
+                    : ''}
+                </p>
+              )}
               {blocking && stats && (
                 <StatRow
                   label="Slots held"
@@ -4112,15 +4718,17 @@ function SingleInspector({
               {headroom !== null && (
                 <>
                   <StatRow
-                    label="Can keep up with"
+                    label={
+                      partitioned ? 'Balanced-capacity headroom' : 'Derived headroom'
+                    }
                     term="headroom"
                     value={formatMultiple(headroom)}
                     tone={toneClass(healthOfLoad(arrivals / maxThroughput))}
                   />
                   <p className={headroom < 1 ? 'ins-hint is-danger' : 'ins-hint'}>
                     {headroom < 1
-                      ? `It can finish ${formatPct(headroom)} of what arrives. The rest waits or fails.`
-                      : 'The load arriving now, with room to spare.'}
+                      ? `Illustrative ceiling covers ${formatPct(headroom)} of current arrivals; actual throughput can be lower.`
+                      : 'Illustrative capacity ratio, not a measured throughput promise.'}
                   </p>
                 </>
               )}
@@ -4160,43 +4768,20 @@ function SingleInspector({
           </Section>
         )}
 
-        {/* After the settings: a student sets a part up before breaking it.
-            The faults are one segmented row now, so this sits a few rows
-            under the settings rather than a wall of them. */}
         {faults && (
-          <Section title="Break it on purpose">
-            <NodeFaultControls
-              fault={faults.fault}
-              cables={faults.cables}
-              onCrash={() => faults.onInject(node.id, 'crash')}
-              onRestart={(downMs) => faults.onInject(node.id, 'restart', { downMs })}
-              restartLoses={restartLosesFor(node)}
-              onCrashOne={
-                fleet > 1 && canCrashOneInstance(node.kind)
-                  ? () => faults.onInject(node.id, 'crash-instance')
-                  : undefined
-              }
-              instances={fleet}
-              // A kind that offers no service time does no timed work, so a
-              // slow fault there would change nothing.
-              canSlow={fields.includes('serviceMs')}
-              onSlow={(factor) => faults.onInject(node.id, 'slow', { factor })}
-              onPause={
-                canPause(node.kind)
-                  ? (pauseMs) => faults.onInject(node.id, 'pause', { pauseMs })
-                  : undefined
-              }
-              onGlitch={(rate) => faults.onInject(node.id, 'errors', { rate })}
-              onFix={() => faults.onFix(node.id)}
-              onCut={faults.onCut}
-              onRestore={faults.onRestore}
-              onDuplicate={faults.onDuplicate}
-              onUndup={faults.onUndup}
-              onCutReplies={faults.onCutReplies}
-              onRestoreReplies={faults.onRestoreReplies}
-              recorded={faults.recorded}
-              onForget={faults.onForget}
-            />
+          <Section title="Fault status">
+            <p className="ins-hint" role="status">
+              {faultStatus(faults.fault)}
+            </p>
+            {onOpenChaos && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onOpenChaos({ kind: 'node', id: node.id })}
+              >
+                Open in Chaos lab
+              </button>
+            )}
           </Section>
         )}
 
@@ -4241,7 +4826,12 @@ function SingleInspector({
                   term="offered"
                   value={formatRate(stats.arrivalRate)}
                 />
-                <KindStatRows kind={node.kind} config={node.config} stats={stats} />
+                <KindStatRows
+                  kind={node.kind}
+                  config={node.config}
+                  stats={stats}
+                  cacheOrigin={cacheOrigin}
+                />
                 {stats.unflushedWrites !== undefined && (
                   <>
                     <StatRow
@@ -4354,6 +4944,7 @@ function SingleInspector({
  * ------------------------------------------------------------------ */
 
 function MultiInspector({
+  operationModelActive,
   nodes,
   edgeCount,
   onChange,
@@ -4364,6 +4955,7 @@ function MultiInspector({
   onDuplicate,
   onCopy,
 }: {
+  operationModelActive?: boolean;
   nodes: readonly SimNode[];
   edgeCount: number;
   onChange: (id: string, patch: Partial<NodeConfig>) => void;
@@ -4414,7 +5006,9 @@ function MultiInspector({
      that reads it, so a multi-edit never writes a knob some of them ignore. */
   const fields = kind
     ? FIELDS_BY_KIND[kind].filter((f) =>
-        nodes.every((n) => shownFields(kind, n.config).includes(f)),
+        nodes.every((n) =>
+          shownFields(kind, n.config, operationModelActive).includes(f),
+        ),
       )
     : [];
   /* The same fields the single view holds still. A multi-selection that
@@ -4508,96 +5102,26 @@ function MultiInspector({
 /* ------------------------------------------------------------------ *
  * TrafficControl
  *
- * The RPS slider is the primary control of the app. The underlying range
- * is 1..5000, but a linear slider would spend 90% of its travel above
- * 500rps where nothing new happens. The position is mapped exponentially
- * so the low end -- where the interesting knee usually is -- is reachable.
+ * Exact numeric load editing and live simulation transport.
  * ------------------------------------------------------------------ */
 
 const RPS_MIN = 1;
-const RPS_MAX = 5000;
-const LOG_MIN = Math.log(RPS_MIN);
-const LOG_MAX = Math.log(RPS_MAX);
-/** Slider travel in discrete steps. Finer than 1-per-rps at the low end. */
-const SLIDER_STEPS = 1000;
-
-/** Slider position (0..SLIDER_STEPS) -> real requests per second. */
-function positionToRps(pos: number): number {
-  const t = pos / SLIDER_STEPS;
-  const rps = Math.exp(LOG_MIN + t * (LOG_MAX - LOG_MIN));
-  // Round to something a student can actually read and reproduce.
-  if (rps < 20) return Math.round(rps);
-  if (rps < 200) return Math.round(rps / 5) * 5;
-  if (rps < 1000) return Math.round(rps / 10) * 10;
-  return Math.round(rps / 50) * 50;
-}
-
-/** Real requests per second -> slider position (0..SLIDER_STEPS). */
-function rpsToPosition(rps: number): number {
-  const safe = Number.isFinite(rps) ? rps : RPS_MIN;
-  const clamped = Math.min(RPS_MAX, Math.max(RPS_MIN, safe));
-  const t = (Math.log(clamped) - LOG_MIN) / (LOG_MAX - LOG_MIN);
-  return Math.round(t * SLIDER_STEPS);
-}
-
-/**
- * The next readable rate from `rps` in direction `dir`, for the arrow keys.
- *
- * One native step is under 1% of the rate, which the rounding above snaps
- * straight back: at 50 a second, ArrowRight did nothing at all. Walking the
- * positions until the rounded rate changes makes every press move.
- */
-function nudgeRps(rps: number, dir: 1 | -1): number {
-  for (
-    let pos = rpsToPosition(rps) + dir;
-    pos >= 0 && pos <= SLIDER_STEPS;
-    pos += dir
-  ) {
-    const next = positionToRps(pos);
-    if (dir > 0 ? next > rps : next < rps) return next;
-  }
-  return rps;
-}
-
-/**
- * The values the touch step buttons walk: about two to three per decade, so
- * 50 to 300 is five taps rather than the fifty one arrow-key step each
- * would take. Off the ladder, a press goes to the nearest rung that way.
- */
-const LOAD_LADDER = [
-  1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200, 300, 500, 700, 1000, 1500, 2000,
-  3000, 5000,
-];
-
-function stepRps(rps: number, dir: 1 | -1): number {
-  if (dir > 0) return LOAD_LADDER.find((v) => v > rps) ?? rps;
-  return LOAD_LADDER.findLast((v) => v < rps) ?? rps;
-}
-
-const ARROW_DIR: Readonly<Record<string, 1 | -1>> = {
-  ArrowRight: 1,
-  ArrowUp: 1,
-  ArrowLeft: -1,
-  ArrowDown: -1,
-};
-
-/**
- * Scale marks, placed at their true log position rather than spread evenly.
- * An evenly-spaced 1/10/100/1k/5k row lies about where the thumb will land:
- * 1k sits at 69% of the travel, not 75%.
- */
-const SCALE_MARKS = [1, 10, 100, 1000, 5000];
+const RPS_MAX = MAX_OFFERED_RPS;
 
 export interface TrafficControlProps {
+  experimentControls?: React.ReactNode;
+  floating?: boolean;
   rps: number;
   onRpsChange: (rps: number) => void;
   running: boolean;
+  runLabel?: string;
   onToggleRun: () => void;
   onStep: () => void;
   onReset: () => void;
   /** Play speed, and the slower speed this machine really manages, if any. */
   speed?: Speed;
   slowAt?: number | null;
+  runtime?: SimulationRuntimeStatus;
   /** Absent: no speed button. */
   onSpeedChange?: (speed: Speed) => void;
   system: SystemStats;
@@ -4638,6 +5162,8 @@ export interface TrafficControlProps {
    * traffic shape; null on steady traffic, where it would repeat `rps`.
    */
   liveRps?: number | null;
+  /** Current aggregate profile target, including actual-time surges; not observed arrivals. */
+  profileTargetRps?: number | null;
 }
 
 /** "2.0x", "12x": one decimal while the difference between steps matters. */
@@ -4766,12 +5292,6 @@ function LoadMultiple({
 /** "2 times", for a screen reader that would read "×" as a letter. */
 const spokenSpeed = (x: number) => `${formatSpeed(x).replace('×', '')} times`;
 
-/**
- * Play speed, as one button that steps round 0.5x, 1x, 2x and 4x. One button
- * rather than four: the bar is the scarcest width in the app, and [ and ]
- * step either way from the keyboard. When this machine cannot keep up, the
- * button shows the speed it really runs at rather than the one asked for.
- */
 function SpeedButton({
   speed,
   slowAt,
@@ -4783,35 +5303,51 @@ function SpeedButton({
   coarse: boolean;
   onChange: (speed: Speed) => void;
 }) {
-  const next = cycleSpeed(speed);
-  const shown = slowAt ?? speed;
   const keys = coarse ? '' : ' ([ slower, ] faster)';
   return (
-    <button
-      type="button"
-      className={`btn num transport-speed${slowAt === null ? '' : ' is-short'}`}
-      onClick={() => onChange(next)}
-      aria-label={`Speed ${spokenSpeed(speed)}. Press for ${spokenSpeed(next)}`}
-      title={
-        slowAt === null
-          ? `Speed ${formatSpeed(speed)}${keys}`
-          : `Set to ${formatSpeed(speed)}. This design runs at ${formatSpeed(slowAt)} on this machine.`
-      }
-    >
-      {formatSpeed(shown)}
-    </button>
+    <span className="transport-speed-wrap">
+      <select
+        className="btn num transport-speed"
+        value={speed}
+        onChange={(e) => {
+          const next = SPEEDS.find((value) => value === Number(e.currentTarget.value));
+          if (next !== undefined) onChange(next);
+        }}
+        aria-label="Simulation speed"
+        title={
+          slowAt === null
+            ? `Speed ${formatSpeed(speed)}${keys}`
+            : `Set to ${formatSpeed(speed)}. This design runs at ${formatSpeed(slowAt)} on this machine.`
+        }
+      >
+        {SPEEDS.map((value) => (
+          <option key={value} value={value}>
+            {formatSpeed(value)}
+          </option>
+        ))}
+      </select>
+      {slowAt !== null && (
+        <small className="transport-achieved" role="status">
+          Actual {formatSpeed(slowAt)}
+        </small>
+      )}
+    </span>
   );
 }
 
 export function TrafficControl({
+  experimentControls,
+  floating = false,
   rps,
   onRpsChange,
   running,
+  runLabel = 'Run',
   onToggleRun,
   onStep,
   onReset,
   speed = 1,
   slowAt = null,
+  runtime,
   onSpeedChange,
   system,
   lost,
@@ -4821,12 +5357,36 @@ export function TrafficControl({
   baselineRps = 0,
   onMakeBaseline,
   liveRps = null,
+  profileTargetRps = null,
 }: TrafficControlProps) {
   const sliderId = useId();
+  const loadPickerRef = useRef<HTMLDetailsElement>(null);
+  const [exactRps, setExactRps] = useState(String(rps));
+  const [exactError, setExactError] = useState<string | null>(null);
+  const commitExactLoad = (raw: string): boolean => {
+    const value = Number(raw);
+    if (
+      raw.trim() === '' ||
+      !Number.isFinite(value) ||
+      !Number.isInteger(value) ||
+      value < 0 ||
+      value > RPS_MAX
+    ) {
+      setExactError('Enter a whole number from 0 to 1,000,000.');
+      return false;
+    }
+    setExactError(null);
+    if (value !== rps) onRpsChange(value);
+    return true;
+  };
+  const closeExactLoad = () => {
+    if (!loadPickerRef.current) return;
+    loadPickerRef.current.open = false;
+    loadPickerRef.current.querySelector('summary')?.focus();
+  };
   /* A finger on a 200px log track moves 50 to 5k in one short drag, so a
      touch screen also gets one-step buttons and tappable scale marks. */
   const coarse = useCoarsePointer();
-  const inert = noTrafficSource || locked;
 
   const errTone = toneClass(healthOfErr(system.errorRate));
 
@@ -4860,20 +5420,114 @@ export function TrafficControl({
   const failingNow = system.errorRate >= 0.0005;
 
   return (
-    <div className="traffic">
+    <div className="traffic" data-floating={floating || undefined}>
       {/* Cause. The only thing on screen the student directly controls, and
           therefore the only input that gets a hero-sized number. */}
       <div className="traffic-load">
-        <div className="traffic-load-head">
+        <div
+          className={`traffic-load-head${profileTargetRps !== null ? ' has-profile' : ''}`}
+        >
           {/*
             The <label> keeps its `for`, so clicking the word still focuses
             the slider; the <Term> only wraps the text inside it. Nesting the
             trigger the other way round would make the tooltip's own click
             target steal the label's activation.
           */}
-          <label className="label" htmlFor={sliderId}>
-            <Term id="offered">Offered load</Term>
-          </label>
+          <span className="label">
+            {profileTargetRps !== null ? (
+              'Net load'
+            ) : (
+              <Term id="offered">Offered load</Term>
+            )}
+          </span>
+          <details
+            ref={loadPickerRef}
+            className="toolbar-load-picker"
+            onToggle={(event) => {
+              if (!event.currentTarget.open) return;
+              const input = event.currentTarget.querySelector('input');
+              requestAnimationFrame(() => {
+                if (!loadPickerRef.current?.open) return;
+                input?.focus();
+                input?.select();
+              });
+            }}
+          >
+            <summary
+              aria-describedby={locked ? `${sliderId}-locked` : undefined}
+              onClick={() => {
+                if (!loadPickerRef.current?.open) {
+                  setExactRps(String(rps));
+                  setExactError(null);
+                }
+              }}
+              aria-label={
+                profileTargetRps !== null
+                  ? `Edit configured client rate: ${rps.toLocaleString('en-US')} requests per second. Profile target: ${profileTargetRps.toLocaleString('en-US')} requests per second`
+                  : `Edit offered load: ${rps.toLocaleString('en-US')} requests per second`
+              }
+            >
+              <span className="num">{formatRateBare(profileTargetRps ?? rps)}</span>
+              {floating ? ' req/s' : '/s'}
+              {((runtime?.eventBudgetYields ?? 0) > 0 || runtime?.modelLimited) && (
+                <small className="traffic-runtime" role="status">
+                  {runtime?.modelLimited ? 'Coverage limited' : 'Bounded clock'}
+                </small>
+              )}
+            </summary>
+            <div>
+              <label>
+                {profileTargetRps !== null ? 'Configured client rate' : 'Offered load'}{' '}
+                (requests per second)
+                <input
+                  type="number"
+                  min={0}
+                  max={RPS_MAX}
+                  step={1}
+                  value={exactRps}
+                  aria-invalid={exactError !== null}
+                  aria-describedby={exactError ? `${sliderId}-exact-error` : undefined}
+                  disabled={noTrafficSource || locked}
+                  onChange={(e) => {
+                    setExactRps(e.currentTarget.value);
+                    setExactError(null);
+                  }}
+                  onBlur={(event) => {
+                    if (loadPickerRef.current?.open)
+                      commitExactLoad(event.currentTarget.value);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (commitExactLoad(event.currentTarget.value)) closeExactLoad();
+                    } else if (event.key === 'Escape') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setExactRps(String(rps));
+                      setExactError(null);
+                      closeExactLoad();
+                    }
+                  }}
+                />
+              </label>
+              {locked && (
+                <p id={`${sliderId}-locked`}>Set by the challenge you are in.</p>
+              )}
+              {exactError && (
+                <p id={`${sliderId}-exact-error`} role="alert">
+                  {exactError}
+                </p>
+              )}
+              {((runtime?.eventBudgetYields ?? 0) > 0 || runtime?.modelLimited) && (
+                <p className="traffic-runtime-detail">
+                  {runtime?.modelLimited
+                    ? 'Simulation stopped at memory capacity; coverage incomplete. Reduce backlog/load or reset. This is not an application failure.'
+                    : 'Bounded simulation: clock may advance slower than wall time. Counts use actual simulated time.'}
+                </p>
+              )}
+            </div>
+          </details>
           <span className="traffic-load-readout">
             {noTrafficSource ? (
               /* Not "0". With no client there is no offered load to report,
@@ -4890,30 +5544,12 @@ export function TrafficControl({
                     meant to watch, and it reads as the most important number
                     on screen only if it is the ONLY number at the hero
                     size. */}
-                {coarse && !inert ? (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-icon traffic-nudge"
-                    aria-label="Less load"
-                    disabled={stepRps(rps, -1) === rps}
-                    onClick={() => onRpsChange(stepRps(rps, -1))}
-                  >
-                    <Minus size={14} aria-hidden="true" />
-                  </button>
-                ) : null}
-                <span className="num num-lg">{formatRateBare(rps)}</span>
-                {coarse && !inert ? (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-icon traffic-nudge"
-                    aria-label="More load"
-                    disabled={stepRps(rps, 1) === rps}
-                    onClick={() => onRpsChange(stepRps(rps, 1))}
-                  >
-                    <Plus size={14} aria-hidden="true" />
-                  </button>
-                ) : null}
-                {liveRps !== null ? (
+                {!floating && (
+                  <span className={profileTargetRps !== null ? 'num' : 'num num-lg'}>
+                    {formatRateBare(rps)}
+                  </span>
+                )}
+                {liveRps !== null && profileTargetRps === null ? (
                   /* A traffic shape is on, so the slider sets the base and
                      the shape moves the real rate around it. Says both. */
                   <>
@@ -4923,12 +5559,14 @@ export function TrafficControl({
                     </span>
                   </>
                 ) : (
-                  <span className="label traffic-load-unit">
-                    <Term id="rps">
-                      <span className="traffic-unit-long">requests a second</span>
-                      <span className="traffic-unit-short">/s</span>
-                    </Term>
-                  </span>
+                  !floating && (
+                    <span className="label traffic-load-unit">
+                      <Term id="rps">
+                        <span className="traffic-unit-long">requests a second</span>
+                        <span className="traffic-unit-short">/s</span>
+                      </Term>
+                    </span>
+                  )
                 )}
                 {baselineRps > 0 && rps > 0 ? (
                   <LoadMultiple
@@ -4942,78 +5580,6 @@ export function TrafficControl({
               </>
             )}
           </span>
-        </div>
-        <div className="traffic-load-track">
-          <input
-            id={sliderId}
-            className="slider"
-            type="range"
-            min={0}
-            max={SLIDER_STEPS}
-            step={1}
-            value={rpsToPosition(rps)}
-            style={
-              {
-                '--fill-pct': fillPct(rpsToPosition(rps), 0, SLIDER_STEPS),
-              } as React.CSSProperties
-            }
-            disabled={noTrafficSource || locked}
-            aria-describedby={locked ? `${sliderId}-locked` : undefined}
-            aria-valuetext={
-              noTrafficSource
-                ? 'No traffic source on the canvas'
-                : `${Math.round(rps)} request${Math.round(rps) === 1 ? '' : 's'} per second`
-            }
-            onChange={(e) => onRpsChange(positionToRps(Number(e.currentTarget.value)))}
-            onKeyDown={(e) => {
-              const dir = ARROW_DIR[e.key];
-              if (dir === undefined || e.altKey || e.metaKey || e.ctrlKey) return;
-              e.preventDefault();
-              const next = nudgeRps(rps, dir);
-              if (next !== rps) onRpsChange(next);
-            }}
-          />
-          {noTrafficSource ? (
-            /* The scale describes a range the slider cannot reach, so it is
-               replaced by the reason rather than sitting under a dead
-               control. Says what to do, not what went wrong. */
-            <p className="traffic-scale-note">Add a client to send traffic.</p>
-          ) : locked ? (
-            <p id={`${sliderId}-locked`} className="traffic-scale-note">
-              Set by the challenge you are in.
-            </p>
-          ) : (
-            <div
-              className={coarse ? 'traffic-scale is-tap' : 'traffic-scale'}
-              aria-hidden="true"
-            >
-              {SCALE_MARKS.map((m) =>
-                coarse ? (
-                  /* Out of the tab order and hidden from the accessibility
-                     tree: the slider and the two step buttons already reach
-                     every value, and five more stops would only repeat them. */
-                  <button
-                    key={m}
-                    type="button"
-                    tabIndex={-1}
-                    className="num traffic-scale-mark"
-                    style={{ left: `${(rpsToPosition(m) / SLIDER_STEPS) * 100}%` }}
-                    onClick={() => onRpsChange(m)}
-                  >
-                    {m >= 1000 ? `${m / 1000}k` : m}
-                  </button>
-                ) : (
-                  <span
-                    key={m}
-                    className="num traffic-scale-mark"
-                    style={{ left: `${(rpsToPosition(m) / SLIDER_STEPS) * 100}%` }}
-                  >
-                    {m >= 1000 ? `${m / 1000}k` : m}
-                  </span>
-                ),
-              )}
-            </div>
-          )}
         </div>
       </div>
 
@@ -5038,7 +5604,8 @@ export function TrafficControl({
           <>
             <div className="traffic-metric">
               <span className="label">
-                System <Term id="p99">p99</Term>
+                {!floating && 'System '}
+                <Term id="p99">p99</Term>
               </span>
               {p99 === null && system.errorRate > 0 ? (
                 /* Requests are failing and none is coming back: a giant
@@ -5103,23 +5670,28 @@ export function TrafficControl({
       <div className="traffic-actions" role="group" aria-label="Simulation transport">
         <button
           type="button"
-          className="btn btn-icon transport-toggle"
+          className="btn transport-toggle"
           onClick={onToggleRun}
-          aria-label={running ? 'Pause' : 'Play'}
-          title={running ? 'Pause (Space)' : 'Play (Space)'}
+          aria-label={running ? 'Pause' : runLabel}
+          title={
+            floating
+              ? running
+                ? 'Stop simulation (Space; preserves current run)'
+                : 'Start simulation (Space)'
+              : running
+                ? 'Pause (Space)'
+                : `${runLabel} (Space)`
+          }
         >
-          {/* No aria-pressed. The label itself flips Pause <-> Play, so the
+          {/* No aria-pressed. The label itself flips Pause <-> Run, so the
               button already states its effect; adding a pressed state made a
               running simulation announce "Pause, pressed", which reads as
               ALREADY paused, the opposite of the truth.
 
-              ONE button, two glyphs, in a fixed-width .btn-icon box: the
-              old text label resized the button every time the state
-              flipped. Both glyphs are drawn filled because that is how a
-              transport control states "this is the go/stop switch", and
-              the fill is what marks it primary now that the accent surface
-              is gone (an icon in a coloured box is on the ban list). */}
-          {running ? (
+              Fixed dimensions keep both states stable beside live numbers. */}
+          {running && floating ? (
+            <Square size={18} strokeWidth={2} fill="currentColor" aria-hidden="true" />
+          ) : running ? (
             <Pause size={18} strokeWidth={2} fill="currentColor" aria-hidden="true" />
           ) : (
             <Play
@@ -5133,7 +5705,25 @@ export function TrafficControl({
               className="transport-play"
             />
           )}
+          {!floating && (
+            <>
+              <span className="transport-label-full">
+                {running ? 'Pause' : runLabel}
+              </span>
+              <span className="transport-label-short" aria-hidden="true">
+                {running ? 'Pause' : 'Run'}
+              </span>
+            </>
+          )}
         </button>
+        {onSpeedChange ? (
+          <SpeedButton
+            speed={speed}
+            slowAt={slowAt}
+            coarse={coarse}
+            onChange={onSpeedChange}
+          />
+        ) : null}
         {/* Stepping is only meaningful against a stopped clock, and it
             pauses on its own, so the tooltip states what it will do. */}
         <button
@@ -5156,14 +5746,7 @@ export function TrafficControl({
         >
           <RotateCcw size={16} aria-hidden="true" />
         </button>
-        {onSpeedChange ? (
-          <SpeedButton
-            speed={speed}
-            slowAt={slowAt}
-            coarse={coarse}
-            onChange={onSpeedChange}
-          />
-        ) : null}
+        {experimentControls}
       </div>
       {/* The [ and ] keys change speed from anywhere, so the change is said.
           Outside the group, which rounds its last child's corners. */}

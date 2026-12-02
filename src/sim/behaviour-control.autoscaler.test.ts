@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Engine } from './engine';
-import { makeNode } from './presets';
+import { defaultConfig, makeNode } from './presets';
 import type { NodeStats, Topology } from './types';
 
 /*
@@ -55,6 +55,82 @@ const KNOBS = [
   'cooldownMs',
   'warmupMs',
 ] as const;
+
+describe.each([
+  ['service', 'instances'],
+  ['shard', 'shardCapacity'],
+] as const)('authored %s scaling', (kind, field) => {
+  function design(): Topology {
+    const result = topology({
+      cooldownMs: 1000,
+      warmupMs: 500,
+      maxCapacity: 64,
+    });
+    result.nodes[1].kind = kind;
+    result.nodes[1].config = {
+      ...defaultConfig(kind),
+      capacity: 1,
+      serviceMs: 100,
+      serviceCv: 0,
+      shardCount: 1,
+      [field]: 3,
+    };
+    return result;
+  }
+
+  function warming(): Engine {
+    const engine = new Engine(design(), 7);
+    for (let i = 0; i < 240; i++) {
+      engine.advance(1000 / 60);
+      if (engine.snapshot().nodes.auto.scaling) return engine;
+    }
+    throw new Error('Expected a pending scale-up under saturated traffic');
+  }
+
+  it('applies direct topology resizes immediately without confusing them with runtime', () => {
+    const engine = new Engine(design(), 7);
+    const edited = design();
+    edited.nodes[1].config[field] = 32;
+    engine.setTopology(edited);
+    expect(engine.scaleOf('svc')).toBe(32);
+    expect(engine.snapshot().nodes.auto.targetInstances).toBe(32);
+    if (kind === 'service') expect(engine.snapshot().nodes.svc.instances).toBe(32);
+    engine.setTopology(design());
+    expect(engine.scaleOf('svc')).toBe(3);
+  });
+
+  it.each([3, 32])('cancels pending warmup on a manual resize to %i', (count) => {
+    const engine = warming();
+    expect(engine.snapshot().nodes.auto.pendingInstances).toBeGreaterThan(0);
+    engine.updateNodeConfig('svc', { [field]: count });
+    const scaler = engine.snapshot().nodes.auto;
+    expect(scaler.targetInstances).toBe(count);
+    expect(scaler.watchedInstances).toBe(count);
+    expect(scaler.scaling).toBe(false);
+    expect(scaler.pendingInstances).toBe(0);
+    expect(scaler.phaseRemainingMs).toBe(1000);
+    for (let i = 0; i < 36; i++) engine.advance(1000 / 60);
+    expect(engine.scaleOf('svc')).toBe(count);
+    expect(engine.exportTopology().nodes[1].config[field]).toBe(count);
+  });
+
+  it('retains a genuine autoscaled count on unrelated edits, then restores it on disconnect', () => {
+    const engine = warming();
+    for (let i = 0; i < 36; i++) engine.advance(1000 / 60);
+    const live = engine.scaleOf('svc');
+    expect(live).toBeGreaterThan(3);
+    const edited = design();
+    edited.nodes[0].label = 'Unrelated client edit';
+    engine.setTopology(edited);
+    expect(engine.scaleOf('svc')).toBe(live);
+    expect(engine.exportTopology().nodes[1].config[field]).toBe(3);
+    edited.edges = edited.edges.filter((edge) => edge.from !== 'auto');
+    engine.setTopology(edited);
+    expect(engine.scaleOf('svc')).toBe(3);
+    engine.advance(1000 / 60);
+    expect(engine.scaleOf('svc')).toBe(3);
+  });
+});
 
 describe('an autoscaler given a knob that is not a number', () => {
   const baseline = run({});

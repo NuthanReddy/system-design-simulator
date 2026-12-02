@@ -6,7 +6,8 @@ import Canvas, { NODE_H, NODE_W } from './Canvas';
 import type { CanvasProps } from './Canvas';
 import { REVEAL_PAD } from './reveal';
 import { DETAIL_ZOOM, MINIMAL_ZOOM } from './fit';
-import { PRESETS } from '../sim/presets';
+import { PRESETS, makeNode } from '../sim/presets';
+import { Engine } from '../sim/engine';
 
 /**
  * The camera when a panel opens over the part being worked on, and the tap
@@ -88,6 +89,120 @@ function view(): { x: number; y: number; k: number } {
 
 const visibleRef = createRef<HTMLElement | null>() as { current: HTMLElement | null };
 
+describe('drag connection targets', () => {
+  it('highlights the exact bandwidth-limited edge and preserves live fleet and memory readouts', () => {
+    const limited = structuredClone(topology);
+    const edge = limited.edges[0];
+    edge.bandwidthGbps = 1000;
+    const service = limited.nodes.find((n) => n.kind === 'service')!;
+    service.config.memoryMb = 512;
+    const engine = new Engine(limited);
+    const snapshot = engine.snapshot();
+    snapshot.nodes[service.id] = {
+      ...snapshot.nodes[service.id],
+      utilization: 0.1,
+      memoryMb: 512,
+      memoryUsedPerInstanceMb: 460,
+      memoryUtilization: 0.9,
+      oomRate: 2,
+      instances: 3,
+    };
+    snapshot.network = {
+      ...snapshot.network,
+      [edge.id]: {
+        ...snapshot.network![edge.id],
+        bandwidthGbps: 1000,
+        bandwidthUtil: 0.95,
+        throughputGbps: 950,
+        requestGbps: 950,
+        responseGbps: 1,
+        txQueueWaitMs: 20,
+        bandwidthDropRate: 2,
+      },
+    };
+    render({
+      topology: limited,
+      snapshot,
+      selectedIds: new Set([edge.id]),
+      spotlightId: edge.id,
+    });
+    const wire = container.querySelector('.cv-edge.is-selected')!;
+    expect(wire.classList.contains('is-bandwidth-danger')).toBe(true);
+    expect(wire.querySelector('.cv-bandwidth-label')?.textContent).toContain('1T');
+    expect(wire.querySelector('.cv-spotlight')?.textContent).toContain('Here');
+    const node = container.querySelector(`[data-hit="node"][data-id="${service.id}"]`)!;
+    expect(node.textContent).toContain('memory');
+    expect(node.querySelector('[aria-label^="3 instances running now"]')).toBeTruthy();
+    expect(node.closest('.cv-node')?.classList.contains('is-danger')).toBe(true);
+    snapshot.nodes[service.id] = {
+      ...snapshot.nodes[service.id],
+      memoryUsedPerInstanceMb: 128,
+      memoryUtilization: 0,
+      oomRate: 0,
+    };
+    render({ topology: limited, snapshot, selectedIds: new Set([edge.id]) });
+    expect(
+      container.querySelector(`[data-hit="node"][data-id="${service.id}"]`)
+        ?.textContent,
+    ).toContain('25%memory');
+    render({ topology, selectedIds: new Set() });
+    expect(container.querySelector('.cv-bandwidth-label')).toBeNull();
+  });
+  it.each([0, -7.5])(
+    'accepts the visible input disc at world offset %s, outside the node rectangle',
+    (offset) => {
+      const api = topology.nodes.find((node) => node.id === 'api')!;
+      const cache = { ...makeNode('cache', api.x + 360, api.y + 160), id: 'new-cache' };
+      const connect = vi.fn();
+      render({
+        topology: { ...topology, nodes: [...topology.nodes, cache] },
+        onConnect: connect,
+      });
+      const camera = view();
+      const source = container.querySelector('[data-hit=port-out][data-id=api]')!;
+      const target = container.querySelector('[data-hit=port-in][data-id=new-cache]')!;
+      const surface = container.querySelector('.cv-surface')!;
+      const prior = document.elementFromPoint;
+      Object.defineProperty(document, 'elementFromPoint', {
+        configurable: true,
+        value: () => target,
+      });
+      const point = (x: number, y: number) => ({
+        clientX: camera.x + x * camera.k,
+        clientY: camera.y + y * camera.k,
+      });
+      const dispatch = (
+        el: Element,
+        type: string,
+        at: { clientX: number; clientY: number },
+      ) =>
+        act(() => {
+          el.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              button: 0,
+              buttons: type === 'pointerup' ? 0 : 1,
+              pointerId: 1,
+              pointerType: 'mouse',
+              ...at,
+            }),
+          );
+        });
+      try {
+        dispatch(source, 'pointerdown', point(api.x + NODE_W, api.y + NODE_H / 2));
+        dispatch(surface, 'pointermove', point(cache.x + offset, cache.y + NODE_H / 2));
+        dispatch(surface, 'pointerup', point(cache.x + offset, cache.y + NODE_H / 2));
+        expect(connect).toHaveBeenCalledExactlyOnceWith('api', 'new-cache');
+      } finally {
+        Object.defineProperty(document, 'elementFromPoint', {
+          configurable: true,
+          value: prior,
+        });
+      }
+    },
+  );
+});
+
 function render(props: Partial<CanvasProps> = {}) {
   visibleRef.current = safe;
   act(() =>
@@ -109,6 +224,45 @@ function render(props: Partial<CanvasProps> = {}) {
 }
 
 describe('revealing the part a panel opens on', () => {
+  it('keeps card metrics readable when an optional starter note changes the aspect ratio around floating controls', () => {
+    const cache = PRESETS.find((entry) => entry.id === 'cache-policies')!.topology;
+    room = { left: 236, top: 301, width: 1044, height: 419 };
+    const chrome = new Map([
+      ['cv-hint-idle', { left: 476, top: 301, width: 327, height: 32 }],
+      ['cv-ledger', { left: 292, top: 676, width: 398, height: 32 }],
+      ['cv-zoom', { left: 1108, top: 666, width: 160, height: 42 }],
+      ['stage-toggle', { left: 248, top: 302, width: 32, height: 32 }],
+      ['fit-problem', { left: 248, top: 342, width: 135, height: 32 }],
+    ]);
+    const toggle = document.createElement('button');
+    toggle.className = 'stage-toggle';
+    document.body.append(toggle);
+    const finding = document.createElement('div');
+    finding.className = 'fp';
+    finding.innerHTML = '<button class="fit-problem">Find the problem</button>';
+    document.body.append(finding);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.classList.contains('cv-surface'))
+        return rect({ ...SURFACE, height: 720 });
+      if (this.classList.contains('stage-safe')) return rect(room);
+      for (const [name, box] of chrome)
+        if (this.classList.contains(name)) return rect(box);
+      return rect({ left: 0, top: 0, width: 0, height: 0 });
+    });
+    render({ topology: cache, snapshot: new Engine(cache).snapshot() });
+    const camera = view();
+    expect(camera.k).toBeGreaterThanOrEqual(DETAIL_ZOOM);
+    for (const node of cache.nodes) {
+      expect(node.y * camera.k + camera.y).toBeGreaterThanOrEqual(room.top);
+      expect(node.x * camera.k + camera.x).toBeGreaterThanOrEqual(room.left);
+      expect((node.x + NODE_W) * camera.k + camera.x).toBeLessThanOrEqual(
+        room.left + room.width,
+      );
+    }
+  });
+
   it('keeps a diagram that was all on screen all on screen beside the panel', () => {
     render();
     const before = view();

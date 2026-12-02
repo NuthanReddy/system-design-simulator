@@ -222,6 +222,10 @@ const REASON_PHRASE: Record<FailureReason, string> = {
   rejected: 'refused by an open circuit breaker',
   partitioned: 'stopped by a cut connection',
   'packet-loss': 'dropped by a connection losing packets',
+  bandwidth: 'dropped because the connection bandwidth buffer was full',
+  oom: 'refused because the per-instance memory limit was exhausted',
+  'payload-too-large':
+    'refused because decompressed payloads exceeded the size guard (413)',
   'region-down': 'sent while no region was serving',
   'conn-refused': 'refused because every connection was taken',
   unauthorized: 'refused because they failed authentication',
@@ -419,11 +423,31 @@ function chipOf(view: CheckView, fresh: boolean): string {
  * met. Until the check has a reading for this design, a row shows only the
  * goal and what is happening, never a number left over from the last one.
  */
+export function ChallengeRequirements({
+  challenge,
+  nameOf,
+}: {
+  challenge: Challenge;
+  nameOf: (id: string) => string;
+}) {
+  return (
+    <ul className="chal-goals" aria-label="Fixed checked goals">
+      {challenge.goals.map((goal, index) => (
+        <li className="chal-goal" key={index}>
+          <span className="chal-goal-name">{goalName(goal, nameOf)}</span>
+          <span className="chal-goal-target">Goal: {limit(goal)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function GoalList({
   challenge,
   check,
   deciding,
   live,
+  liveMs,
   titleId,
   nameOf,
 }: {
@@ -432,6 +456,7 @@ function GoalList({
   deciding: RunResult | null;
   /** The live reading, or null when nothing is getting through. */
   live: ChallengeResult | null;
+  liveMs: number | null;
   /** The heading the list is named by. */
   titleId: string;
   nameOf: (id: string) => string;
@@ -458,7 +483,9 @@ function GoalList({
           <li key={i} className={`chal-goal ${state}`}>
             <span className="chal-goal-name">{goalName(goal, nameOf)}</span>
             <span className="num chal-goal-actual">
-              {row ? formatGoal(goal.metric, row.actual) : null}
+              {row
+                ? `${CHECK_SEEDS.length}-run check: ${formatGoal(goal.metric, row.actual)}`
+                : null}
             </span>
             <span className="chal-goal-target">Goal: {limit(goal)}</span>
             <span className="chal-goal-state">
@@ -466,7 +493,7 @@ function GoalList({
             </span>
             {nowShown ? (
               <span className="chal-goal-now">
-                Right now{' '}
+                Live now{liveMs !== null ? ` (at ${(liveMs / 1000).toFixed(0)}s)` : ''}:{' '}
                 <span className="num">{formatLive(goal.metric, now.actual)}</span>
               </span>
             ) : null}
@@ -676,6 +703,19 @@ export function ChallengePanel({
      of a run that began before the change. Said only when they do. */
   const liveOver =
     passed && liveNow !== null && liveNow.goals.some((g) => g.actual > g.goal.max);
+  const liveUnder =
+    deciding !== null &&
+    liveNow !== null &&
+    deciding.goals.some(
+      (row) =>
+        !row.met &&
+        liveNow.goals.some(
+          (now) =>
+            now.goal.metric === row.goal.metric &&
+            now.goal.route === row.goal.route &&
+            now.actual <= row.goal.max,
+        ),
+    );
   const settling =
     liveOver &&
     liveMs !== null &&
@@ -730,9 +770,11 @@ export function ChallengePanel({
           after the reader stops, and someone who cannot see the line change
           needs to hear that it did. Polite, so it waits for whatever they
           were doing. */}
-      <p className="sr-only" role="status">
-        {line ? `${line.word}. ${line.why}` : ''}
-      </p>
+      {(shut || !line) && (
+        <p className="chal-announcement" role="status">
+          {line ? `${line.word}. ${line.why}` : ''}
+        </p>
+      )}
 
       <div id={bodyId} className="chal-body" hidden={shut}>
         <p className="chal-brief">{challenge.brief}</p>
@@ -745,19 +787,22 @@ export function ChallengePanel({
           check={check}
           deciding={deciding}
           live={liveNow}
+          liveMs={liveMs}
           titleId={goalsId}
           nameOf={nameOf}
         />
-        {liveOver ? (
+        {liveOver || liveUnder ? (
           <p className="chal-note">
-            {settling
-              ? 'Live numbers still include requests from before your change.'
-              : 'Live numbers move with the run on screen. The test runs decide the pass.'}
+            {liveMs !== null && liveMs < warmS * 1000
+              ? `The live run has not reached the ${warmS}s–${endS}s test window yet, when queues can fill and requests drop. Watch run to see the seeded check.`
+              : settling
+                ? 'Live numbers still include requests from before your change. The three seeded test runs decide pass/fail.'
+                : `Live now reflects only the last few seconds on screen. The ${CHECK_SEEDS.length} seeded ${warmS}s–${endS}s test runs decide pass/fail.`}
           </p>
         ) : null}
 
         {line ? (
-          <p ref={verdictRef} className={`chal-verdict is-${line.tone}`}>
+          <p ref={verdictRef} role="status" className={`chal-verdict is-${line.tone}`}>
             <strong className="chal-verdict-word">{line.word}.</strong> {line.why}
           </p>
         ) : (

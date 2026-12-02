@@ -65,6 +65,24 @@
    control in the middle, the readouts and the menu on the right. Grouping
    them this way rather than as one long bar is what leaves canvas visible
    between them, which is the whole point of floating over it. */
+.app-bar:has(.legacy-components-notice) {
+  flex-wrap: wrap;
+}
+
+.legacy-components-notice {
+  flex: 1 0 100%;
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  pointer-events: auto;
+}
+
 .app-island {
   display: flex;
   align-items: center;
@@ -520,7 +538,8 @@
   --bar-clear: 80px;
 
   --rail-w: 224px;
-  --ins-w: 320px;
+  --ins-max-w: 320px;
+  --ins-w: var(--ins-max-w);
   /* The strip's height is a FIXED clamp, not content-sized. As an overlay
      its height is part of the shell's geometry contract (the sentinel, the
      toggles and the ledger all need the same number), and its charts
@@ -687,6 +706,23 @@
 .stage-toggle-inspector {
   top: var(--bar-clear);
   right: var(--sp-3);
+}
+
+.app-body {
+  --canvas-chrome-left: 0px;
+  --canvas-chrome-right: 0px;
+}
+
+.app-body.has-library {
+  --canvas-chrome-left: calc(var(--rail-w) + var(--sp-3) * 2);
+}
+
+.app-body.has-inspector {
+  --canvas-chrome-right: calc(var(--ins-w) + var(--sp-3) * 2);
+}
+
+.app-body.has-traffic-controls {
+  --canvas-chrome-right: 384px;
 }
 
 /* Bottom-left, above the strip when it is open. The canvas ledger yields
@@ -1012,6 +1048,9 @@
    -------------------------------------------------------------------------- */
 
 @media (max-width: 1360px) {
+  .app-body {
+    --ins-w: min(var(--ins-max-w), 288px);
+  }
   /* A dragged size is written inline on .app-body, which outranks any rule
      in this file, so these cannot simply restate a narrower number: a rail
      dragged to 420px on a wide screen would keep all 420px here and leave
@@ -1182,6 +1221,11 @@
     left: calc(var(--rail-w) + var(--sp-3));
   }
 
+  .app-toast-dock .app-toast {
+    max-width: min(640px, max(120px, calc(100% - 320px)));
+    overflow-wrap: anywhere;
+  }
+
   .app-body.has-inspector .app-toast-dock {
     right: calc(var(--ins-w) + var(--sp-3));
   }
@@ -1198,6 +1242,10 @@
     bottom: calc(
       var(--strip-shown) + var(--sp-3) * 2 + var(--toast-row-h) + var(--sp-2)
     );
+  }
+
+  .app-body.has-traffic-controls .app-toast-dock {
+    right: calc(360px + var(--sp-3));
   }
 }
 

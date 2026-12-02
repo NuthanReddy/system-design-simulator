@@ -8,31 +8,20 @@ import { PRESETS, makeNode } from '../sim/presets';
 import { challengeById } from '../sim/challenges';
 import type { Topology } from '../sim/types';
 import { PATH_KEY } from './pathProgress';
-
-/**
- * The path mounted in the whole app, opened from the menu and from the
- * examples dialog with real presses, because what it promises is about the
- * app around it: a step loads through the same handlers as the gallery and
- * the picker, and what is done is read from the same stores.
- */
+import { TOUR_KEY } from './tourSteps';
+import { getUnifiedCatalog } from './unified-catalog';
 
 class FakePointerEvent extends MouseEvent {
-  pointerId: number;
+  pointerId = 1;
   pointerType: string;
-  isPrimary: boolean;
-  constructor(
-    type: string,
-    init: MouseEventInit & { pointerId?: number; pointerType?: string } = {},
-  ) {
+  isPrimary = true;
+  constructor(type: string, init: MouseEventInit & { pointerType?: string } = {}) {
     super(type, init);
-    this.pointerId = init.pointerId ?? 1;
     this.pointerType = init.pointerType ?? 'mouse';
-    this.isPrimary = true;
   }
 }
 
 const SESSION_KEY = 'breakscale.session.v1';
-
 function ownDesign(): Topology {
   const client = { ...makeNode('client', 0, 0), id: 'mine-client', label: 'My client' };
   const svc = { ...makeNode('service', 240, 0), id: 'mine-svc', label: 'My service' };
@@ -41,23 +30,17 @@ function ownDesign(): Topology {
     edges: [{ id: 'mine-client->mine-svc', from: client.id, to: svc.id, weight: 1 }],
   };
 }
-
 let container: HTMLDivElement;
 let root: Root;
-
 function mount(): void {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   act(() => root.render(<App />));
 }
-
-function advance(ms: number): void {
-  act(() => {
-    vi.advanceTimersByTime(ms);
-  });
+function advance(ms = 400): void {
+  act(() => vi.advanceTimersByTime(ms));
 }
-
 function press(el: Element, pointerType = 'mouse'): void {
   const at = { bubbles: true, cancelable: true, button: 0, clientX: 5, clientY: 5 };
   act(() => {
@@ -74,29 +57,37 @@ function press(el: Element, pointerType = 'mouse'): void {
     el.dispatchEvent(new MouseEvent('click', { ...at, buttons: 0, detail: 1 }));
   });
 }
-
 function must(name: string, scope: ParentNode = document): HTMLElement {
-  const el = [...scope.querySelectorAll<HTMLElement>('button')].find(
-    (b) => b.getAttribute('aria-label') === name || b.textContent?.trim() === name,
+  const el = [...scope.querySelectorAll<HTMLElement>('button, a')].find(
+    (button) =>
+      !button.closest('.app[aria-hidden="true"]') &&
+      (button.getAttribute('aria-label') === name ||
+        button.textContent?.trim() === name),
   );
   if (!el) throw new Error(`no control named ${name}`);
   return el;
 }
-
-const dialog = () =>
-  document.querySelector<HTMLElement>('[aria-labelledby="lp-title"]');
-
+const library = () =>
+  document.querySelector<HTMLElement>('.root-learn[data-collection="paths"]');
+const runtime = () => document.querySelector<HTMLElement>('.learn-runtime-host');
 function openPath(): HTMLElement {
-  press(must('Menu'));
-  press(must('Learning path'));
-  const d = dialog();
-  if (!d) throw new Error('no learning path dialog');
-  return d;
+  press(must('Learn'));
+  press(must('Learning paths'));
+  const panel = library();
+  if (!panel) throw new Error('no learning paths library');
+  return panel;
 }
-
-const canvasIds = () =>
-  [...document.querySelectorAll('[data-hit="node"]')].map((n) =>
-    n.getAttribute('data-id'),
+function selectTrack(index = 0): HTMLElement {
+  const tracks = getUnifiedCatalog().filter((item) => item.kind === 'path');
+  const button = library()!.querySelector<HTMLElement>(
+    `[data-lesson="${tracks[index]!.id}"]`,
+  )!;
+  press(button);
+  return library()!;
+}
+const canvasIds = (scope: ParentNode = document) =>
+  [...scope.querySelectorAll('[data-hit="node"]')].map((node) =>
+    node.getAttribute('data-id'),
   );
 
 beforeEach(() => {
@@ -109,13 +100,13 @@ beforeEach(() => {
     vi.fn(() => Promise.reject(new Error('offline'))),
   );
   localStorage.clear();
+  localStorage.setItem(TOUR_KEY, '1');
   window.history.replaceState(null, '', '/');
   localStorage.setItem(
     SESSION_KEY,
     JSON.stringify({ topology: ownDesign(), rps: 50, presetId: null }),
   );
 });
-
 afterEach(() => {
   if (container?.isConnected) {
     act(() => root.unmount());
@@ -127,86 +118,85 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const undo = () => must('Undo') as HTMLButtonElement;
-
-/** The row for a step, by its name. */
-function row(name: string, scope: ParentNode): HTMLElement {
-  const li = [...scope.querySelectorAll<HTMLElement>('li.lp-step')].find(
-    (r) => r.querySelector('.lp-step-title')?.textContent === name,
-  );
-  if (!li) throw new Error(`no row for ${name}`);
-  return li;
-}
-
-describe('the learning path', () => {
-  it('opens from the menu with focus on the step to do next', () => {
+describe('the unified learning paths', () => {
+  it('opens from the Learn destination with the paths collection selected', () => {
     mount();
-    const d = openPath();
-    expect(document.activeElement?.textContent).toBe('Start Single server');
-    expect(d.querySelector('.ex-sub')?.textContent).toBe(
-      'Every example, challenge and real outage, in an order that builds up.',
+    openPath();
+    expect(must('Learning paths').getAttribute('aria-selected')).toBe('true');
+    expect(new URL(window.location.href).searchParams.get('collection')).toBe('paths');
+    expect(library()!.querySelectorAll('[data-lesson]').length).toBe(
+      getUnifiedCatalog().filter((item) => item.kind === 'path').length,
     );
-    expect(d.querySelector('.lp-progress')?.textContent).toBe('0 of 51 done');
-    // How it counts sits with the step, in words.
-    expect(d.querySelector('.lp-next-rule')?.textContent).toBe(
-      'A short task opens with it. It counts as done once you finish the task.',
-    );
-    expect(d.querySelector('.lp-rule')).toBeNull();
-    expect(d.querySelectorAll('.btn-primary')).toHaveLength(1);
+    expect(document.querySelector('[aria-labelledby="lp-title"]')).toBeNull();
   });
 
-  it('gives every step one button, named for what it does to which step', () => {
+  it('gives every ordered step a descriptive action and its learning goal', () => {
     mount();
-    const d = openPath();
-    const rows = [...d.querySelectorAll('li.lp-step')];
-    expect(rows).toHaveLength(51);
-    rows.forEach((r, i) => {
-      const buttons = r.querySelectorAll('button');
-      expect(buttons).toHaveLength(1);
-      const name = r.querySelector('.lp-step-title')!.textContent;
-      expect(buttons[0]!.getAttribute('aria-label')).toBe(
-        `Start step ${i + 1}, ${name}`,
-      );
-      expect(buttons[0]!.textContent).toBe('Start');
-    });
-    // The second step, by the name a screen reader hears.
-    expect(must('Start step 2, Load balanced', d)).toBeTruthy();
+    openPath();
+    const tracks = getUnifiedCatalog().filter((item) => item.kind === 'path');
+    let count = 0;
+    for (let index = 0; index < tracks.length; index += 1) {
+      selectTrack(index);
+      const rows = [...library()!.querySelectorAll('.root-learn-outline li')];
+      expect(rows).toHaveLength(tracks[index]!.steps!.length);
+      rows.forEach((row, stepIndex) => {
+        const step = tracks[index]!.steps![stepIndex]!;
+        expect(row.querySelectorAll('button')).toHaveLength(1);
+        expect(row.querySelector('button')!.textContent).toContain(`: ${step.title}`);
+        expect(row.querySelector('p')!.textContent).toBe(step.summary);
+      });
+      count += rows.length;
+    }
+    expect(count).toBe(51);
   });
 
-  it('loads an example step in place of the design, with undo', () => {
+  it('opens an example in an isolated runtime without replacing the reader design', () => {
     mount();
+    openPath();
+    press(must('Open guided experiment: Load balanced', selectTrack()));
+    advance();
+    const lb = PRESETS.find((preset) => preset.id === 'load-balanced')!;
+    expect(canvasIds(runtime()!)).toEqual(lb.topology.nodes.map((node) => node.id));
+    expect(new URL(window.location.href).searchParams.get('runtimeItem')).toBe(
+      'example:load-balanced',
+    );
+    expect(JSON.parse(localStorage.getItem(SESSION_KEY)!).topology).toEqual(
+      ownDesign(),
+    );
+    press(must('Back to path'));
+    advance();
+    press(must('Close', library()!.closest('[role="dialog"]')!));
+    advance();
+    expect(runtime()).toBeNull();
     expect(canvasIds()).toEqual(['mine-client', 'mine-svc']);
-    const d = openPath();
-    press(must('Start step 2, Load balanced', d));
-    advance(400);
-    const lb = PRESETS.find((p) => p.id === 'load-balanced')!;
-    expect(canvasIds()).toEqual(lb.topology.nodes.map((n) => n.id));
-    expect(dialog()).toBeNull();
-    expect(undo().disabled).toBe(false);
   });
 
-  it('starts a challenge step as the picker does', () => {
+  it('starts a challenge step with its real brief', () => {
     mount();
-    const d = openPath();
-    press(must('Start step 3, Hold the line', d));
-    advance(400);
-    expect(dialog()).toBeNull();
-    expect(document.querySelector('section.chal')?.textContent).toContain(
+    openPath();
+    press(must('Start challenge: Hold the line', selectTrack()));
+    advance();
+    expect(runtime()!.querySelector('section.chal')?.textContent).toContain(
       'Hold the line',
     );
+    expect(new URL(window.location.href).searchParams.get('runtimeItem')).toBe(
+      'challenge:hold-the-line',
+    );
   });
 
-  it('starts the next step from the Up next box', () => {
+  it('starts the first incomplete step from Start path', () => {
     mount();
-    const d = openPath();
-    press(must('Start Single server', d));
-    advance(400);
-    expect(dialog()).toBeNull();
-    const single = PRESETS.find((p) => p.id === 'single-server')!;
-    expect(canvasIds()).toEqual(single.topology.nodes.map((n) => n.id));
+    openPath();
+    press(must('Start path', selectTrack()));
+    advance();
+    expect(canvasIds(runtime()!)).toEqual(
+      PRESETS.find((preset) => preset.id === 'single-server')!.topology.nodes.map(
+        (node) => node.id,
+      ),
+    );
   });
 
-  it('shows what is done from both stores, as words that are not buttons', () => {
+  it('reads completion from both stores without making status words buttons', () => {
     localStorage.setItem(PATH_KEY, JSON.stringify({ explored: ['single-server'] }));
     localStorage.setItem(
       CHALLENGES_KEY,
@@ -223,122 +213,91 @@ describe('the learning path', () => {
       }),
     );
     mount();
-    const d = openPath();
-    expect(d.querySelector('.lp-progress')?.textContent).toBe('2 of 51 done');
-    const first = d.querySelector('section.lp-track')!;
-    expect(first.querySelector('.lp-track-count')?.textContent).toBe('2 of 4 done');
-    const badges = [...first.querySelectorAll('.lp-badge')].map((s) => s.textContent);
-    expect(badges).toEqual(['Done', 'Done']);
-    for (const b of d.querySelectorAll('.lp-badge')) {
-      expect(b.tagName).toBe('SPAN');
-      expect(b.closest('button')).toBeNull();
-    }
-    const verbs = [...first.querySelectorAll('li.lp-step button')].map(
-      (b) => b.textContent,
-    );
-    expect(verbs).toEqual(['Again', 'Start', 'Open', 'Start']);
-    expect(document.activeElement?.textContent).toBe('Start Load balanced');
+    openPath();
+    const panel = selectTrack();
+    const rows = [...panel.querySelectorAll('.root-learn-outline li')];
+    expect(rows.map((row) => row.querySelector('small')?.textContent)).toEqual([
+      'Complete',
+      'Not started',
+      'Complete',
+      'Not started',
+    ]);
+    for (const status of panel.querySelectorAll('.root-learn-outline small'))
+      expect(status.closest('button')).toBeNull();
+    expect(panel.textContent).toContain('2/4 steps complete');
+    expect(must('Resume path', panel)).toBeTruthy();
   });
 
-  it('reloads a done example fresh from Again', () => {
+  it('resumes at the next incomplete step instead of replaying the completed example', () => {
     localStorage.setItem(PATH_KEY, JSON.stringify({ explored: ['single-server'] }));
     mount();
-    expect(undo().disabled).toBe(true);
-    const d = openPath();
-    press(must('Do step 1 again, Single server', d));
-    advance(400);
-    expect(dialog()).toBeNull();
-    const single = PRESETS.find((p) => p.id === 'single-server')!;
-    expect(canvasIds()).toEqual(single.topology.nodes.map((n) => n.id));
-    expect(undo().disabled).toBe(false);
-  });
-
-  it('continues the step already open without loading it again', () => {
-    localStorage.clear();
-    mount();
-    const before = canvasIds();
-    expect(undo().disabled).toBe(true);
-    const d = openPath();
-    // The first visit opens the first example: the path says so, once.
-    const current = row('Single server', d);
-    expect(current.getAttribute('aria-current')).toBe('step');
-    expect(current.querySelector('.lp-badge')?.textContent).toBe('Current');
-    expect(d.querySelectorAll('.lp-badge[data-badge="current"]')).toHaveLength(1);
-    expect(document.activeElement?.textContent).toBe('Continue Single server');
-    expect(d.querySelector('.lp-next-where')?.textContent).toBe(
-      'It is open behind this dialog.',
-    );
-    press(must('Continue step 1, Single server', d));
-    advance(400);
-    expect(dialog()).toBeNull();
-    expect(canvasIds()).toEqual(before);
-    expect(undo().disabled).toBe(true);
-    expect(document.querySelector('.app-toast')).toBeNull();
-  });
-
-  it('continues from the Up next box without loading it again', () => {
-    localStorage.clear();
-    mount();
-    const d = openPath();
-    press(must('Continue Single server', d));
-    advance(400);
-    expect(dialog()).toBeNull();
-    expect(undo().disabled).toBe(true);
-    expect(document.querySelector('.app-toast')).toBeNull();
-  });
-
-  it('continues a brief on the canvas, keeping its attempt', () => {
-    mount();
-    press(must('Start step 3, Hold the line', openPath()));
-    advance(400);
-    const ids = canvasIds();
-    const d = openPath();
-    expect(row('Hold the line', d).querySelector('.lp-badge')?.textContent).toBe(
-      'Current',
-    );
-    press(must('Continue step 3, Hold the line', d));
-    advance(400);
-    expect(dialog()).toBeNull();
-    expect(canvasIds()).toEqual(ids);
-    expect(document.querySelector('section.chal')?.textContent).toContain(
-      'Hold the line',
-    );
-  });
-
-  it('closes on Escape and gives focus back to the menu button', () => {
-    mount();
-    const menu = must('Menu');
-    // A synthetic press does not move focus the way a real one does.
-    act(() => menu.focus());
     openPath();
-    act(() => {
+    press(must('Resume path', selectTrack()));
+    advance();
+    expect(new URL(window.location.href).searchParams.get('runtimeItem')).toBe(
+      'example:load-balanced',
+    );
+    expect(
+      runtime()!.querySelector('[data-hit="node"][data-kind="lb"]'),
+    ).not.toBeNull();
+  });
+
+  it('can replay a completed example without erasing its recorded completion', () => {
+    localStorage.setItem(PATH_KEY, JSON.stringify({ explored: ['single-server'] }));
+    mount();
+    openPath();
+    press(must('Open guided experiment: Single server', selectTrack()));
+    advance();
+    expect(
+      runtime()!.querySelector('[data-hit="node"][data-kind="db"]'),
+    ).not.toBeNull();
+    expect(JSON.parse(localStorage.getItem(PATH_KEY)!)).toEqual({
+      explored: ['single-server'],
+    });
+  });
+
+  it('returns from a runtime to the selected path', () => {
+    mount();
+    openPath();
+    press(must('Start challenge: Hold the line', selectTrack()));
+    advance();
+    press(must('Back to path'));
+    advance();
+    expect(runtime()).toBeNull();
+    expect(must('Start challenge: Hold the line', library()!)).toBeTruthy();
+    expect(
+      library()!
+        .querySelector('[data-lesson][aria-current="true"]')
+        ?.getAttribute('data-lesson'),
+    ).toBe('path:bottlenecks');
+  });
+
+  it('closes the library on Escape and returns focus to Learn', () => {
+    mount();
+    const learn = must('Learn');
+    act(() => learn.focus());
+    openPath();
+    act(() =>
       document.activeElement?.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
-    });
-    advance(400);
-    expect(dialog()).toBeNull();
-    expect(document.activeElement).toBe(menu);
-  });
-
-  it('opens from the examples dialog too', () => {
-    mount();
-    press(must('Menu'));
-    press(must('Examples'));
-    press(
-      must('Learning path', document.querySelector('[aria-labelledby="ex-title"]')!),
+      ),
     );
-    advance(400);
-    expect(dialog()).not.toBeNull();
-    expect(document.querySelector('[aria-labelledby="ex-title"]')).toBeNull();
+    advance();
+    expect(document.querySelector('[aria-label="Learn workspace"]')).toBeNull();
+    expect(document.activeElement).toBe(learn);
+    expect(canvasIds()).toEqual(['mine-client', 'mine-svc']);
   });
 
-  it('works with a finger', () => {
+  it('starts an ordered experiment with a finger', () => {
     mount();
-    const d = openPath();
-    press(must('Start step 2, Load balanced', d), 'touch');
-    advance(400);
-    const lb = PRESETS.find((p) => p.id === 'load-balanced')!;
-    expect(canvasIds()).toEqual(lb.topology.nodes.map((n) => n.id));
+    openPath();
+    press(must('Open guided experiment: Load balanced', selectTrack()), 'touch');
+    advance();
+    expect(
+      runtime()!.querySelector('[data-hit="node"][data-kind="lb"]'),
+    ).not.toBeNull();
+    expect(JSON.parse(localStorage.getItem(SESSION_KEY)!).topology).toEqual(
+      ownDesign(),
+    );
   });
 });

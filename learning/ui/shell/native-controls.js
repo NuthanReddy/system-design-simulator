@@ -39,7 +39,7 @@ export function scenarioControls(context, budget, catalog) {
     try {
       const input = read(), req = input.requirements;
       peak.value = req.peakRps ?? '';
-      budget.value = req.budgetPerMonth ?? '';
+      if (budget) budget.value = req.budgetPerMonth ?? '';
       const ids = Object.keys(req.mix).filter(id => id !== 'attack' && catalog.requestById.has(id));
       if (signature !== ids.join('|')) {
         signature = ids.join('|'); fields = []; clear(rows);
@@ -70,7 +70,7 @@ export function scenarioControls(context, budget, catalog) {
     } catch (e) { status.textContent = e.message; }
   }
   peak.addEventListener('input', () => patch(req => { req.peakRps = numberValue(peak); }));
-  budget.addEventListener('input', () => patch(req => { req.budgetPerMonth = numberValue(budget); }));
+  budget?.addEventListener('input', () => patch(req => { req.budgetPerMonth = numberValue(budget); }));
   context.addEventListener('input', refresh);
   refresh();
   return host;

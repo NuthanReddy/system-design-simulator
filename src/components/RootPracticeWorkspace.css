@@ -1,0 +1,68 @@
+.root-practice-workspace { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; overflow:auto; color:var(--text); background:var(--bg); padding:calc(var(--bar-clear, 0px) + 20px) 20px 20px; gap:16px; }
+.root-practice-workspace h2 { font-size:22px; margin:0 0 8px; }
+.root-practice-workspace h3 { font-size:16px; margin:20px 0 8px; }
+.root-practice-workspace h4 { font-size:14px; margin:16px 0 8px; }
+.root-practice-workspace p { max-width:72ch; margin:8px 0; color:var(--text-dim); }
+.root-practice-workspace [role=alert] { color:var(--danger, var(--text)); }
+.root-practice-context { flex:none; }
+.root-practice-design { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:20px; flex:1; min-height:400px; }
+.root-practice-graph-pane { min-width:0; display:flex; flex-direction:column; }
+.root-practice-view-controls { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+.root-practice-view-controls button { min-height:36px; }
+.root-practice-graph { display:block; width:100%; flex:1; min-height:320px; background:var(--surface); border:1px solid var(--line); border-radius:8px; touch-action:none; user-select:none; }
+.root-practice-graph rect { fill:var(--surface); stroke:var(--line); stroke-width:2; }
+.root-practice-graph .native-hit-target { fill:transparent; stroke:none; }
+.root-practice-graph .is-selected rect:not(.native-hit-target),.root-practice-graph g[role=button]:focus-visible rect:not(.native-hit-target) { stroke:var(--accent); stroke-width:3; }
+.root-practice-graph g[role=button] { cursor:grab; outline:none; }
+.root-practice-graph g[role=button]:active { cursor:grabbing; }
+.root-practice-graph text { fill:var(--text); font:550 14px var(--sans, sans-serif); pointer-events:none; }
+.root-practice-graph .node-detail { fill:var(--text-dim); font-size:11px; }
+.root-practice-graph line { stroke:var(--text-dim); stroke-width:2; }
+.root-practice-graph marker path { fill:var(--text-dim); }
+.root-practice-graph .is-side-link { stroke-dasharray:5 4; }
+.root-practice-editor { min-width:0; overflow:auto; }
+.root-practice-editor fieldset { border:0; padding:0; margin:0 0 20px; min-width:0; }
+.root-practice-editor legend { font-weight:650; margin-bottom:12px; }
+.root-practice-editor label { display:flex; flex-direction:column; gap:4px; margin:8px 0 12px; color:var(--text-dim); font-size:12px; }
+.root-practice-editor .field { width:100%; min-width:0; min-height:36px; }
+.root-practice-editor .root-practice-checkbox { flex-direction:row; align-items:center; min-height:36px; }
+.root-practice-editor button { min-height:36px; }
+.root-practice-link { display:flex; justify-content:space-between; gap:8px; align-items:center; margin:8px 0; font-size:12px; }
+.root-practice-link span { overflow-wrap:anywhere; }
+.root-practice-requirements,.root-practice-evaluate { max-width:1000px; }
+.root-practice-requirements > div { display:grid; grid-template-columns:1fr 1fr; gap:28px; }
+.root-practice-workspace ul { padding-left:20px; line-height:1.6; }
+.root-practice-rate { display:flex; flex-wrap:wrap; gap:28px; margin:8px 0; }
+.root-practice-rate dt { color:var(--text-dim); font-size:12px; }
+.root-practice-rate dd { margin:4px 0; font:550 14px var(--mono); }
+.root-practice-evaluate table { width:100%; border-collapse:collapse; text-align:left; font-size:12px; }
+.root-practice-evaluate caption { text-align:left; font-weight:650; margin:16px 0 8px; }
+.root-practice-evaluate td,.root-practice-evaluate th { padding:12px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+.root-practice-evaluate > table th:last-child,.root-practice-evaluate > table td:last-child { white-space:nowrap; }
+.root-practice-evaluate details { margin:16px 0; }
+.root-practice-evaluate summary { cursor:pointer; min-height:36px; }
+.root-practice-day-chart { margin:28px 0; }
+.root-practice-day-chart figcaption { font-weight:650; margin-bottom:12px; }
+.root-practice-day-chart svg { width:100%; background:var(--surface); border:1px solid var(--line); border-radius:8px; }
+.root-practice-day-chart polyline { fill:none; stroke-width:2; }
+.root-practice-day-chart .offered { stroke:var(--text-dim); stroke-dasharray:5 4; }
+.root-practice-day-chart .successful { stroke:var(--accent); }
+.root-practice-day-chart line { stroke:var(--line); }
+.root-practice-day-chart text { fill:var(--text-dim); font-size:12px; }
+.root-practice-return { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-top:auto; border-top:1px solid var(--line); padding-top:16px; }
+.root-practice-return span { color:var(--text-dim); font-size:12px; }
+.root-practice-license { font-size:12px; }
+.root-practice-license summary { cursor:pointer; min-height:36px; }
+.root-practice-license pre { font:inherit; white-space:pre-wrap; max-width:72ch; }
+.root-diagnostic-question { width:100%; max-width:860px; }
+.root-diagnostic-question label { display:flex; flex-direction:column; gap:8px; }
+.root-diagnostic-question .field { width:100%; min-height:44px; }
+.root-diagnostic-question [role=group] { display:grid; gap:12px; margin:16px 0; }
+.root-diagnostic-question button { min-height:44px; text-align:left; white-space:normal; }
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .root-practice-workspace { padding:calc(var(--bar-clear, 0px) + 12px) 12px 12px; }
+  .root-practice-design { grid-template-columns:minmax(0,1fr); gap:16px; }
+  .root-practice-requirements > div { grid-template-columns:minmax(0,1fr); gap:8px; }
+  .root-practice-editor .field,.root-practice-editor button,.root-practice-return button,.root-practice-view-controls button { min-height:44px; }
+  .root-practice-evaluate th,.root-practice-evaluate td { padding:8px 4px; overflow-wrap:anywhere; }
+}

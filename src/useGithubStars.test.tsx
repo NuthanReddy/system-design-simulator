@@ -44,6 +44,7 @@ beforeEach(() => {
     true;
   localStorage.clear();
   shown = null;
+  vi.stubGlobal('location', { hostname: 'simulator.example' });
 });
 
 afterEach(() => {
@@ -52,6 +53,20 @@ afterEach(() => {
 });
 
 describe('useGithubStars', () => {
+  it.each(['localhost', '127.0.0.1', '127.0.1.1', '[::1]'])(
+    'does not fetch on loopback %s and preserves a stale cached count',
+    async (hostname) => {
+      vi.stubGlobal('location', { hostname });
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      localStorage.setItem('bs-stars', JSON.stringify({ count: 42, fetchedAt: 0 }));
+      await mount();
+      expect(shown).toBe(42);
+      expect(fetchMock).not.toHaveBeenCalled();
+      unmount();
+      expect(failedRecently(Date.now())).toBe(false);
+    },
+  );
   it('does not ask again within the hour after a refusal', async () => {
     const fetchMock = vi.fn(() => Promise.resolve({ ok: false, json: () => null }));
     vi.stubGlobal('fetch', fetchMock);

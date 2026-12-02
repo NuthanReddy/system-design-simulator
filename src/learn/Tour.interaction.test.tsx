@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import App from '../App';
 import { PATH_KEY } from './pathProgress';
 import { TOUR_KEY } from './tourSteps';
+import { PRESETS } from '../sim/presets';
 
 /**
  * The tour mounted in the whole app on a first visit, driven with real
@@ -29,11 +30,35 @@ class FakePointerEvent extends MouseEvent {
 let container: HTMLDivElement;
 let root: Root;
 
-function mount(): void {
+function mount(learning = true, integrated = false): void {
+  if (integrated)
+    window.history.replaceState(
+      null,
+      '',
+      '/?activity=simulator&runtimeItem=example:single-server',
+    );
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => root.render(<App />));
+  const preset = PRESETS.find((entry) => entry.id === 'single-server')!;
+  act(() =>
+    root.render(
+      learning && !integrated ? (
+        <App
+          activity={{
+            topology: structuredClone(preset.topology),
+            presetId: preset.id,
+            challengeId: null,
+            title: 'Learning path · ungraded experiment',
+            onBack: vi.fn(),
+            onReturn: vi.fn(),
+          }}
+        />
+      ) : (
+        <App />
+      ),
+    ),
+  );
 }
 
 function press(el: Element, pointerType = 'mouse'): void {
@@ -54,16 +79,23 @@ function press(el: Element, pointerType = 'mouse'): void {
 }
 
 function button(name: string): HTMLElement {
-  const el = [...document.querySelectorAll<HTMLElement>('button')].find(
-    (b) => b.textContent?.trim() === name || b.getAttribute('aria-label') === name,
+  const el = [
+    ...document.querySelectorAll<HTMLElement>('.tour-card button'),
+    ...document.querySelectorAll<HTMLElement>('button, a'),
+  ].find(
+    (b) =>
+      !b.closest('.app[aria-hidden="true"]') &&
+      (b.textContent?.trim() === name || b.getAttribute('aria-label') === name),
   );
   if (!el) throw new Error(`no button ${name}`);
   return el;
 }
 
 const card = () => document.querySelector<HTMLElement>('.tour-card');
-const slider = () =>
-  document.querySelector<HTMLInputElement>('.traffic-load input[type="range"]');
+const offeredLoad = () =>
+  document
+    .querySelector<HTMLElement>('.toolbar-load-picker summary')
+    ?.getAttribute('aria-label');
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -90,6 +122,13 @@ afterEach(() => {
 });
 
 describe('the first-visit tour', () => {
+  it('does not assign a tour or task on a fresh Experiment freely canvas', () => {
+    mount(false);
+    expect(card()).toBeNull();
+    expect(
+      document.querySelector('.task-card, .task-chip, [data-tour-ring]'),
+    ).toBeNull();
+  });
   it('opens on a first visit with focus on it and a ring on the load', () => {
     mount();
     const c = card();
@@ -107,30 +146,31 @@ describe('the first-visit tour', () => {
       'breakscale.session.v1',
       JSON.stringify({ topology: { nodes: [], edges: [] }, rps: 50, presetId: null }),
     );
-    mount();
+    mount(false);
     expect(card()).toBeNull();
   });
 
   it('does not open inside a challenge', () => {
     window.history.replaceState(null, '', '/?challenge=hold-the-line');
-    mount();
+    mount(false);
     expect(document.querySelector('section.chal')).not.toBeNull();
     expect(card()).toBeNull();
   });
 
-  it('sets the load it asks for through the real slider path', () => {
+  it('sets the load it asks for through the shared offered-load path', () => {
     mount();
-    expect(slider()?.getAttribute('aria-valuetext')).toBe('50 requests per second');
+    expect(offeredLoad()).toBe('Edit offered load: 50 requests per second');
     press(button('Set it to 300'), 'touch');
-    expect(slider()?.getAttribute('aria-valuetext')).toBe('300 requests per second');
+    expect(offeredLoad()).toBe('Edit offered load: 300 requests per second');
     // Undo takes it back, so the tour's change is an ordinary one.
     press(button('Undo'));
-    expect(slider()?.getAttribute('aria-valuetext')).toBe('50 requests per second');
+    expect(offeredLoad()).toBe('Edit offered load: 50 requests per second');
   });
 
   it('walks load, break, fix and done on the running engine', () => {
     mount();
     press(button('Set it to 300'), 'touch');
+    press(button('Simulate'), 'touch');
     const title = () => document.getElementById('tour-title')?.textContent;
     for (let i = 0; i < 100 && title() !== 'Database filled up'; i += 1) {
       act(() => {
@@ -194,6 +234,47 @@ describe('the first-visit tour', () => {
     expect(card()).toBeNull();
   });
 
+  it('steps learning coaches aside for a retained review and restores them in Simulate', () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    localStorage.setItem(
+      'system-design-simulator.run-goals.v1',
+      JSON.stringify({
+        version: 1,
+        goals: { p99Ms: 1000, maxErrorPct: 1, durationS: 1 },
+      }),
+    );
+    mount();
+    press(button('Skip tour'), 'touch');
+    const taskChip = document.querySelector<HTMLElement>('.task-chip');
+    if (taskChip) press(taskChip);
+    expect(document.querySelector('.task-card')).not.toBeNull();
+    press(button('Experiment'), 'touch');
+    press(button('Run experiment'), 'touch');
+    act(() => vi.advanceTimersByTime(1600));
+    expect(document.querySelector('[aria-label="Evaluate"]')).not.toBeNull();
+    expect(document.querySelector('.app.is-reviewing')).not.toBeNull();
+    expect(document.querySelector('.run-stages__actions')).toBeNull();
+    expect(document.querySelector('.task-card')).toBeNull();
+    expect(
+      document.querySelector<HTMLElement>('[data-chrome="preview-coaches"]')?.hidden,
+    ).toBe(true);
+    press(button('Edit in Simulate'), 'touch');
+    expect(document.querySelector('.app.is-reviewing')).toBeNull();
+    expect(button('Experiment')).not.toBeNull();
+    expect(document.querySelector('.task-card')).not.toBeNull();
+    expect(
+      document.querySelector<HTMLElement>('[data-chrome="preview-coaches"]')?.hidden,
+    ).toBe(false);
+    expect(localStorage.getItem(TOUR_KEY)).toBe('1');
+  });
+
   it('skips on Escape from the card', () => {
     mount();
     act(() => {
@@ -206,14 +287,14 @@ describe('the first-visit tour', () => {
   });
 
   it('ends for good when another example is loaded', () => {
-    mount();
-    press(button('Menu'));
+    mount(true, true);
     press(button('Examples'));
     const lb = [...document.querySelectorAll<HTMLElement>('button')].find((b) =>
       b.textContent?.includes('Load balanced'),
     );
     if (!lb) throw new Error('no Load balanced card');
     press(lb);
+    press(button('Start in Simulator'));
     act(() => {
       vi.advanceTimersByTime(400);
     });
@@ -222,28 +303,37 @@ describe('the first-visit tour', () => {
   });
 });
 
-describe('the load slider from the keyboard', () => {
-  it('moves on every arrow press, both ways', () => {
+describe('the offered-load picker from the keyboard', () => {
+  it('commits repeated edits in both directions with Enter', () => {
     localStorage.setItem(TOUR_KEY, '1');
     mount();
-    const s = slider();
-    if (!s) throw new Error('no slider');
-    const key = (k: string) =>
-      act(() => {
-        s.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
-      });
     const seen: string[] = [];
-    for (let i = 0; i < 3; i += 1) {
-      key('ArrowRight');
-      seen.push(s.getAttribute('aria-valuetext') ?? '');
+    for (const value of ['55', '60', '65', '60']) {
+      const picker =
+        document.querySelector<HTMLDetailsElement>('.toolbar-load-picker')!;
+      press(picker.querySelector('summary')!);
+      const input = picker.querySelector('input')!;
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() =>
+        input.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        ),
+      );
+      seen.push(offeredLoad() ?? '');
+      expect(picker.open).toBe(false);
+      expect(document.activeElement).toBe(picker.querySelector('summary'));
     }
-    key('ArrowLeft');
-    seen.push(s.getAttribute('aria-valuetext') ?? '');
     expect(seen).toEqual([
-      '55 requests per second',
-      '60 requests per second',
-      '65 requests per second',
-      '60 requests per second',
+      'Edit offered load: 55 requests per second',
+      'Edit offered load: 60 requests per second',
+      'Edit offered load: 65 requests per second',
+      'Edit offered load: 60 requests per second',
     ]);
   });
 });

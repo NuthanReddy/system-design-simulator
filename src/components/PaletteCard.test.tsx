@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { Palette } from './Palette';
 import { setGlossaryNavigate } from './Tooltip';
 import type { NodeKind } from '../sim/types';
+import { CREATION_GROUPS } from './creationKinds';
 
 /**
  * The palette's "what is this?" card, driven with real pointer sequences:
@@ -39,7 +40,6 @@ beforeEach(() => {
   root = createRoot(container);
   onAdd = vi.fn<(kind: NodeKind) => void>();
   act(() => root.render(<Palette onAdd={onAdd} />));
-  act(() => container.querySelector<HTMLButtonElement>('.pal-catalog-toggle')!.click());
 });
 
 afterEach(() => {
@@ -83,10 +83,60 @@ function press(el: Element, pointerType: string, holdMs = 0): void {
 }
 
 describe('the palette card', () => {
-  it('offers a short common list while search and the full list retain every kind', () => {
-    const toggle = container.querySelector<HTMLButtonElement>('.pal-catalog-toggle')!;
-    act(() => toggle.click());
-    expect(container.querySelectorAll('.pal-row[data-kind]')).toHaveLength(8);
+  it('restores every catalog kind after clearing search and after remount, excluding annotations from the count', () => {
+    const expected = CREATION_GROUPS.flatMap((group) => group.kinds);
+    act(() => root.render(<Palette onAdd={onAdd} onAddAnnotation={() => {}} />));
+    expect(container.querySelectorAll('.pal-row[data-kind]')).toHaveLength(
+      expected.length,
+    );
+    expect(
+      container.querySelectorAll(
+        '.pal-row[data-row="note"], .pal-row[data-row="section"]',
+      ),
+    ).toHaveLength(2);
+    expect(container.querySelector('.pal-heading-count')?.textContent).toBe(
+      String(expected.length),
+    );
+    const input = container.querySelector<HTMLInputElement>(
+      '[aria-label="Search components"]',
+    )!;
+    const set = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!;
+    act(() => {
+      set.call(input, 'lambda');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container.querySelectorAll('.pal-row[data-kind]')).toHaveLength(1);
+    expect(row('lambda')).not.toBeNull();
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Clear search"]')!
+        .click(),
+    );
+    expect(container.querySelectorAll('.pal-row[data-kind]')).toHaveLength(
+      expected.length,
+    );
+    press(row('lambda'), 'touch');
+    expect(onAdd).toHaveBeenCalledWith('lambda');
+    act(() => root.render(<Palette key="reopened" onAdd={onAdd} />));
+    expect(
+      [...container.querySelectorAll<HTMLButtonElement>('.pal-row[data-kind]')].map(
+        (el) => el.dataset.kind,
+      ),
+    ).toEqual(expected);
+    expect(container.querySelector('.pal-catalog-toggle')).toBeNull();
+  });
+  it('offers normal components while inspector-owned storage and policies have no creation rows', () => {
+    const expectedKinds = CREATION_GROUPS.flatMap((group) => group.kinds);
+    expect(container.querySelector('.pal-catalog-toggle')).toBeNull();
+    expect(container.querySelectorAll('.pal-row[data-kind]')).toHaveLength(
+      expectedKinds.length,
+    );
+    expect(container.querySelectorAll('.pal-row[data-kind="cdn"]')).toHaveLength(1);
+    press(row('cdn'), 'mouse');
+    expect(onAdd).toHaveBeenCalledWith('cdn');
     expect(row('cache')).not.toBeNull();
     const input = container.querySelector<HTMLInputElement>(
       '[aria-label="Search components"]',
@@ -96,41 +146,73 @@ describe('the palette card', () => {
       'value',
     )!.set!;
     act(() => {
-      set.call(input, 'sidecar');
+      set.call(input, 'cache');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(row('sidecar')).not.toBeNull();
-    press(row('sidecar'), 'mouse');
-    expect(onAdd).toHaveBeenCalledWith('sidecar');
+    expect(row('cache')).not.toBeNull();
+    press(row('cache'), 'mouse');
+    expect(onAdd).toHaveBeenCalledWith('cache');
     act(() => {
       set.call(input, '');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    act(() =>
-      container.querySelector<HTMLButtonElement>('.pal-catalog-toggle')!.click(),
-    );
     const kinds = [
       ...container.querySelectorAll<HTMLButtonElement>('.pal-row[data-kind]'),
     ].map((button) => button.dataset.kind);
-    expect(kinds).toHaveLength(33);
-    expect(new Set(kinds).size).toBe(33);
+    expect(kinds).toEqual(expectedKinds);
+    expect(new Set(kinds).size).toBe(expectedKinds.length);
+    for (const kind of [
+      'objectstore',
+      'vectordb',
+      'retryqueue',
+      'sidecar',
+      'autoscaler',
+      'region',
+      'transcoder',
+      'writebehind',
+      'shard',
+    ])
+      expect(kinds).not.toContain(kind);
     expect(container.querySelectorAll('.pal-row[tabindex="0"]')).toHaveLength(1);
+    const calls = onAdd.mock.calls.length;
+    for (const query of ['transcoder', 'write-behind', 'sharded']) {
+      act(() => {
+        set.call(input, query);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(container.querySelectorAll('.pal-row[data-kind]')).toHaveLength(0);
+    }
+    expect(onAdd).toHaveBeenCalledTimes(calls);
   });
 
   it('opens on hover after a short delay with the beginner words', () => {
-    const r = row('sidecar');
+    const r = row('cache');
     fire(r, 'pointerover', 'mouse'); // React builds pointerenter from it
     expect(card()).toBeNull();
     act(() => vi.advanceTimersByTime(450));
     const text = card()?.textContent ?? '';
-    expect(text).toContain('Sidecar proxy');
-    expect(text).toContain('Example: Envoy');
+    expect(text).toContain('Cache');
+    expect(text).toContain('Example: Redis');
     expect(text).toContain('When to use it:');
     expect(r.getAttribute('aria-describedby')).toBeTruthy();
     expect(r.getAttribute('title')).toBeNull();
     fire(r, 'pointerout', 'mouse');
     act(() => vi.advanceTimersByTime(200));
     expect(card()).toBeNull();
+  });
+
+  it('explains Service Pod intent and Worker VM intent without claiming different host scheduling', () => {
+    for (const [kind, role] of [
+      ['service', 'containerized application, with Pod replicas'],
+      ['worker', 'VM-backed background worker, with VM instances'],
+    ]) {
+      act(() => row(kind).focus());
+      expect(card()?.textContent).toContain(role);
+      expect(card()?.textContent).toContain('abstract concurrency pools');
+      expect(card()?.textContent).toContain('cross-host isolation');
+      expect(card()?.textContent).toContain('runtime behavior remains deferred');
+    }
+    expect(onAdd).not.toHaveBeenCalled();
   });
 
   it('leaves a click adding the component, and closes for it', () => {
@@ -144,13 +226,13 @@ describe('the palette card', () => {
   });
 
   it('a tap still adds, and a long press explains without adding', () => {
-    press(row('objectstore'), 'touch', 100);
+    press(row('db'), 'touch', 100);
     expect(onAdd).toHaveBeenCalledTimes(1);
     expect(card()).toBeNull();
 
-    press(row('objectstore'), 'touch', 600);
+    press(row('db'), 'touch', 600);
     expect(onAdd).toHaveBeenCalledTimes(1);
-    expect(card()?.textContent).toContain('Amazon S3');
+    expect(card()?.textContent).toContain('PostgreSQL');
 
     // The next tap is an ordinary one again.
     press(row('replica'), 'touch', 50);
@@ -169,12 +251,12 @@ describe('the palette card', () => {
   it('Learn more opens the glossary on that entry', () => {
     const go = vi.fn();
     setGlossaryNavigate(go);
-    const r = row('sidecar');
+    const r = row('cache');
     act(() => r.focus());
     const learn = card()?.querySelector('button');
     expect(learn?.textContent).toBe('Learn more');
     act(() => learn?.click());
-    expect(go).toHaveBeenCalledWith('sidecar');
+    expect(go).toHaveBeenCalledWith('cache');
     expect(document.activeElement).toBe(r);
     expect(onAdd).not.toHaveBeenCalled();
   });

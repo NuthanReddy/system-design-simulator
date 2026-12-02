@@ -39,6 +39,7 @@ import {
   /* Traffic */
   MonitorSmartphone as icClient,
   Split as icLb,
+  Network as icAnycast,
   CloudDownload as icCdn,
   Globe as icRegion,
   /* Compute */
@@ -107,6 +108,7 @@ export const KIND_ICON: Record<NodeKind, IconNode> = {
 
   /* FAN-OUT: one path dividing. The split IS the job. */
   lb: icLb,
+  anycast: icAnycast,
 
   /* COMPUTE: the rack unit with status pips. The one deliberately literal
      icon, because "a server" is the mental anchor everything else riffs on. */
@@ -239,6 +241,7 @@ export const ICON_STROKE = 2;
 export const KIND_NAME: Record<NodeKind, string> = {
   client: 'Client',
   lb: 'Load balancer',
+  anycast: 'Anycast',
   service: 'Service',
   cache: 'Cache',
   db: 'Database',
@@ -305,6 +308,7 @@ export function whatIsKind(kind: NodeKind): string {
 export const KIND_TERM: Record<NodeKind, string> = {
   client: 'client',
   lb: 'load-balancer',
+  anycast: 'anycast',
   service: 'service',
   cache: 'cache',
   db: 'database',
@@ -505,7 +509,11 @@ export interface KindGroup {
 }
 
 export const KIND_GROUPS: KindGroup[] = [
-  { id: 'traffic', title: 'Traffic', kinds: ['client', 'lb', 'cdn', 'edgecompute'] },
+  {
+    id: 'traffic',
+    title: 'Traffic',
+    kinds: ['client', 'lb', 'anycast', 'cdn', 'edgecompute'],
+  },
   {
     id: 'compute',
     title: 'Compute',

@@ -1,0 +1,554 @@
+.app[data-navigation='canvas'] .app-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--sp-2);
+}
+.app[data-navigation='canvas'] .app-island-brand {
+  min-width: 0;
+}
+.toolbar-stages,
+.toolbar-destinations {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.toolbar-stages .btn {
+  min-height: 44px;
+  white-space: nowrap;
+}
+.toolbar-stages .btn[aria-current='step'] {
+  background: var(--surface-3);
+  border-color: var(--accent);
+  box-shadow: inset 0 -2px var(--accent);
+}
+.toolbar-destinations .btn {
+  min-height: 44px;
+  white-space: nowrap;
+}
+.toolbar-destinations {
+  pointer-events: auto;
+}
+.app[data-navigation='canvas'] .canvas-transport {
+  position: fixed;
+  top: var(--bar-clear);
+  left: calc(
+    (var(--transport-left-gutter, 60px) + 100vw - var(--transport-right-gutter, 60px)) /
+      2
+  );
+  transform: translateX(-50%);
+  z-index: 24;
+  width: fit-content;
+  max-width: calc(
+    100vw - var(--transport-left-gutter, 60px) - var(--transport-right-gutter, 60px)
+  );
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+.app[data-navigation='canvas'] .traffic[data-floating] {
+  /* Size containment would erase the floating bar's intrinsic width. */
+  container-type: normal;
+  width: max-content;
+  max-width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  align-items: center;
+}
+.app[data-navigation='canvas'] .traffic-load {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+}
+.app[data-navigation='canvas'] .traffic-load-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.app[data-navigation='canvas'] .traffic-load-head > .label {
+  display: inline;
+  max-width: none;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.app[data-navigation='canvas'] .toolbar-load-picker {
+  display: block;
+}
+.app[data-navigation='canvas'] .toolbar-load-picker summary {
+  min-height: 32px;
+  width: 96px;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.app[data-navigation='canvas'] .toolbar-load-picker > div {
+  left: 0;
+  width: min(260px, calc(100vw - 56px));
+  box-shadow: var(--shadow-md);
+}
+.app[data-navigation='canvas'] .traffic-load-readout,
+.app[data-navigation='canvas'] .traffic-load-track,
+.app[data-navigation='canvas'] .traffic-spacer,
+.app[data-navigation='canvas'] .traffic-metric-group {
+  display: none;
+}
+.app[data-navigation='canvas'] .traffic-headline {
+  display: flex;
+  align-items: center;
+  flex: none;
+  width: auto;
+  gap: 6px;
+}
+.app[data-navigation='canvas'] .traffic-headline:has(> .traffic-metric) {
+  position: relative;
+  flex: 0 0 76px;
+  width: 76px;
+  height: 32px;
+}
+.app[data-navigation='canvas'] .traffic-headline > .traffic-metric:first-child {
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  gap: 4px;
+}
+.app[data-navigation='canvas'] .traffic-headline:has(> .traffic-failing) {
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 1px;
+}
+.app[data-navigation='canvas'] .traffic-headline:has(> .traffic-failing)
+  > .traffic-metric:first-child {
+  height: auto;
+}
+.app[data-navigation='canvas'] .traffic-failing {
+  display: flex;
+  position: static;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+}
+.app[data-navigation='canvas'] .traffic-failing :is(.label, .num-md) {
+  font-size: 9px;
+  line-height: 12px;
+}
+.app[data-navigation='canvas'] .traffic-metric > .label {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  font-size: 10px;
+}
+.app[data-navigation='canvas'] .traffic-metric .num-hero {
+  font-size: var(--fs-base);
+}
+.app[data-navigation='canvas'] .traffic-no-replies {
+  font-size: 10px;
+  white-space: nowrap;
+}
+.app[data-navigation='canvas'] .traffic-actions {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 6px;
+}
+.app[data-navigation='canvas'] .traffic-actions .btn {
+  min-height: 32px;
+  height: 32px;
+  padding: 4px 8px;
+  font-size: 12px;
+  margin: 0;
+  border-radius: var(--r-btn);
+}
+.app[data-navigation='canvas'] .traffic-actions .transport-toggle {
+  min-width: 32px;
+  width: 32px;
+  padding: 4px;
+}
+.app[data-navigation='canvas'] .traffic-actions .transport-speed {
+  width: 64px;
+  min-width: 64px;
+  height: 32px;
+  padding: 0 14px 0 4px;
+  text-align: center;
+  text-align-last: center;
+  font-size: var(--fs-sm);
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m3 4 3 3 3-3' fill='none' stroke='%23777777' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 12px;
+}
+.app[data-navigation='canvas'] .traffic-actions .btn-icon {
+  display: inline-flex;
+  width: 32px;
+  min-width: 32px;
+  padding: 4px;
+}
+.app[data-navigation='canvas'][data-primary='true']
+  .traffic-actions
+  > .transport-experiment,
+.app[data-navigation='canvas'][data-primary='true']
+  .traffic-actions
+  > .transport-finish {
+  display: inline-flex;
+}
+.app[data-navigation='canvas'] .stage-canvas > .stage-safe {
+  top: var(--canvas-chrome-clear, var(--transport-clear, var(--bar-clear)));
+}
+.app[data-navigation='canvas'] .stage-toggle:not(.stage-toggle-metrics) {
+  top: var(--bar-clear);
+}
+.app[data-navigation='canvas'] .cv-hint-idle {
+  top: var(--transport-clear, var(--bar-clear));
+}
+.app[data-navigation='canvas'][data-activity='learn'] .primary-design-workspace {
+  visibility: visible;
+}
+.app[data-navigation='canvas'][data-activity='learn'] .canvas-transport {
+  display: none;
+}
+.app[data-navigation='canvas'] .primary-run-actions {
+  top: var(--transport-clear, var(--bar-clear));
+}
+@media (min-width: 721px) and (min-height: 501px),
+  (min-width: 721px) and (pointer: fine),
+  (min-width: 721px) and (pointer: none) {
+  .app[data-navigation='canvas'] .app-body.has-task .task {
+    top: var(--transport-clear, var(--bar-clear));
+    right: calc(var(--sp-3) + var(--panel-toggles-gutter, 0px));
+    height: calc(100% - var(--transport-clear, var(--bar-clear)) - 80px);
+  }
+  .app[data-navigation='canvas'] .app-body.has-task .task-card {
+    max-height: 100%;
+  }
+  .app[data-navigation='canvas'] .app-body.has-task.has-inspector .task {
+    right: calc(var(--ins-w) + var(--sp-3) * 2 + var(--panel-toggles-gutter, 0px));
+  }
+  .app[data-navigation='canvas']
+    .app-body.has-task:not(.has-inspector)
+    .stage-canvas
+    > .stage-safe {
+    right: calc(var(--task-w) + var(--sp-3) * 2 + var(--panel-toggles-gutter, 0px));
+  }
+  .app[data-navigation='canvas'] .app-body.has-library .primary-run-actions {
+    left: calc(var(--rail-w) + 24px);
+  }
+  .app[data-navigation='canvas'] .app-body.has-inspector .primary-run-actions {
+    right: calc(var(--ins-w) + 24px);
+  }
+  .app[data-navigation='canvas'] .app-body.has-task .primary-run-actions {
+    right: calc(var(--task-w) + var(--sp-3) * 2 + var(--panel-toggles-gutter, 0px));
+  }
+  .app[data-navigation='canvas'] .app-body.has-task.has-inspector .primary-run-actions {
+    right: calc(
+      var(--ins-w) + var(--task-w) + var(--sp-3) * 3 + var(--panel-toggles-gutter, 0px)
+    );
+  }
+}
+@media (min-width: 1101px) {
+  .app[data-navigation='canvas']
+    .app-body.has-task.has-inspector
+    .stage-canvas
+    > .stage-safe {
+    right: calc(
+      var(--ins-w) + var(--task-w) + var(--sp-3) * 3 + var(--panel-toggles-gutter, 0px)
+    );
+  }
+}
+.app[data-navigation='canvas'] .primary-traffic-panel {
+  top: var(
+    --canvas-chrome-clear,
+    var(--run-actions-clear, var(--transport-clear, var(--bar-clear)))
+  );
+  right: var(--demand-right, 12px);
+}
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .app[data-navigation='canvas'] .primary-traffic-panel {
+    position: fixed;
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: calc(
+      var(--tabbar-h) + env(safe-area-inset-bottom, 0px) +
+        var(--chaos-compact-clear, 0px) + 8px
+    );
+    width: auto;
+    max-height: min(
+      40dvh,
+      max(
+        160px,
+        calc(
+          100dvh - var(--task-viewport-clear, var(--bar-clear)) - var(--tabbar-h) -
+            var(--task-chrome-h, 0px) - var(--chaos-compact-clear, 0px) - 24px
+        )
+      )
+    );
+    overscroll-behavior: contain;
+  }
+}
+.app[data-navigation='canvas'] .fp {
+  top: auto;
+  left: auto;
+}
+@media (min-width: 721px) and (min-height: 501px),
+  (min-width: 721px) and (pointer: fine),
+  (min-width: 721px) and (pointer: none) {
+  .app[data-navigation='canvas'] .app-body.has-library {
+    --transport-left-gutter: calc(var(--rail-w) + 60px);
+  }
+  .app[data-navigation='canvas'] .app-body:is(.has-challenge, .has-chaos) {
+    --transport-right-gutter: calc(var(--chal-w) + 60px);
+  }
+  .app[data-navigation='canvas'] .app-body.has-task {
+    --transport-right-gutter: calc(var(--task-w) + 60px);
+  }
+  .app[data-navigation='canvas'] .app-body.has-traffic-controls {
+    --transport-right-gutter: 432px;
+  }
+  .app[data-navigation='canvas'] .app-body.has-inspector {
+    --transport-right-gutter: calc(var(--ins-w) + 60px);
+    --demand-right: calc(var(--ins-w) + 24px);
+  }
+  .app[data-navigation='canvas'] .app-body:is(.has-challenge, .has-chaos).has-inspector {
+    --transport-right-gutter: calc(var(--ins-w) + var(--chal-w) + 72px);
+  }
+  .app[data-navigation='canvas'] .app-body.has-task.has-inspector {
+    --transport-right-gutter: calc(var(--ins-w) + var(--task-w) + 72px);
+  }
+  .app[data-navigation='canvas'] .app-body.has-traffic-controls.has-inspector {
+    --transport-right-gutter: calc(var(--ins-w) + 444px);
+  }
+  .app[data-navigation='canvas'] .traffic-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .app[data-navigation='canvas']
+    .app-body.has-challenge:not(.has-inspector)
+    :is(.fp, .cv-zoom, .wh) {
+    right: calc(var(--chal-w) + var(--sp-3) * 2);
+  }
+  .app[data-navigation='canvas']
+    .app-body.has-task:not(.has-inspector)
+    :is(.fp, .cv-zoom, .wh) {
+    right: calc(var(--task-w) + var(--sp-3) * 2 + var(--panel-toggles-gutter, 0px));
+  }
+  .app[data-navigation='canvas']
+    .app-body.has-task.has-inspector
+    :is(.fp, .cv-zoom, .wh) {
+    right: calc(
+      var(--ins-w) + var(--task-w) + var(--sp-3) * 3 + var(--panel-toggles-gutter, 0px)
+    );
+  }
+  .app[data-navigation='canvas']
+    .app-body.has-challenge.has-inspector
+    :is(.fp, .cv-zoom, .wh) {
+    right: calc(var(--ins-w) + var(--chal-w) + var(--sp-3) * 3);
+  }
+  .app[data-navigation='canvas'] .app-body.has-traffic-controls :is(.fp, .wh) {
+    right: calc(var(--demand-right, 12px) + 372px);
+  }
+  .app[data-navigation='canvas'] .wh {
+    bottom: calc(
+      var(--sp-3) + 32px + var(--sp-1) * 2 + 2px + var(--sp-2) +
+        var(--finder-stack-clear, 0px)
+    );
+  }
+  .app[data-navigation='canvas'] .app-body.has-metrics .wh {
+    bottom: calc(
+      var(--strip-shown) + var(--sp-3) * 2 + 32px + var(--sp-1) * 2 + 2px +
+        var(--sp-2) + var(--finder-stack-clear, 0px)
+    );
+  }
+}
+@media (max-width: 1100px) {
+  .app[data-navigation='canvas'] .app-bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .app[data-navigation='canvas'] .toolbar-destinations {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+}
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .app[data-navigation='canvas'] .app-bar {
+    gap: var(--sp-1);
+    padding: var(--sp-1);
+  }
+  .app[data-navigation='canvas'] :is(.app-island-brand, .toolbar-workspace-menus) {
+    display: contents;
+  }
+  .app[data-navigation='canvas'] .toolbar-workspace-trigger {
+    display: none;
+  }
+  .app[data-navigation='canvas'] .app-history {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .app[data-navigation='canvas'] .app-island-menu {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .app[data-navigation='canvas'] .toolbar-destinations {
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--sp-1);
+  }
+  .app[data-navigation='canvas'] .toolbar-stages {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--sp-1);
+  }
+  .app[data-navigation='canvas'] :is(.toolbar-stages, .toolbar-destinations) .btn {
+    padding: var(--sp-1);
+    font-size: 11px;
+    white-space: normal;
+    line-height: 1.25;
+    width: 100%;
+  }
+  .app[data-navigation='canvas'] .canvas-transport {
+    left: 50%;
+    width: fit-content;
+    max-width: calc(100vw - 16px);
+    padding: 4px 8px;
+  }
+  .app[data-navigation='canvas'] .fp {
+    position: fixed;
+    top: auto;
+    right: var(--sp-3);
+    bottom: var(--mobile-finder-bottom, calc(var(--tabbar-h) + 124px));
+  }
+  .app[data-navigation='canvas'] .traffic-actions {
+    display: contents;
+  }
+  .app[data-navigation='canvas'] .traffic-actions .btn {
+    min-height: 44px;
+    height: 44px;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+  .app[data-navigation='canvas'] .traffic-actions .transport-toggle {
+    min-width: 44px;
+    width: 44px;
+  }
+  .app[data-navigation='canvas'] .traffic-actions .transport-speed {
+    width: 64px;
+    min-width: 64px;
+    height: 44px;
+    padding: 0 14px 0 4px;
+  }
+  .app[data-navigation='canvas'] .traffic-load {
+    flex: 0 1 auto;
+  }
+  .app[data-navigation='canvas'] .traffic-load-head {
+    gap: 4px;
+  }
+  .app[data-navigation='canvas'] .traffic-load-head > .label {
+    max-width: 40px;
+    white-space: normal;
+    font-size: 9px;
+  }
+  .app[data-navigation='canvas'] .toolbar-load-picker summary {
+    min-height: 44px;
+    width: 80px;
+    font-size: 12px;
+  }
+  .app[data-navigation='canvas'] .traffic[data-floating] {
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .app[data-navigation='canvas'] .traffic-headline {
+    margin: 0;
+  }
+  .app[data-navigation='canvas'] .traffic-headline:has(> .traffic-metric) {
+    flex-basis: 76px;
+    width: 76px;
+    height: 44px;
+  }
+  .app[data-navigation='canvas'] .traffic-actions .btn-icon,
+  .app[data-navigation='canvas'][data-primary='true'] .traffic-actions .btn-icon {
+    display: inline-flex;
+    width: 44px;
+    min-width: 44px;
+  }
+  .app[data-navigation='canvas'] .stage-canvas > .stage-safe {
+    top: var(--canvas-chrome-clear, var(--transport-clear, var(--bar-clear)));
+  }
+  .app[data-navigation='canvas'] .toolbar-load-picker {
+    position: static;
+  }
+  .app[data-navigation='canvas'] .toolbar-load-picker > div {
+    left: var(--sp-2);
+    right: var(--sp-2);
+    width: auto;
+    box-sizing: border-box;
+  }
+  .app[data-navigation='canvas'] .toolbar-load-picker > div label {
+    white-space: normal;
+  }
+  .app[data-navigation='canvas'] .toolbar-load-picker > div input {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .app[data-navigation='canvas'] .app-body:has(.task-card) {
+    --task-sheet-room: clamp(
+      96px,
+      calc(
+        (
+            100dvh - var(--transport-viewport-clear, var(--bar-clear)) -
+              var(--tabbar-h) - var(--chaos-compact-clear, 0px)
+          ) /
+          2
+      ),
+      var(--task-phone-h)
+    );
+  }
+  .app[data-navigation='canvas']
+    :is(.app-slot-left, .app-slot-right, .app-slot-bottom) {
+    bottom: calc(
+      var(--tabbar-h) + env(safe-area-inset-bottom, 0px) +
+        var(--chaos-compact-clear, 0px)
+    );
+    max-height: min(
+      62dvh,
+      max(
+        0px,
+        calc(
+          100dvh - var(--task-viewport-clear, var(--bar-clear)) - var(--tabbar-h) -
+            env(safe-area-inset-bottom, 0px) - var(--chaos-compact-clear, 0px) -
+            var(--task-sheet-room, 0px) - var(--sp-3)
+        )
+      )
+    );
+  }
+  .app[data-navigation='canvas'] .app-body:has(.chaos-compact) .ins-head {
+    position: static;
+    animation: none;
+  }
+  .app[data-navigation='canvas']
+    .app-body:has(.chaos-compact)
+    .stage-canvas
+    > .stage-safe {
+    bottom: calc(var(--mobile-drawer-clear, 0px) + var(--chaos-compact-clear, 0px));
+  }
+  .app[data-navigation='canvas'] .transport-label-full {
+    display: none;
+  }
+  .app[data-navigation='canvas'] .transport-label-short {
+    display: inline;
+  }
+}

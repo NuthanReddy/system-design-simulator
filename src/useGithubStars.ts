@@ -130,6 +130,7 @@ export function useGithubStars(): number | null {
   const [count, setCount] = useState<number | null>(() => readCache()?.count ?? null);
 
   useEffect(() => {
+    if (/^(localhost|127(?:\.\d{1,3}){3}|\[?::1\]?)$/i.test(location.hostname)) return;
     // Stale-while-revalidate: the cached count above already rendered, and
     // this refetches anyway unless one just happened. A count that is
     // climbing while people are arriving should correct itself within a

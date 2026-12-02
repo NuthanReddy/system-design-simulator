@@ -46,6 +46,11 @@ export interface NodeStateLike {
 
 /** An in-flight request, as far as a behaviour may see it. */
 export interface ReqLike {
+  readonly requestBytes?: number;
+  readonly responseBytes?: number;
+  readonly trafficClass?: 'normal' | 'bad-ip' | 'bad-header';
+  readonly rid?: number;
+  readonly sourceOperationId?: string;
   readonly nodeId: string;
   /** Hop depth from the client root. */
   readonly hop: number;
@@ -154,7 +159,16 @@ export interface BehaviourCtx {
    * uses it to refuse with a reason the engine has no opinion about --
    * 'throttled' for a spent token bucket, 'rejected' for an open circuit.
    */
-  reject(state: NodeStateLike, req: ReqLike, reason: FailureReason): void;
+  reject(
+    state: NodeStateLike,
+    req: ReqLike,
+    reason: FailureReason,
+    latencyMs?: number,
+  ): void;
+  /** Start of the current continuous edge/target outage, or null when reachable. */
+  routeUnavailableSince(edge: SimEdge): number | null;
+  /** Normalized occupancy, including behavior-owned pools; a pure read. */
+  routingLoad(nodeId: string): number;
 
   /**
    * Resume a request a behaviour deliberately held at admission. This routes
@@ -191,6 +205,7 @@ export interface BehaviourCtx {
    * server that is blocked on its database.
    */
   utilizationOf(nodeId: string): number | null;
+  memoryUtilizationOf(nodeId: string): number | null;
   /**
    * How big a node's fleet is, in the unit that kind scales along: instances
    * for an ordinary server, slots-per-shard for a sharded store. Null when
@@ -240,6 +255,7 @@ export interface BehaviourCtx {
     state: NodeStateLike,
     req: ReqLike,
     onDrained: (ctx: BehaviourCtx, state: NodeStateLike, req: ReqLike) => void,
+    ownServiceMs?: number,
   ): void;
 
   /**

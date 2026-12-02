@@ -6,11 +6,12 @@ import App from '../App';
 import { INCIDENTS } from '../sim/incidents';
 import { PRESETS } from '../sim/presets';
 import { TOUR_KEY } from './tourSteps';
+import { getUnifiedCatalog } from './unified-catalog';
 
 /**
  * What a review of the path found, kept fixed: an outage's story over an
  * example left that example marked open, a keyboard lost its place when
- * the path dialog or the tour went, and undo framed the diagram again.
+ * the path library or the tour went, and undo framed the diagram again.
  * Pressed with real pointer sequences, in the whole app.
  */
 
@@ -33,10 +34,17 @@ let container: HTMLDivElement;
 let root: Root;
 
 function mount(): void {
+  window.history.replaceState(
+    null,
+    '',
+    '/?activity=simulator&runtimeItem=example:single-server',
+  );
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   act(() => root.render(<App />));
+  const chip = document.querySelector<HTMLElement>('.learn-runtime-host .task-chip');
+  if (chip) press(chip);
 }
 
 function advance(ms: number): void {
@@ -80,8 +88,10 @@ function key(code: string, init: KeyboardEventInit = {}): void {
 
 function find(name: string, scope: ParentNode = document): HTMLElement | null {
   return (
-    [...scope.querySelectorAll<HTMLElement>('button')].find(
-      (b) => b.getAttribute('aria-label') === name || b.textContent?.trim() === name,
+    [...scope.querySelectorAll<HTMLElement>('button, a')].find(
+      (b) =>
+        !b.closest('.app[aria-hidden="true"]') &&
+        (b.getAttribute('aria-label') === name || b.textContent?.trim() === name),
     ) ?? null
   );
 }
@@ -93,11 +103,15 @@ function must(name: string, scope: ParentNode = document): HTMLElement {
 }
 
 const dialog = () =>
-  document.querySelector<HTMLElement>('[aria-labelledby="lp-title"]');
+  document.querySelector<HTMLElement>('.root-learn[data-collection="paths"]');
 
 function openPath(): HTMLElement {
-  press(must('Menu'));
-  press(must('Learning path'));
+  press(must('Learn'));
+  press(must('Learning paths'));
+  const track = getUnifiedCatalog().find((item) =>
+    item.steps?.some((step) => step.id === first.id),
+  )!;
+  press(document.querySelector<HTMLElement>(`[data-lesson="${track.id}"]`)!);
   const d = dialog();
   if (!d) throw new Error('no learning path dialog');
   return d;
@@ -126,7 +140,9 @@ function windowAt(width: number): void {
 const card = () => document.querySelector<HTMLElement>('.task-card');
 const story = () => document.querySelector<HTMLElement>('section.chal.inc');
 const railOpen = () =>
-  document.querySelector('.app-body')?.classList.contains('has-library') ?? false;
+  document
+    .querySelector('.learn-runtime-host .app-body')
+    ?.classList.contains('has-library') ?? false;
 const first = PRESETS[0]!;
 const s3 = INCIDENTS[0]!;
 
@@ -156,21 +172,21 @@ afterEach(() => {
 });
 
 describe('an outage story over an example', () => {
-  it('marks only the outage as current, and Start puts the story away', () => {
+  it('opens the requested outage runtime and returns to a different experiment cleanly', () => {
     mount();
     expect(card()).not.toBeNull();
-    press(must(`Start step 43, ${s3.name}`, openPath()));
+    openPath();
+    const track = getUnifiedCatalog().find((item) =>
+      item.steps?.some((step) => step.id === s3.id),
+    )!;
+    press(document.querySelector<HTMLElement>(`[data-lesson="${track.id}"]`)!);
+    press(must(`Open walkthrough: ${s3.name}`, dialog()!));
     advance(400);
     expect(story()).not.toBeNull();
 
     const d = openPath();
-    const current = [...d.querySelectorAll('[aria-current="step"]')];
-    expect(current).toHaveLength(1);
-    expect(current[0]?.textContent).toContain(s3.name);
-    expect(d.textContent).not.toContain('It is open behind this dialog.');
-
-    // Not open, so it loads: the story would otherwise stay over it.
-    press(must(`Start step 1, ${first.name}`, d));
+    expect(d.querySelectorAll('[data-lesson][aria-current="true"]')).toHaveLength(1);
+    press(must(`Open guided experiment: ${first.name}`, d));
     advance(400);
     expect(story()).toBeNull();
     expect(card()).not.toBeNull();
@@ -181,10 +197,15 @@ describe('a keyboard', () => {
   it('lands on the task card after opening an example from the path', () => {
     mount();
     const d = openPath();
-    enter(must('Start step 2, Load balanced', d));
+    enter(must('Open guided experiment: Load balanced', d));
     advance(400);
+    const launcher = document.querySelector<HTMLElement>('.task-chip');
+    if (launcher) enter(launcher);
     expect(card()).not.toBeNull();
-    expect(document.activeElement).toBe(card());
+    expect(
+      document.activeElement === card(),
+      'path launch hands focus to its task',
+    ).toBe(true);
   });
 
   it('lands on the task card after skipping the tour', () => {
@@ -192,6 +213,8 @@ describe('a keyboard', () => {
     mount();
     const skip = must('Skip tour');
     enter(skip);
+    const launcher = document.querySelector<HTMLElement>('.task-chip');
+    if (launcher) enter(launcher);
     expect(card()).not.toBeNull();
     expect(document.activeElement).toBe(card());
   });
@@ -231,18 +254,26 @@ describe('undo', () => {
     press(must('Show components'));
     expect(railOpen()).toBe(true);
 
-    const db = document.querySelector('[data-hit="node"][data-kind="db"]');
+    const db = document.querySelector(
+      '.learn-runtime-host [data-hit="node"][data-kind="db"]',
+    );
     if (!db) throw new Error('no database on the canvas');
     press(db);
     key('Delete', { key: 'Delete' });
-    expect(document.querySelector('[data-hit="node"][data-kind="db"]')).toBeNull();
+    expect(
+      document.querySelector('.learn-runtime-host [data-hit="node"][data-kind="db"]'),
+    ).toBeNull();
     key('KeyZ', { key: 'z', ctrlKey: true });
-    expect(document.querySelector('[data-hit="node"][data-kind="db"]')).not.toBeNull();
+    expect(
+      document.querySelector('.learn-runtime-host [data-hit="node"][data-kind="db"]'),
+    ).not.toBeNull();
     expect(card()).not.toBeNull();
     /* Undo puts the selection back with the part, and on a tablet the
        inspector takes the rail's side while it shows, as it did before the
        delete. Letting go of the selection hands the side back to the rail. */
-    expect(document.querySelector('.app-body.has-inspector')).not.toBeNull();
+    expect(
+      document.querySelector('.learn-runtime-host .app-body.has-inspector'),
+    ).not.toBeNull();
     key('Escape', { key: 'Escape' });
     expect(railOpen()).toBe(true);
   });

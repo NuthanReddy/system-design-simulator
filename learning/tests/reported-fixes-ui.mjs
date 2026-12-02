@@ -23,7 +23,7 @@ const visibleText = (page) => page.evaluate(() => document.body.innerText);
 
 try {
   // T1: Sign in from a reading page opens the panel, from the front page of the site and from a page in the root
-  for (const route of ['learn/', 'problems/', 'guides/', 'p/url-shortener/', 'privacy.html', '404.html']) {
+  for (const route of ['learn/', 'problems/', 'about/', 'p/url-shortener/', 'privacy.html', '404.html']) {
     const page = await open(1280, 800);
     await page.goto(site.base + route, { waitUntil: 'load' });
     await page.click('.sd-signin');
@@ -46,7 +46,7 @@ try {
 
   // T7: the same account state on the reading pages and on the 404 page, on a phone too
   for (const [w, h] of [[1280, 800], [440, 900]]) {
-    for (const route of ['guides/', '404.html']) {
+    for (const route of ['about/', '404.html']) {
       const page = await open(w, h, { signedIn: true });
       await page.goto(site.base + route, { waitUntil: 'load' });
       await page.waitForSelector('.sd-me', { timeout: 8000 });

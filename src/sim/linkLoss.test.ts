@@ -200,7 +200,7 @@ describe('link loss: none', () => {
   const GOLDEN: Record<string, string> = {
     'single-server': '9491f136831920eeee5f4f461174c811b3d5972d4aa5088c2318079bed1f6277',
     'circuit-breaker':
-      '4f855031bfce6b6cb6830abd15c00302b0018f5f30751e376eac5605834217d4',
+      'b43b63ca12441cb458399bc28430e5c9e734a5be5171b5364f28fc0a44b96018',
     'multi-region': 'cbfeda1fec110f5cc12c00f2417ddc356f9d7e0aaffc1951d65c61e20d19601c',
   };
 

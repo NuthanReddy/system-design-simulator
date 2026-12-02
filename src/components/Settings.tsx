@@ -252,7 +252,7 @@ export function Settings({
                   <button type="button" className="st-action" onClick={onCopyLink}>
                     <Glyph d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.5 1.5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.5-1.5" />
                     <span className="st-action-text">
-                      <span className="st-row-label">Share a link</span>
+                      <span className="st-row-label">Copy design link</span>
                       <span className="st-hint">
                         {hasStore()
                           ? 'Encrypted in your browser and stored as ciphertext. Anyone with the complete link can open it.'
@@ -265,7 +265,7 @@ export function Settings({
                   <button type="button" className="st-action" onClick={onExport}>
                     <Glyph d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
                     <span className="st-action-text">
-                      <span className="st-row-label">Save to a file</span>
+                      <span className="st-row-label">Download design file</span>
                       <span className="st-hint">
                         Downloads the whole design, notes and all.
                       </span>
@@ -306,7 +306,7 @@ export function Settings({
                   <button type="button" className="st-action" onClick={onImport}>
                     <Glyph d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
                     <span className="st-action-text">
-                      <span className="st-row-label">Open a file</span>
+                      <span className="st-row-label">Open design file</span>
                       <span className="st-hint">
                         {coarse
                           ? 'A design you saved from Breakscale.'
@@ -327,7 +327,7 @@ export function Settings({
                   <button type="button" className="st-action" onClick={onBackup}>
                     <Glyph d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
                     <span className="st-action-text">
-                      <span className="st-row-label">Download everything</span>
+                      <span className="st-row-label">Back up this browser</span>
                       <span className="st-hint">
                         One file with every saved design, your settings and the canvas
                         you have open. This is how you move to another browser or
@@ -340,7 +340,7 @@ export function Settings({
                   <button type="button" className="st-action" onClick={onRestore}>
                     <Glyph d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
                     <span className="st-action-text">
-                      <span className="st-row-label">Restore from a file</span>
+                      <span className="st-row-label">Restore browser backup</span>
                       <span className="st-hint">
                         Replaces what this browser holds with the contents of a
                         downloaded file.

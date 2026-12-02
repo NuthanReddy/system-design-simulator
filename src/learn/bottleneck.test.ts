@@ -4,6 +4,7 @@ import { PRESETS } from '../sim/presets';
 import type { FailureKind, FailureOpts, SimSnapshot, Topology } from '../sim/types';
 import { formatCount } from '../components/format';
 import { findBottleneck, type Verdict } from './bottleneck';
+import { currentFinding, spotlightOf, type Finding } from './finding';
 
 /**
  * Every case drives the real engine, seed 1, so the sentence is checked
@@ -63,6 +64,99 @@ function problemAt(run: Run): string {
 }
 
 describe('findBottleneck', () => {
+  it('spotlights the exact saturated edge and clears a finding when that edge is removed', () => {
+    const t = preset('single-server');
+    const edge = t.edges[0];
+    const snapshot = new Engine(t, 1).snapshot();
+    const finding: Finding = {
+      atMs: 0,
+      verdict: {
+        kind: 'problem',
+        nodeId: edge.to,
+        edgeId: edge.id,
+        text: 'Bandwidth saturated',
+      },
+    };
+    expect(spotlightOf(finding)).toBe(edge.id);
+    expect(currentFinding(finding, t, snapshot)).toBe(finding);
+    expect(
+      currentFinding(finding, { ...t, edges: t.edges.slice(1) }, snapshot),
+    ).toBeNull();
+  });
+
+  it('identifies the saturated connection and directional bandwidth rather than blaming compute', () => {
+    const t = structuredClone(preset('single-server'));
+    t.packetSize = { kind: 'fixed', requestBytes: 4096, responseBytes: 10485760 };
+    t.edges[0].bandwidthGbps = 1;
+    t.nodes.forEach((node) => {
+      if (node.kind === 'client') node.config.rps = 200;
+      else Object.assign(node.config, { capacity: 100, serviceMs: 1 });
+    });
+    const run = runFor(t, 10);
+    expect(run.verdict).toMatchObject({ kind: 'problem', edgeId: t.edges[0].id });
+    expect(run.verdict.text).toMatch(
+      /link bandwidth saturated.*replies.*bandwidth drops\/s/,
+    );
+    expect(run.verdict.text).toContain(
+      'Upgrade the connection or reduce payload sizes',
+    );
+  });
+
+  it('reports payload-driven OOM even when CPU is idle and names the memory remediation', () => {
+    const t = structuredClone(preset('single-server'));
+    const service = t.nodes.find((node) => node.kind === 'service')!;
+    service.config.memoryMb = 256;
+    service.config.baseMemoryMb = 128;
+    t.packetSize = { kind: 'fixed', requestBytes: 52428800, responseBytes: 52428800 };
+    const run = runFor(t, 5);
+    expect(problemAt(run)).toBe(service.id);
+    expect(run.snapshot.nodes[service.id].utilization).toBeLessThan(0.3);
+    expect(run.verdict.text).toContain('out-of-memory (OOM) refusals/s');
+    expect(run.verdict.text).toContain('enable memory autoscaling');
+  });
+
+  it('pairs the instantaneous MiB ratio with its percentage rather than smoothed utilization', () => {
+    const t = structuredClone(preset('single-server'));
+    const service = t.nodes.find((node) => node.kind === 'service')!;
+    service.config.memoryMb = 512;
+    const { snapshot } = runFor(t, 1);
+    Object.assign(snapshot.nodes[service.id], {
+      memoryUsedPerInstanceMb: 481,
+      memoryUtilization: 0.64,
+      oomRate: 2,
+    });
+
+    const verdict = findBottleneck(t, snapshot);
+    expect(verdict).toMatchObject({ kind: 'problem', nodeId: service.id });
+    expect(verdict.text).toContain('481 MiB used per instance / 512 MiB limit (94%)');
+    expect(verdict.text).not.toContain('(64%)');
+  });
+
+  it('explains compressed wire expansion separately from parsed resident memory', () => {
+    const t = structuredClone(preset('single-server'));
+    const service = t.nodes.find((node) => node.kind === 'service')!;
+    service.config.memoryMb = 512;
+    t.packetSize = { kind: 'fixed', requestBytes: 524288, responseBytes: 512 };
+    t.payloadCompression = {
+      preset: 'ingest-batch',
+      requestInflationRatio: 8,
+      responseInflationRatio: 1,
+      codecCpuMsPerMib: 0.8,
+    };
+    const { snapshot } = runFor(t, 1);
+    Object.assign(snapshot.nodes[service.id], {
+      memoryUsedPerInstanceMb: 490,
+      memoryUtilization: 0.96,
+      oomRate: 4,
+    });
+    const verdict = findBottleneck(t, snapshot);
+    expect(verdict.text).toMatch(
+      /Compression inflation: .* wire → .* decompressed → .* resident RAM/,
+    );
+    expect(verdict.text).toContain('Stream-parse payloads');
+    expect(verdict.text).toContain('max decompressed payload guard');
+  });
+
   it('finds nothing struggling in any example at its starting load', () => {
     const wrong: string[] = [];
     for (const p of PRESETS) {
@@ -76,6 +170,32 @@ describe('findBottleneck', () => {
     }
     expect(wrong).toEqual([]);
   }, 60_000);
+
+  it.each(['service', 'worker'] as const)(
+    'names the %s decompressed-payload guard rather than generic failures',
+    (kind) => {
+      const t = structuredClone(
+        preset(kind === 'worker' ? 'async-workers' : 'single-server'),
+      );
+      const compute = t.nodes.find((node) => node.kind === kind)!;
+      compute.config.maxDecompressedPayloadMb = 3;
+      t.packetSize = { kind: 'fixed', requestBytes: 524288, responseBytes: 512 };
+      t.payloadCompression = {
+        preset: 'ingest-batch',
+        requestInflationRatio: 8,
+        responseInflationRatio: 1,
+        codecCpuMsPerMib: 0.8,
+      };
+      const run = runFor(t, 5);
+      expect(run.snapshot.nodes[compute.id].payloadTooLargeRate).toBeGreaterThan(0);
+      expect(run.snapshot.nodes[compute.id].oomRate ?? 0).toBe(0);
+      expect(problemAt(run)).toBe(compute.id);
+      expect(run.verdict.text).toContain('payload size guard active (HTTP 413)');
+      expect(run.verdict.text).toContain(
+        '3 MiB max decompressed payload limit before heap allocation',
+      );
+    },
+  );
 
   it('names the database in the single server example at 270 a second', () => {
     const run = runFor(scaled(preset('single-server'), 5.4), 10);
@@ -119,7 +239,7 @@ describe('findBottleneck', () => {
     const run = runFor(scaled(preset('rate-limited-api'), 3), 10);
     expect(run.verdict.kind).toBe('on-purpose');
     expect(run.verdict.text).toMatch(
-      /^Nothing is full\. Rate Limiter is turning away \d+ a second on purpose/,
+      /^Nothing is full\. API Server is turning away \d+ a second on purpose/,
     );
   });
 

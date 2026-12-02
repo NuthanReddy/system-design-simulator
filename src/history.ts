@@ -99,9 +99,26 @@ export const SETTLE_MS = 500;
 function configEqual(a: object, b: object): boolean {
   const ra = a as Record<string, unknown>;
   const rb = b as Record<string, unknown>;
-  for (const k of Object.keys(ra)) if (ra[k] !== rb[k]) return false;
+  for (const k of Object.keys(ra)) {
+    if (k === 'hostControls' || k === 'deliveryRetry') {
+      if (!structuredSettingsEqual(ra[k], rb[k])) return false;
+    } else if (ra[k] !== rb[k]) return false;
+  }
   for (const k of Object.keys(rb)) if (!(k in ra)) return false;
   return true;
+}
+
+function structuredSettingsEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  return (
+    Object.keys(x).length === Object.keys(y).length &&
+    Object.keys(x).every(
+      (key) => Object.hasOwn(y, key) && structuredSettingsEqual(x[key], y[key]),
+    )
+  );
 }
 
 /**
@@ -127,6 +144,9 @@ function topologyEqual(a: Topology, b: Topology): boolean {
   if (a.edges.length !== b.edges.length) return false;
   if (!annotationsEqual(a.annotations, b.annotations)) return false;
   if (JSON.stringify(a.chaos) !== JSON.stringify(b.chaos)) return false;
+  if (!structuredSettingsEqual(a.packetSize, b.packetSize)) return false;
+  if (!structuredSettingsEqual(a.payloadCompression, b.payloadCompression))
+    return false;
   for (let i = 0; i < a.nodes.length; i++) {
     const m = a.nodes[i]!;
     const n = b.nodes[i]!;
@@ -183,7 +203,8 @@ function edgesEqual(a: Topology, b: Topology): boolean {
       d.to !== e.to ||
       d.weight !== e.weight ||
       d.control !== e.control ||
-      d.lossRate !== e.lossRate
+      d.lossRate !== e.lossRate ||
+      d.bandwidthGbps !== e.bandwidthGbps
     ) {
       return false;
     }
@@ -509,7 +530,11 @@ function sameStructure(a: Topology, b: Topology): boolean {
  * that threw away the running simulation would be worse than no undo.
  */
 export function syncEngine(engine: EngineLike, from: Topology, to: Topology): void {
-  if (JSON.stringify(from.chaos) !== JSON.stringify(to.chaos)) {
+  if (
+    JSON.stringify(from.chaos) !== JSON.stringify(to.chaos) ||
+    !structuredSettingsEqual(from.packetSize, to.packetSize) ||
+    !structuredSettingsEqual(from.payloadCompression, to.payloadCompression)
+  ) {
     engine.setTopology(to);
     return;
   }
@@ -518,7 +543,20 @@ export function syncEngine(engine: EngineLike, from: Topology, to: Topology): vo
       const prev = from.nodes[i]!;
       const next = to.nodes[i]!;
       if (!configEqual(prev.config, next.config)) {
-        engine.updateNodeConfig(next.id, { ...next.config });
+        const patch = { ...next.config };
+        for (const field of [
+          'memoryMb',
+          'baseMemoryMb',
+          'memoryWorkingSetMultiplier',
+          'memoryPerReqKb',
+          'maxDecompressedPayloadMb',
+          'metric',
+          'targetMemoryUtil',
+        ] as const) {
+          if (prev.config[field] !== undefined && next.config[field] === undefined)
+            patch[field] = undefined;
+        }
+        engine.updateNodeConfig(next.id, patch);
       }
     }
     return;

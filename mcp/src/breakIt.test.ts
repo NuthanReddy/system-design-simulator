@@ -82,7 +82,9 @@ describe('break_it', () => {
   });
 
   it('says when the design misses the goal with no faults at all', async () => {
-    const text = await said(preset('stripe'), { goal: UP });
+    const design = structuredClone(preset('single-server'));
+    design.nodes.find((node) => node.kind === 'db')!.config.errorRate = 1;
+    const text = await said(design, { goal: UP });
     expect(text).toMatch(/^It already misses the goal with no faults, on seed 1\./);
   });
 
@@ -120,10 +122,11 @@ describe('break_it', () => {
   });
 
   it('says when one fault used its share of the budget', async () => {
+    // Schedule budgeting is deterministic; the wall-clock stop is tested separately.
     const text = await said(
       preset('netflix'),
       { goal: { metric: 'p99', max: 100_000 }, maxFaults: 1, budget: 10 },
-      HOSTED_BREAK,
+      { ...HOSTED_BREAK, wallMs: Infinity },
     );
     expect(text).toContain(
       'That used the part of the budget these options allow: 4 of 10 schedules.',

@@ -292,7 +292,7 @@ export function Share({ open, onClose, onBuild, replayable = false, onExport }: 
                       ? 'Try again'
                       : copied
                         ? 'Copied'
-                        : 'Copy link'}
+                        : 'Copy design link'}
                 </button>
               </section>
             );
@@ -308,7 +308,7 @@ export function Share({ open, onClose, onBuild, replayable = false, onExport }: 
               : 'The design travels inside the link itself.'}
           </p>
           <button type="button" className="sh-btn sh-btn-quiet" onClick={onExport}>
-            Save to a file
+            Download design file
           </button>
         </div>
 

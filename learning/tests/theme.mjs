@@ -24,7 +24,7 @@ try {
   // Stop game boot so its eventual theme update cannot hide a wrong initial paint.
   await pg.setRequestInterception(true);
   pg.on('request', req => req.url().includes('/main.js') ? req.abort() : req.continue());
-  const routes = ['', 'p/url-shortener/', 'problems/', 'learn/consistent-hashing/', 'guides/two-week-system-design-plan/', 'privacy.html', '404.html'];
+  const routes = ['', 'p/url-shortener/', 'problems/', 'learn/consistent-hashing/', 'about/', 'privacy.html', '404.html'];
   for (const device of ['light', 'dark']) {
     await pg.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: device }]);
     for (const saved of [null, '{broken', JSON.stringify({ theme: 'dark' }), JSON.stringify({ theme: 'system', themeExplicit: true }), JSON.stringify({ theme: 'light' })]) {

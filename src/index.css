@@ -1414,7 +1414,8 @@ h4 {
   --k-ink: var(--kind-client-ink);
 }
 
-[data-kind='lb'] {
+[data-kind='lb'],
+[data-kind='anycast'] {
   --k-fill: var(--kind-lb-fill);
   --k-line: var(--kind-lb-line);
   --k-stroke: var(--kind-lb-stroke);

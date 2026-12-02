@@ -3,6 +3,7 @@ import { Engine } from './engine';
 import { defaultConfig, PRESETS } from './presets';
 import { packTopology, unpackTopology } from '../share/wire';
 import { cacheAdvice } from '../learn/cacheAdvice';
+import { inspectCacheOrigin } from './behaviour-cache';
 import type { NodeConfig, NodeKind, SimNode, Topology } from './types';
 
 function node(id: string, kind: NodeKind, patch: Partial<NodeConfig> = {}): SimNode {
@@ -60,6 +61,53 @@ function advance(engine: Engine, ms: number) {
 }
 
 describe('managed cache routing and real key versions', () => {
+  it('checks clock-zero origin eligibility with the same routing rules without observing a request', () => {
+    const t = topology({ cacheWritePolicy: 'write-back' });
+    t.nodes.find((node) => node.id === 'db')!.config = {
+      ...t.nodes.find((node) => node.id === 'db')!.config,
+      databaseSharding: 1,
+      shardCount: 4,
+      shardCapacity: 6,
+    };
+    const engine = new Engine(t);
+    const before = structuredClone(engine.snapshot());
+    expect(before.nodes.cache.cacheOriginConnected).toBe(false);
+    expect(inspectCacheOrigin(engine, t, 'cache')).toEqual({
+      names: ['db'],
+      eligible: 1,
+      unavailable: 0,
+    });
+    expect(engine.snapshot()).toEqual(before);
+    const missing = { ...t, edges: t.edges.filter((edge) => edge.from !== 'cache') };
+    expect(inspectCacheOrigin(new Engine(missing), missing, 'cache')).toEqual({
+      names: [],
+      eligible: 0,
+      unavailable: 1,
+    });
+    const aside = topology();
+    aside.edges = aside.edges.filter((edge) => edge.from !== 'cache');
+    expect(inspectCacheOrigin(new Engine(aside), aside, 'cache')?.eligible).toBe(1);
+    const competing = topology();
+    competing.nodes.push(node('other', 'cache', { cacheReadPolicy: 'cache-aside' }));
+    competing.edges.push(edge('api', 'other'), edge('other', 'db'));
+    expect(
+      inspectCacheOrigin(new Engine(competing), competing, 'cache')?.eligible,
+    ).toBe(0);
+    const ambiguous = topology();
+    ambiguous.nodes.push(node('db2', 'db'));
+    ambiguous.edges.push(edge('cache', 'db2'));
+    expect(
+      inspectCacheOrigin(new Engine(ambiguous), ambiguous, 'cache')?.eligible,
+    ).toBe(0);
+    const controlled = topology({ cacheReadPolicy: 'read-through' });
+    controlled.edges = controlled.edges.map((edge) =>
+      edge.from === 'cache' ? { ...edge, control: true } : edge,
+    );
+    expect(
+      inspectCacheOrigin(new Engine(controlled), controlled, 'cache')?.eligible,
+    ).toBe(0);
+  });
+
   it('uses the API link only for cold misses, never parallel duplicate DB work, then bypasses DB on hits', () => {
     const engine = new Engine(topology(), 7);
     const cold = advance(engine, 5000);

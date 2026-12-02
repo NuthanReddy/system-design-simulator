@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { ChaosWorkbench } from './ChaosWorkbench';
+import { ChaosWorkbench, type ChaosTab } from './ChaosWorkbench';
 import { SimulationNumber } from './NetworkControls';
 import { defaultChaosConfig, parseChaosConfig } from '../sim/chaos';
 import type { ChaosConfig, ChaosReport } from '../sim/chaos';
@@ -100,6 +100,167 @@ function escape(field: HTMLInputElement) {
 }
 
 describe('chaos numeric drafts', () => {
+  it('releases the phone modal without remounting drafts or trapping compact-strip Tab', () => {
+    const prototype = HTMLDialogElement.prototype;
+    const originals = ['showModal', 'show', 'close'].map(
+      (name) => [name, Object.getOwnPropertyDescriptor(prototype, name)] as const,
+    );
+    const modal = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    });
+    const nonmodal = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    });
+    Object.defineProperty(prototype, 'showModal', { configurable: true, value: modal });
+    Object.defineProperty(prototype, 'show', { configurable: true, value: nonmodal });
+    Object.defineProperty(prototype, 'close', {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.removeAttribute('open');
+      },
+    });
+    let collapse: (compact: boolean) => void = () => {};
+    function Harness() {
+      const [compact, setCompact] = useState(false);
+      collapse = setCompact;
+      return (
+        <ChaosWorkbench
+          modal
+          compact={compact}
+          onCompact={setCompact}
+          topology={PRESETS[0].topology}
+          workloadSeed={1}
+          onConfig={onConfig}
+          onStart={onStart}
+          onStop={() => {}}
+          onClose={() => {}}
+          onSpare={() => {}}
+        />
+      );
+    }
+    try {
+      act(() => root.render(<Harness />));
+      const dialog = container.querySelector('dialog')!;
+      const field = input('Experiment rounds');
+      edit(field, '');
+      act(() => collapse(true));
+      expect(container.querySelector('dialog')).toBe(dialog);
+      expect(nonmodal).toHaveBeenCalledOnce();
+      expect(dialog.hasAttribute('aria-modal')).toBe(false);
+      const key = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => dialog.querySelector('button')!.dispatchEvent(key));
+      expect(key.defaultPrevented).toBe(false);
+      act(() => collapse(false));
+      expect(modal).toHaveBeenCalledTimes(2);
+      expect(input('Experiment rounds')).toBe(field);
+      expect(field.value).toBe('');
+      expect(onStart).not.toHaveBeenCalled();
+      expect(onConfig).not.toHaveBeenCalled();
+    } finally {
+      act(() => root.render(null));
+      for (const [name, descriptor] of originals) {
+        if (descriptor) Object.defineProperty(prototype, name, descriptor);
+        else Reflect.deleteProperty(prototype, name);
+      }
+    }
+  });
+
+  it('changes tabs without committing, resetting or discarding an unfinished scheduled draft', () => {
+    const topology = structuredClone(PRESETS[0].topology);
+    function Harness() {
+      const [tab, setTab] = useState<ChaosTab>('scheduled');
+      return (
+        <ChaosWorkbench
+          topology={topology}
+          tab={tab}
+          onTab={setTab}
+          workloadSeed={1}
+          onConfig={onConfig}
+          onStart={onStart}
+          onStop={() => {}}
+          onClose={() => {}}
+          onSpare={() => {}}
+        />
+      );
+    }
+    act(() => root.render(<Harness />));
+    const field = input('Experiment rounds');
+    edit(field, '');
+    const breakTab = container.querySelector<HTMLButtonElement>('#chaos-tab-break')!;
+    act(() => {
+      breakTab.focus();
+      breakTab.click();
+    });
+    expect(
+      container.querySelector('#chaos-panel-scheduled')?.hasAttribute('hidden'),
+    ).toBe(true);
+    act(() =>
+      container.querySelector<HTMLButtonElement>('#chaos-tab-scheduled')!.click(),
+    );
+    expect(input('Experiment rounds')).toBe(field);
+    expect(field.value).toBe('');
+    expect(onConfig).not.toHaveBeenCalled();
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it('owns modal focus and returns it on cancel without configuring or starting faults', () => {
+    const prototype = HTMLDialogElement.prototype;
+    const originalShow = Object.getOwnPropertyDescriptor(prototype, 'showModal');
+    const originalClose = Object.getOwnPropertyDescriptor(prototype, 'close');
+    const show = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+      this.querySelector('button')?.focus();
+    });
+    const close = vi.fn(function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    });
+    Object.defineProperty(prototype, 'showModal', { configurable: true, value: show });
+    Object.defineProperty(prototype, 'close', { configurable: true, value: close });
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      return open ? (
+        <ChaosWorkbench
+          modal
+          topology={simpleTopology}
+          workloadSeed={1}
+          onConfig={onConfig}
+          onStart={onStart}
+          onStop={() => {}}
+          onClose={() => setOpen(false)}
+          onSpare={() => {}}
+        />
+      ) : null;
+    }
+    const simpleTopology = structuredClone(PRESETS[0].topology);
+    try {
+      act(() => root.render(<Harness />));
+      const dialog = container.querySelector('dialog')!;
+      expect(show).toHaveBeenCalledOnce();
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      expect(dialog.getAttribute('aria-modal')).toBe('true');
+      act(() => dialog.dispatchEvent(new Event('cancel', { cancelable: true })));
+      expect(container.querySelector('dialog')).toBeNull();
+      expect(close).toHaveBeenCalledOnce();
+      expect(document.activeElement).toBe(opener);
+      expect(onConfig).not.toHaveBeenCalled();
+      expect(onStart).not.toHaveBeenCalled();
+    } finally {
+      act(() => root.render(null));
+      opener.remove();
+      if (originalShow) Object.defineProperty(prototype, 'showModal', originalShow);
+      else Reflect.deleteProperty(prototype, 'showModal');
+      if (originalClose) Object.defineProperty(prototype, 'close', originalClose);
+      else Reflect.deleteProperty(prototype, 'close');
+    }
+  });
+
   it.each([
     ['Experiment rounds', '21'],
     ['Experiment rounds', '-1'],

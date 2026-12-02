@@ -4,6 +4,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Term, TooltipLayer, setGlossaryNavigate } from './Tooltip';
 import { setPreference, __resetPreferences } from '../content/preferences';
+import { OwnedControls } from './OwnedControls';
+import { makeNode } from '../sim/presets';
 
 /**
  * Interaction tests, driven with REAL events.
@@ -579,5 +581,49 @@ describe('accessibility wiring', () => {
     // Duplicate element ids would be invalid HTML and ambiguous to assistive
     // tech. Three triggers, one shared description.
     expect(document.querySelectorAll('#term-desc-p99').length).toBe(1);
+  });
+});
+
+describe('option-level retry help', () => {
+  function showRetries() {
+    render(
+      <>
+        <OwnedControls node={makeNode('queue', 0, 0)} onChange={() => {}} />
+        <TooltipLayer />
+      </>,
+    );
+  }
+
+  it('explains additional attempts, visibility and redrive on hover with official source links', () => {
+    showRetries();
+    pointer(trigger('queue-delivery-retries'), 'pointerenter');
+    tick(450);
+    expect(panel()?.textContent).toContain('N additional attempts after the first');
+    expect(panel()?.textContent).toContain('N + 1 total delivery attempts');
+    expect(panel()?.textContent).toContain('maxReceiveCount');
+    expect(panel()?.textContent).toContain('not full SQS');
+    const links = [...panel()!.querySelectorAll<HTMLAnchorElement>('a')];
+    expect(links.map((link) => link.href)).toEqual([
+      'https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html',
+      'https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html#policies-for-dead-letter-queues',
+    ]);
+  });
+
+  it('lets keyboard focus reach the official source and Escape closes without reopening', () => {
+    showRetries();
+    const help = trigger('queue-delivery-retries');
+    act(() => help.focus());
+    key(help, 'Tab');
+    expect(document.activeElement).toBe(panel()?.querySelector('a'));
+    key(document, 'Escape');
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(help);
+  });
+
+  it('keeps explicit About retries available when ambient tooltips are disabled', () => {
+    act(() => setPreference('tooltips', false));
+    showRetries();
+    act(() => trigger('queue-delivery-retries').focus());
+    expect(panel()?.textContent).toContain('N additional attempts after the first');
   });
 });

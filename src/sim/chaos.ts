@@ -63,7 +63,7 @@ export function defaultChaosConfig(topology: Topology): ChaosConfig {
     kind: 'instance-crash',
     seed: 1,
     targets: topology.nodes
-      .filter((node) => canCrashOneInstance(node.kind))
+      .filter((node) => canCrashOneInstance(node.kind, node.config))
       .map((node) => node.id),
     region: 0,
     zone: 0,
@@ -176,7 +176,7 @@ export function planChaos(
             )
             .map((edge) => edge.id)
         : topology.nodes
-            .filter((node) => canCrashOneInstance(node.kind))
+            .filter((node) => canCrashOneInstance(node.kind, node.config))
             .map((node) => node.id);
     if (config.targets.some((id) => !valid.includes(id)))
       return {

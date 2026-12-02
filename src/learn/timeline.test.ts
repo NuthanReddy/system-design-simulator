@@ -234,19 +234,19 @@ describe('timeline: a connection delivering twice', () => {
   it('says when a link starts delivering twice and when it stops', () => {
     const top = preset('circuit-breaker');
     const r = run(top, 4, (engine, _t, ms) => {
-      if (ms === 1000) engine.duplicateEdge('breaker->payments', 0.05);
-      if (ms === 2500) engine.undupEdge('breaker->payments');
+      if (ms === 1000) engine.duplicateEdge('api->payments', 0.05);
+      if (ms === 2500) engine.undupEdge('api->payments');
     });
-    const on = line(r.lines, 'The link from Circuit Breaker to Payments API started');
+    const on = line(r.lines, 'The link from API Server to Payments API started');
     expect(on.text).toBe(
-      'The link from Circuit Breaker to Payments API started delivering 5% of requests twice.',
+      'The link from API Server to Payments API started delivering 5% of requests twice.',
     );
     // `act` runs before the step, so the engine was at 900ms.
     expect(on.atMs).toBe(900);
     expect(
-      line(r.lines, 'The link from Circuit Breaker to Payments API delivers').text,
+      line(r.lines, 'The link from API Server to Payments API delivers').text,
     ).toBe(
-      'The link from Circuit Breaker to Payments API delivers each request once again.',
+      'The link from API Server to Payments API delivers each request once again.',
     );
   });
 });
@@ -268,19 +268,15 @@ describe('timeline: a pause and lost answers', () => {
   it('says when a link starts losing its answers and when it carries them again', () => {
     const top = preset('circuit-breaker');
     const r = run(top, 4, (engine, _t, ms) => {
-      if (ms === 1000) engine.cutReplies('breaker->payments');
-      if (ms === 2500) engine.restoreReplies('breaker->payments');
+      if (ms === 1000) engine.cutReplies('api->payments');
+      if (ms === 2500) engine.restoreReplies('api->payments');
     });
-    expect(
-      line(r.lines, 'The link from Circuit Breaker to Payments API started').text,
-    ).toBe(
-      'The link from Circuit Breaker to Payments API started losing the answers coming back.',
+    expect(line(r.lines, 'The link from API Server to Payments API started').text).toBe(
+      'The link from API Server to Payments API started losing the answers coming back.',
     );
-    // The breaker has no timeout, so the calls that lost an answer still wait.
-    expect(
-      line(r.lines, 'The link from Circuit Breaker to Payments API carries').text,
-    ).toMatch(
-      /^The link from Circuit Breaker to Payments API carries answers back again, but \d+ calls are still waiting for answers it lost\.$/,
+    // The caller-owned breaker now lives on API Server, whose timeout frees lost calls.
+    expect(line(r.lines, 'The link from API Server to Payments API carries').text).toBe(
+      'The link from API Server to Payments API carries answers back again.',
     );
   });
 
@@ -319,7 +315,7 @@ describe('timeline: a pause and lost answers', () => {
 });
 
 describe('timeline: the engine at its own ceiling', () => {
-  it('says once that the simulator is turning requests away, and when', () => {
+  it('does not narrate a model-limited stop as requests rejected by the design', () => {
     // A client with nowhere for its requests to finish: a queue that never
     // fills, behind a slow single slot, until the engine holds 200,000.
     const client = { ...makeNode('client', 0, 0), id: 'client' };
@@ -337,13 +333,42 @@ describe('timeline: the engine at its own ceiling', () => {
       },
       5,
     );
-    const text =
-      'This design reached 200,000 calls in flight, the most the simulator can track. New requests are turned away and counted as failed until some finish.';
-    const said = r.lines.filter((l) => l.text === text);
+    const limited = [...r.at.values()].find(
+      (snapshot) => snapshot.runtime?.modelLimited,
+    );
+    expect(limited).toBeDefined();
+    expect(limited!.runtime!.lastAdvance?.status).toBe('memory-pressure');
+    expect(limited!.runtime!.memoryPressureStops).toBeGreaterThan(0);
+    expect(limited!.system.errorRate).toBe(0);
+    expect(limited!.ceilingSheds).toBeUndefined();
+    expect(r.lines.some((event) => event.text.includes('the most the simulator'))).toBe(
+      false,
+    );
+  });
+
+  it('still narrates legacy ceiling-shed snapshots once at their recorded time', () => {
+    const topology = preset('single-server');
+    const snapshot = new Engine(topology, 1).snapshot();
+    const timeline = new Timeline();
+    timeline.observe(topology, snapshot);
+    timeline.observe(topology, {
+      ...snapshot,
+      system: { ...snapshot.system, timeMs: 1000 },
+      ceilingSheds: 1,
+    });
+    timeline.observe(topology, {
+      ...snapshot,
+      system: { ...snapshot.system, timeMs: 2000 },
+      ceilingSheds: 2,
+    });
+    const said = timeline
+      .events()
+      .filter((event) => event.text.includes('the most the simulator'));
     expect(said).toHaveLength(1);
-    const at = said[0]!.atMs;
-    expect(snapAt(r, at).ceilingSheds).toBeGreaterThan(0);
-    expect(snapAt(r, at - STEP_MS).ceilingSheds).toBeUndefined();
+    expect(said[0]!.atMs).toBe(1000);
+    expect(said[0]!.text).toBe(
+      'This design reached 200,000 calls in flight, the most the simulator can track. New requests are turned away and counted as failed until some finish.',
+    );
   });
 
   it('says nothing about it in a design that stays under', () => {

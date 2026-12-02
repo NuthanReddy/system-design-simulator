@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import { problems, problemById } from '../content/problems/index.js';
-import { nativeDesignIndex, variantId, designHash, copyHash, personalProblem, operationShare, applyPersonalContext, operationEvidence, personalContextInput } from '../ui/shell/native-designs.js';
+import { nativeDesignIndex, variantId, designHash, copyHash, personalProblem, operationShare, applyPersonalContext, operationEvidence, personalContextInput, personalContextDraft } from '../ui/shell/native-designs.js';
 import { createPersonalDesigns, PERSONAL_KEY } from '../core/personal-designs.js';
 import { createCatalog } from '../sim/catalog.js';
 import { createSim } from '../sim/engine.js';
@@ -10,6 +10,35 @@ import { createSim } from '../sim/engine.js';
 const json = file => JSON.parse(fs.readFileSync(new URL('../catalog/' + file, import.meta.url)));
 const catalog = createCatalog({ elements: json('elements.json'), requests: json('requests.json'), events: json('events.json'), world: json('world.json') });
 const entries = await nativeDesignIndex({ problems, ensureProblem: async id => problemById.get(id) });
+test('unfinished non-financial context remains editable while legacy financial drafts stay opaque', () => {
+  const problem = entries[0].problem, unfinished = '{"requirements":{"peakRps":';
+  assert.equal(personalContextDraft(problem, unfinished).text, unfinished);
+  assert.equal(personalContextDraft(problem, '{}').text, '{}');
+  const financial = personalContextDraft(problem, '{"requirements":{"budgetPerMonth":');
+  assert.ok(financial.notice);
+  assert.equal(Object.hasOwn(JSON.parse(financial.text).requirements, 'budgetPerMonth'), false);
+  const valid = JSON.stringify({ requirements: { peakRps: 1234, budgetPerMonth: 99 }, goal: { metric: 'cost' } });
+  assert.deepEqual(JSON.parse(personalContextDraft(problem, valid).text), { requirements: { peakRps: 1234 } });
+});
+test('organized personal edits hide financial fields and preserve opaque billing drafts', () => {
+  const entry = entries[0], problem = personalProblem(entry.problem);
+  const input = personalContextInput(problem, { hideBudget: true });
+  assert.equal(Object.hasOwn(input.requirements, 'budgetPerMonth'), false);
+  input.requirements.peakRps = 1234;
+  const applied = applyPersonalContext(problem, { context: JSON.stringify(input), brief: 'Own workload' }, catalog, { hideBudget: true });
+  assert.equal(applied.requirements.budgetPerMonth, problem.requirements.budgetPerMonth);
+  assert.equal(applied.requirements.peakRps, 1234);
+  assert.throws(() => applyPersonalContext(problem, { context: JSON.stringify({ ...input, requirements: { ...input.requirements, budgetPerMonth: 1 } }), brief: 'Own' }, catalog, { hideBudget: true }), /not editable/);
+  const personal = createPersonalDesigns(storage(), () => 'retained-billing');
+  const copy = personal.create(entry, problem);
+  const oldContext = JSON.stringify({ ...personalContextInput(problem), requirements: { ...problem.requirements, budgetPerMonth: 999 } });
+  personal.save(copy.id, copy.graph, problem, { budget: '999', quote: '{saved quote}', quoteScope: 'Saved authored hosts', context: oldContext });
+  personal.revise(copy.id, copy.graph, applied, { preserveOpaqueFields: true });
+  const retained = personal.get(copy.id).fieldDraft;
+  assert.equal(retained.budget, '999'); assert.equal(retained.quote, '{saved quote}');
+  assert.equal(retained.quoteScope, 'Saved authored hosts');
+  assert.equal(retained.previousContext, oldContext);
+});
 function storage() {
   const data = new Map([['hotpath.v1.progress', '{"existing":"unchanged"}'],
     ['hotpath.v1.draft.sandbox.sandbox', '{"graph":{"nodes":["unsaved"]}}'],
@@ -28,7 +57,7 @@ test('all 82 canonical cases / 93 uniquely named variants load through native gr
     assert.ok(entry.design.expect && entry.design.graph.nodes.length && entry.design.graph.edges.length, entry.caseId);
     assert.equal(variantId(entry.design), entry.variantId);
     const hash = designHash(entry), q = new URLSearchParams(hash.split('?')[1]);
-    assert.equal(q.get('case'), entry.caseId);
+    assert.equal(q.get('example'), entry.caseId);
     assert.equal(q.get('variant'), entry.variantId);
     const sim = createSim({ catalog, problem: personalProblem(entry.problem), mode: 'personal', seed: 'practice' });
     sim.loadGraph(entry.design.graph);
@@ -158,7 +187,7 @@ test('personal copies, graph edits and context backups do not mutate canonical c
   let id = 0;
   const personal = createPersonalDesigns(local, () => `copy-${++id}`);
   const first = personal.create(entries[0], personalProblem(entries[0].problem));
-  assert.equal(copyHash(first.id), '#/designs?copy=copy-1');
+  assert.equal(copyHash(first.id), '#/simulator/free/copy-1');
   assert.equal(first.graph.nodes.some(n => n.locked), false, 'personal graphs are editable');
   first.graph.nodes[0].x += 80;
   personal.save(first.id, first.graph, first.problem);

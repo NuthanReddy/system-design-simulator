@@ -29,7 +29,7 @@ import type { CableInfo } from './faultWiring';
 /* ------------------------------------------------------------------ *
  * Fault controls
  *
- * Breaking a component on purpose, from the inspector. Every action goes
+ * Breaking a component on purpose, from the Chaos workbench. Every action goes
  * through the engine's record* calls, so it lands in the fault schedule at
  * the current simulated time and Reset plays it back at the same moment.
  *

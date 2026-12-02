@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -7,6 +9,40 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { normalizeRunStage } from './run-stage';
+import {
+  nativeActivityUrl,
+  readNativeActivity,
+  type NativeActivity,
+} from './native-activity';
+import type {
+  RootPracticeRuntimeState,
+  RootPracticeTransport,
+} from './components/RootPracticeWorkspace';
+import { readPracticeAttempt } from './practice/scenario-catalog';
+import {
+  loadPrimaryExercise,
+  saveExerciseAttempt,
+  readExerciseAttempt,
+  importExerciseGraph,
+  type PrimaryExercise,
+} from './practice/primary-exercise';
+import { TASK_START } from './learn/exampleTask';
+import type { TaskView } from './learn/useExampleTask';
+import { runInputKey } from './sim/measured-run';
+import {
+  PRIMARY_POLICY_VERSION,
+  primaryCompletionMatches,
+} from './practice/exercise-completion';
+import { MobileCanvasDock } from './components/MobileCanvasDock';
+import { getNativeDaily, readNativeDailyAttempt } from './learn/unified-catalog';
+import {
+  diagnosticActivityUrl,
+  readDiagnosticActivity,
+  type DiagnosticActivity,
+} from './diagnostic-activity';
+import type { RootDiagnosticTransport } from './components/RootDiagnosticWorkspace';
+import nativeLicense from '../learning/LICENSE?raw';
 import type {
   AnimationEvent,
   ChangeEvent,
@@ -27,13 +63,28 @@ import type {
 import { useCoarsePointer } from './useCoarsePointer';
 import type { ChaosConfig } from './sim/chaos';
 import { parseChaosConfig } from './sim/chaos';
-import { ChaosWorkbench } from './components/ChaosWorkbench';
-import { UseCaseDesigns } from './components/UseCaseDesigns';
+import {
+  parsePacketSizeDistribution,
+  parsePayloadCompressionConfig,
+  normalizePayloadCompression,
+} from './sim/packet-size';
+import { ChaosWorkbench, type ChaosTab } from './components/ChaosWorkbench';
+import { FlaskConical } from 'lucide-react';
+import { rememberWorkspace } from '../learning/ui/shell/workspace-navigation.js';
+import { loadNativeWorkedGraph } from './practice/native-practice-session';
 import { useGithubStars, useCountUp, formatStars } from './useGithubStars';
 import { useBarFit } from './useBarFit';
 import { SpeedMeter, advanceAtSpeed, shortfall, stepSpeed, type Speed } from './speed';
+import { allocateOfferedRps, MAX_OFFERED_RPS } from './sim/traffic-limits';
 import type { PinnedRun } from './components/pinnedRun';
 import { Engine } from './sim/engine';
+import { compilePostgresOperations, PostgresConfigError } from './sim/postgres-profile';
+import { trafficTarget } from './sim/traffic-profile';
+import {
+  DataSafetySampler,
+  type DataSafetyReport,
+  type SafetyLimits,
+} from './sim/data-safety';
 import { PRESETS, makeNode } from './sim/presets';
 import { CHALLENGES, challengeById } from './sim/challenges';
 import { captionAt, INCIDENT_BRIEFS, INCIDENTS, incidentById } from './sim/incidents';
@@ -41,18 +92,15 @@ import { evaluate, lockedFieldsFor } from './sim/challenge';
 import type { Challenge } from './sim/challenge';
 import { canonical, designKey, judgedTopology, startDesign } from './sim/judge';
 import type { Verdict } from './sim/judge';
-import { ChallengePanel } from './components/Challenge';
+import { ChallengePanel, ChallengeRequirements } from './components/Challenge';
 import { IncidentPanel } from './components/Incidents';
-import { BreakPanel } from './components/BreakIt';
 import type { Names } from './components/breakCopy';
 import { clock, secs } from './components/breakCopy';
 import { formatGoalMs, formatGoalPct, formatShareDown } from './components/format';
-import { Challenges } from './components/Challenges';
 import {
   CHALLENGES_KEY,
   EMPTY_STORE,
   attemptFor,
-  badgeFor,
   challengeParam,
   conform,
   freshStart,
@@ -80,6 +128,7 @@ import Canvas, {
   sourceBacklogs,
 } from './components/Canvas';
 import { Inspector, TrafficControl, slowable } from './components/Inspector';
+import { changeStorageType, type StorageKind } from './components/storageType';
 import type { InspectorLoop } from './components/Inspector';
 import { loopsOf } from './components/loops';
 import { RouteAlert } from './components/RouteAlert';
@@ -92,8 +141,25 @@ import {
   withEdgeLoss,
   withSchedule,
 } from './components/faultWiring';
+import type { ManualFaultTarget } from './components/faultWiring';
 import { applyFaultChange, undoableFaultActions } from './components/faultUndo';
 import { Metrics } from './components/Metrics';
+import { DataSafety } from './components/DataSafety';
+import { RunReview, RunStages, type RunStage } from './components/RunReview';
+import {
+  DemandProfileEditor,
+  defaultTrafficFunction,
+  ImmediateDemandSurge,
+  readDemandSettings,
+  demandSpec,
+  DEMAND_KEY,
+} from './components/DemandProfile';
+import {
+  MeasuredRunRecorder,
+  readRunGoals,
+  RUN_GOALS_KEY,
+  type MeasuredRun,
+} from './sim/measured-run';
 import { Palette } from './components/Palette';
 import { Glossary } from './components/Glossary';
 import { Shortcuts } from './components/Shortcuts';
@@ -147,7 +213,6 @@ import { TooltipLayer, setGlossaryNavigate } from './components/Tooltip';
 import { FindProblem } from './learn/FindProblem';
 import { currentFinding, spotlightOf, type Finding } from './learn/finding';
 import { WhatHappened } from './learn/WhatHappened';
-import { LearningPath } from './learn/LearningPath';
 import {
   stepAfter,
   stepName,
@@ -163,11 +228,39 @@ import { useTour } from './learn/useTour';
 import { setPreference, togglePreference, usePreference } from './content/preferences';
 import type { ThemeChoice } from './content/preferences';
 import { GLOSSARY } from './content/glossary';
-import { KIND_GROUPS, KIND_NAME } from './components/nodeVisuals';
+import { KIND_NAME } from './components/nodeVisuals';
+import { CREATION_GROUPS } from './components/creationKinds';
+import {
+  examplePlaybackName,
+  isRetiredComponent,
+  retiredComponentNames,
+} from './sim/retired-components';
+import { inspectCacheOrigin } from './sim/behaviour-cache';
 import { EMPTY_BOOT_PARAMS, parseBootParams } from './urlParams';
 import type { BootParams } from './urlParams';
 import { Settings } from './components/Settings';
 import { MainMenu, type MenuItem } from './components/MainMenu';
+import {
+  ToolbarWorkspaceMenus,
+  WorkspaceContext,
+} from './components/ToolbarWorkspaceMenus';
+import { PracticeLibrary } from './components/PracticeLibrary';
+import {
+  catalogWorkspace,
+  sameDocumentOrigin,
+  type CatalogCollection,
+  type CatalogDestination,
+} from './catalog-route';
+import { useOverlayFlag, type WorkspaceOverlay } from './workspace-overlay';
+import { RootLearnWorkspace } from './components/RootLearnWorkspace';
+import type { UnifiedLearnItem } from './learn/unified-catalog';
+import { createPortal } from 'react-dom';
+import {
+  learnActivityUrl,
+  primaryReturnUrl,
+  readLearnActivity,
+  type LearnActivity,
+} from './learn-activity';
 import { Designs } from './components/Designs';
 import { getDesign, saveDesign, listDesigns, MAX_SAVED } from './savedDesigns';
 import { downloadBackup, restoreBackup } from './backup';
@@ -196,11 +289,15 @@ import { DESIGN_FILE_ACCEPT, downloadDesign, readDesignFile } from './designFile
 import { downloadBlob, svgToPng } from './imageExport';
 import { PHONE_QUERY } from './phoneQuery';
 import { isOneRail, libraryShown, useOneRail } from './oneRail';
-import { cycleRegion, focusDiagram } from './keyboardNav';
+import { cycleRegion, focusDiagram as focusWorkspaceDiagram } from './keyboardNav';
 import { revealTarget } from './revealTarget';
 import './App.css';
+import './primary-workspace.css';
 import './App.phone.css';
 import './App.present.css';
+import './workspace-theme.css';
+import './canvas-navigation.css';
+import './workspace-header.css';
 
 /* ------------------------------------------------------------------ *
  * Persistence
@@ -701,8 +798,12 @@ function loadSession(): Session {
         ...(faults.length > 0 ? { faults } : {}),
         ...(seed !== undefined ? { seed } : {}),
         ...(chaos ? { chaos } : {}),
+        ...(s.topology.packetSize ? { packetSize: s.topology.packetSize } : {}),
+        ...(s.topology.payloadCompression
+          ? { payloadCompression: s.topology.payloadCompression }
+          : {}),
       },
-      rps: Math.min(5000, Math.max(0, rps)),
+      rps: Math.max(0, rps),
       presetId: typeof s.presetId === 'string' ? s.presetId : null,
     };
   } catch {
@@ -909,10 +1010,23 @@ function bootWorkspace(): Boot {
     };
   }
   let linked: string | null = null;
+  let resumeOwn = false;
   try {
     linked = challengeParam(window.location.search);
+    resumeOwn = ['resume', 'learn'].includes(
+      new URLSearchParams(window.location.search).get('workspace') ?? '',
+    );
   } catch {
     // No DOM (a test importing App): no link to follow.
+  }
+  if (resumeOwn && !linked) {
+    return {
+      session: own,
+      challengeId: null,
+      aside: null,
+      store: withActive(store, null),
+      notice: null,
+    };
   }
   const id = linked && challengeById(linked) ? linked : store.active;
   const challenge = id ? challengeById(id) : undefined;
@@ -965,7 +1079,141 @@ function bootWorkspace(): Boot {
  * App
  * ------------------------------------------------------------------ */
 
-export default function App() {
+interface LearnRuntime {
+  topology: Topology;
+  presetId: string | null;
+  challengeId: string | null;
+  incidentId?: string;
+  focusTask?: boolean;
+  title: string;
+  exercise?: PrimaryExercise;
+  onExerciseAttempt?: (id: string) => void;
+}
+function runtimeForStep(step: { id: string; kind: string }): LearnRuntime | null {
+  if (step.kind === 'challenge') {
+    const brief = challengeById(step.id);
+    if (!brief) return null;
+    const saved = attemptFor(loadChallengeStore(ALL_BRIEFS), brief);
+    return {
+      topology: saved ? structuredClone(saved.topology) : freshStart(brief),
+      presetId: brief.presetId,
+      challengeId: brief.id,
+      title: `Challenge · ${brief.name}`,
+    };
+  }
+  if (step.kind === 'incident') {
+    const incident = incidentById(step.id);
+    return incident
+      ? {
+          topology: structuredClone(incident.scene),
+          presetId: null,
+          challengeId: null,
+          incidentId: incident.id,
+          title: `Walkthrough · ${incident.name}`,
+        }
+      : null;
+  }
+  if (step.kind === 'example') {
+    const preset = PRESETS.find((candidate) => candidate.id === step.id);
+    return preset
+      ? {
+          topology: structuredClone(preset.topology),
+          presetId: preset.id,
+          challengeId: null,
+          title: `Path experiment · ${preset.name}`,
+        }
+      : null;
+  }
+  return null;
+}
+function runtimeFromUrl(url: URL): LearnRuntime | null {
+  if (url.searchParams.get('activity') !== 'simulator') return null;
+  const item = url.searchParams.get('runtimeItem') ?? url.searchParams.get('item');
+  const match = item?.match(/^(challenge|incident|example):(.+)$/);
+  return match ? runtimeForStep({ kind: match[1], id: match[2] }) : null;
+}
+const DiagnosticReview = lazy(() =>
+  import('./components/RootDiagnosticWorkspace').then((module) => ({
+    default: module.RootDiagnosticWorkspace,
+  })),
+);
+interface AppProps {
+  activity?: LearnRuntime & {
+    onBack: (collection?: CatalogCollection) => void;
+    onReturn: () => void;
+    onCatalog?: (
+      destination: CatalogDestination,
+      location?: Omit<LearnActivity, 'active'>,
+    ) => void;
+    returnLabel?: string;
+    theme?: ThemeChoice;
+  };
+}
+export default function App({ activity }: AppProps = {}) {
+  const [overlay, setOverlay] = useState<WorkspaceOverlay>(() => {
+    if (activity) return null;
+    const url = new URL(window.location.href);
+    if (parseUseCaseRoute(url.search).open) return 'examples';
+    const catalog = readLearnActivity(url);
+    return catalog.active ? (catalog.workspace ?? 'learn') : null;
+  });
+  const [browseOpen, setBrowseOpen] = useOverlayFlag(overlay, setOverlay, 'browse');
+  const browseBtnRef = useRef<HTMLButtonElement>(null);
+  const catalogOpenerRef = useRef<HTMLElement | null>(null);
+  const [nativeActivity, setNativeActivity] = useState<NativeActivity | null>(() =>
+    activity ? null : readNativeActivity(new URL(window.location.href)),
+  );
+  const [, setNativeState] = useState<RootPracticeRuntimeState | null>(null);
+  const nativeTransport = useRef<RootPracticeTransport | null>(null);
+  const nativeActive = nativeActivity !== null;
+  const nativeActivityRef = useRef(nativeActivity);
+  nativeActivityRef.current = nativeActivity;
+  const [primaryExercise, setPrimaryExercise] = useState<PrimaryExercise | null>(null);
+  const [exerciseLoadError, setExerciseLoadError] = useState('');
+  useEffect(() => {
+    if (!nativeActivity) {
+      setPrimaryExercise(null);
+      setExerciseLoadError('');
+      return;
+    }
+    if (primaryExercise && primaryExercise.attempt.id === nativeActivity.attemptId)
+      return;
+    let current = true;
+    setPrimaryExercise(null);
+    setExerciseLoadError('');
+    loadPrimaryExercise(nativeActivity)
+      .then((exercise) => {
+        if (current) setPrimaryExercise(exercise);
+      })
+      .catch((error) => {
+        if (current)
+          setExerciseLoadError(
+            error instanceof Error
+              ? error.message
+              : 'The exercise could not be opened.',
+          );
+      });
+    return () => {
+      current = false;
+    };
+  }, [
+    nativeActivity?.scenarioId,
+    nativeActivity?.dailyDate,
+    nativeActivity?.lessonStep,
+    nativeActivity?.attemptId,
+  ]);
+  const [diagnosticActivity, setDiagnosticActivity] =
+    useState<DiagnosticActivity | null>(() =>
+      activity ? null : readDiagnosticActivity(new URL(window.location.href)),
+    );
+  const diagnosticTransport = useRef<RootDiagnosticTransport | null>(null);
+  const diagnosticRef = useRef(diagnosticActivity);
+  diagnosticRef.current = diagnosticActivity;
+  const diagnosticActive = diagnosticActivity !== null;
+  const appRootRef = useRef<HTMLDivElement>(null);
+  const focusDiagram = useCallback(() => {
+    if (appRootRef.current) focusWorkspaceDiagram(appRootRef.current);
+  }, []);
   /*
    * Deep-link parameters (?preset, ?theme, ?paused, ?warmup), parsed once
    * before the first paint alongside the stored session. A preset parameter
@@ -975,6 +1223,7 @@ export default function App() {
    * nodes and no load balancer.
    */
   const [params] = useState(() => {
+    if (activity) return { ...EMPTY_BOOT_PARAMS, theme: activity.theme ?? null };
     try {
       return parseBootParams(window.location.search, window.location.hash);
     } catch {
@@ -984,7 +1233,21 @@ export default function App() {
     }
   });
 
-  const [boot] = useState(bootWorkspace);
+  const [boot] = useState(() =>
+    activity
+      ? {
+          session: {
+            topology: structuredClone(activity.topology),
+            rps: clientRps(activity.topology),
+            presetId: activity.presetId,
+          },
+          challengeId: activity.challengeId,
+          aside: null,
+          store: loadChallengeStore(ALL_BRIEFS),
+          notice: null,
+        }
+      : bootWorkspace(),
+  );
   const initial = boot.session;
 
   /**
@@ -1014,14 +1277,16 @@ export default function App() {
      payload is the more specific thing to open. The async decode below
      overwrites the synchronously loaded preset when it lands, so both flags
      start true and the persistence hold covers either. */
-  const [sharePending, setSharePending] = useState(shareHashPresent);
+  const [sharePending, setSharePending] = useState(
+    () => !activity && shareHashPresent(),
+  );
 
   /**
    * The share dialog, and which opening of it this is. The dialog keeps
    * the links it built; a new key on each opening forgets them, so a link
    * built for an earlier version of the design is never offered again.
    */
-  const [shareOpen, setShareOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useOverlayFlag(overlay, setOverlay, 'share');
   const [shareSession, setShareSession] = useState(0);
   /**
    * A break's replay, set when the break-it panel opens the dialog, so the
@@ -1030,6 +1295,63 @@ export default function App() {
   const [shareRun, setShareRun] = useState<Topology | null>(null);
 
   const [topology, setTopology] = useState<Topology>(initial.topology);
+  const [exerciseStep, setExerciseStep] = useState(
+    activity?.exercise?.attempt.step ?? 0,
+  );
+  const [exerciseHidden, setExerciseHidden] = useState(false);
+  const [exerciseSaveError, setExerciseSaveError] = useState('');
+  const [exerciseDecisions, setExerciseDecisions] = useState(
+    activity?.exercise?.attempt.decisions ?? {},
+  );
+  const [exerciseCompletion, setExerciseCompletion] = useState(
+    activity?.exercise?.attempt.completion,
+  );
+  const [exerciseProof, setExerciseProof] = useState(
+    activity?.exercise?.attempt.evidence,
+  );
+  const persistExercise = useCallback(() => {
+    const exercise = activity?.exercise;
+    if (!exercise) return true;
+    try {
+      saveExerciseAttempt({
+        ...exercise.attempt,
+        topology,
+        step: exerciseStep,
+        evidence: exerciseProof,
+        decisions: exerciseDecisions,
+        completion: exerciseCompletion,
+        updatedAt: Date.now(),
+      });
+      setExerciseSaveError('');
+      activity.onExerciseAttempt?.(exercise.attempt.id);
+      return true;
+    } catch {
+      setExerciseSaveError(
+        'The edited exercise could not be saved. Keep this canvas open; the original attempt and personal design were not overwritten.',
+      );
+      return false;
+    }
+  }, [
+    activity?.exercise,
+    activity?.onExerciseAttempt,
+    topology,
+    exerciseStep,
+    exerciseProof,
+    exerciseDecisions,
+    exerciseCompletion,
+  ]);
+  useEffect(() => {
+    if (exerciseCompletion && !primaryCompletionMatches(topology, exerciseCompletion)) {
+      setExerciseCompletion(undefined);
+      setExerciseProof(undefined);
+      setExerciseStep((step) =>
+        Math.min(step, (activity?.exercise?.task.steps.length ?? 1) - 1),
+      );
+    }
+  }, [topology, exerciseCompletion, activity?.exercise]);
+  useEffect(() => {
+    if (activity?.exercise) persistExercise();
+  }, [persistExercise]);
   /**
    * The design's 1x: its total client rate when it was opened (an example, a
    * file, a share link, a brief), or when the reader said "make this 1x".
@@ -1042,7 +1364,7 @@ export default function App() {
   /** Counts example loads, so opening the same one again restarts its task. */
   const [exampleRun, setExampleRun] = useState(0);
   /** The task card takes focus as it next shows: see TaskCard's takeFocus. */
-  const [taskFocus, setTaskFocus] = useState(false);
+  const [taskFocus, setTaskFocus] = useState(Boolean(activity?.focusTask));
   const handleTaskFocusTaken = useCallback(() => setTaskFocus(false), []);
   /**
    * Canvas selection. Node ids and edge ids share this one set; an edge id is
@@ -1056,9 +1378,9 @@ export default function App() {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
     () => new Set<string>(),
   );
-  // `?paused=1` boots frozen. The screenshot suite needs a frame that does
-  // not move between load and capture; a human reads it as a paused player.
-  const [running, setRunning] = useState(!params.paused);
+  // Entering a workspace never starts its clock. Run and explicit replay
+  // actions are the only way to begin, including old example/share URLs.
+  const [running, setRunning] = useState(false);
 
   /**
    * The glossary side sheet.
@@ -1085,22 +1407,61 @@ export default function App() {
     lastThemeChoiceRef.current = themeChoice;
     applyTheme(themeOverrideRef.current ?? themeChoice);
   }, [themeChoice]);
-  const [glossaryOpen, setGlossaryOpen] = useState(false);
+  const [glossaryOpen, setGlossaryOpen] = useOverlayFlag(
+    overlay,
+    setOverlay,
+    'glossary',
+  );
   const [glossaryFocusId, setGlossaryFocusId] = useState<string | undefined>(undefined);
 
   /** The keyboard shortcuts dialog. Ctrl+/ and the top-bar button. */
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useOverlayFlag(
+    overlay,
+    setOverlay,
+    'shortcuts',
+  );
+  const [settingsOpen, setSettingsOpen] = useOverlayFlag(
+    overlay,
+    setOverlay,
+    'settings',
+  );
+  const [menuOpen, setMenuOpen] = useOverlayFlag(overlay, setOverlay, 'menu');
+  const [learnActivity, setLearnActivity] = useState(() =>
+    activity
+      ? { active: false, view: 'library' as const, query: '' }
+      : readLearnActivity(new URL(window.location.href)),
+  );
+  const learningActive = learnActivity.active;
+  const learnReturnRef = useRef(
+    learningActive
+      ? primaryReturnUrl(new URL(window.location.href)).href
+      : window.location.href,
+  );
+  const learnFrameRef = useRef<number | null>(null);
+  const [learnRuntime, setLearnRuntime] = useState<LearnRuntime | null>(() =>
+    activity ? null : runtimeFromUrl(new URL(window.location.href)),
+  );
+  const openLearnCollectionRef = useRef<(collection?: CatalogCollection) => void>(
+    () => {},
+  );
   /* The command palette (Ctrl+K), and what it ran last, newest first. */
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useOverlayFlag(overlay, setOverlay, 'search');
   const [recentCommands, setRecentCommands] = useState<string[]>(loadRecent);
-  const [catalogRoute, setCatalogRoute] = useState(() =>
+  const [examplesRoute, setExamplesRoute] = useState(() =>
     parseUseCaseRoute(window.location.search),
+  );
+  const [examplesOpen, setExamplesOpen] = useOverlayFlag(
+    overlay,
+    setOverlay,
+    'examples',
+  );
+  const examplesReturnRef = useRef(
+    primaryReturnUrl(new URL(window.location.href)).href,
   );
   /* The menu and the chord are wired above the palette's builder; they
      reach it through these. */
   const openPaletteRef = useRef<() => void>(() => {});
+  const paletteOpenerRef = useRef<HTMLElement | null>(null);
   const paletteOpenRef = useRef(false);
   /* Presenting mode (present.ts). The fault keys are bound once, here, and
      reach the fault controls declared further down through this ref. */
@@ -1109,10 +1470,10 @@ export default function App() {
   const { presenting, togglePresenting, stopPresenting } = usePresenting(
     useCallback((kind: 'crash' | 'slow' | 'fix') => presentFaultRef.current(kind), []),
     useCallback((on: boolean) => presentChangeRef.current(on), []),
-    !catalogRoute.open,
+    !examplesOpen,
   );
   const fullscreen = useFullscreen();
-  const [designsOpen, setDesignsOpen] = useState(false);
+  const [designsOpen, setDesignsOpen] = useOverlayFlag(overlay, setOverlay, 'designs');
 
   /**
    * Whether the canvas has reached storage yet.
@@ -1125,28 +1486,73 @@ export default function App() {
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
   const backupInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [examplesOpen, setExamplesOpen] = useState(false);
-  const catalogOpenRef = useRef(catalogRoute.open);
+  const examplesOpenRef = useRef(examplesOpen);
   useLayoutEffect(() => {
-    catalogOpenRef.current = catalogRoute.open;
-  }, [catalogRoute.open]);
-  const navigateCatalog = useCallback((id: string | null) => {
-    const next = buildUseCaseHref(window.location.href, id);
-    window.history.pushState(null, '', next);
-    setCatalogRoute(parseUseCaseRoute(window.location.search));
-  }, []);
+    examplesOpenRef.current = examplesOpen;
+  }, [examplesOpen]);
+  const navigateExamples = useCallback(
+    (id: string | null) => {
+      if (id !== null) {
+        if (!parseUseCaseRoute(window.location.search).open) {
+          examplesReturnRef.current = window.location.href;
+          window.history.pushState(
+            { ...window.history.state, catalogOrigin: window.location.href },
+            '',
+            buildUseCaseHref(window.location.href, id),
+          );
+        }
+        if (learningActive) {
+          window.history.replaceState(null, '', learnReturnRef.current);
+          setLearnActivity((state) => ({ ...state, active: false }));
+        }
+        setRunning(false);
+        runningRef.current = false;
+      }
+      const next =
+        id === null
+          ? (sameDocumentOrigin(
+              window.history.state?.catalogOrigin ?? examplesReturnRef.current,
+              new URL(window.location.href),
+            ) ?? primaryReturnUrl(new URL(window.location.href)).href)
+          : buildUseCaseHref(window.location.href, id);
+      window.history.replaceState(window.history.state, '', next);
+      setExamplesRoute(parseUseCaseRoute(window.location.search));
+      setExamplesOpen(id !== null);
+      if (id === null)
+        window.setTimeout(() => {
+          const opener = catalogOpenerRef.current;
+          (opener?.isConnected ? opener : browseBtnRef.current)?.focus({
+            preventScroll: true,
+          });
+        }, 0);
+    },
+    [learningActive],
+  );
   useEffect(() => {
-    const follow = () => setCatalogRoute(parseUseCaseRoute(window.location.search));
+    const follow = () => {
+      const next = parseUseCaseRoute(window.location.search);
+      if (next.open) {
+        setRunning(false);
+        runningRef.current = false;
+      }
+      setExamplesRoute(next);
+      setExamplesOpen(next.open);
+    };
     window.addEventListener('popstate', follow);
     return () => window.removeEventListener('popstate', follow);
   }, []);
-  const [challengesOpen, setChallengesOpen] = useState(false);
   /** "Can you break it?" is open. Only in the reader's own workspace. */
-  const [breakOpen, setBreakOpen] = useState(false);
   const [chaosOpen, setChaosOpen] = useState(false);
+  const [chaosTab, setChaosTab] = useState<ChaosTab>('manual');
+  const [chaosCompact, setChaosCompact] = useState(false);
+  const chaosLauncherRef = useRef<() => void>(() => {});
+  const [manualFaultTarget, setManualFaultTarget] = useState<ManualFaultTarget | null>(
+    null,
+  );
   /** The real incident whose panel is open, by id. Only in the reader's own workspace. */
-  const [incidentId, setIncidentId] = useState<string | null>(null);
-  const [pathOpen, setPathOpen] = useState(false);
+  const [incidentId, setIncidentId] = useState<string | null>(
+    activity?.incidentId ?? null,
+  );
 
   /**
    * The challenge being attempted, by id, or null for the reader's own
@@ -1239,18 +1645,23 @@ export default function App() {
    * the element knows.
    */
   const barRef = useRef<HTMLElement | null>(null);
+  const appBodyRef = useRef<HTMLDivElement | null>(null);
+  const transportRef = useRef<HTMLDivElement | null>(null);
+  const runActionsRef = useRef<HTMLDivElement | null>(null);
+  const workspaceChromeRef = useRef<HTMLDivElement | null>(null);
+  const [workspaceBottom, setWorkspaceBottom] = useState(0);
   const [barBottom, setBarBottom] = useState<number | null>(null);
   /* Below the width where the islands fit on one row, the load island moves
      to a row of its own and GitHub moves into the menu (see useBarFit). */
   const barCompact = useBarFit(
     barRef,
     presenting ? PRESENT_MIN_SLIDER_PX : 0,
-    !catalogRoute.open,
+    !examplesOpen,
   );
 
   useLayoutEffect(() => {
     const el = barRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
+    if (!el) return;
     /* The bar's BOTTOM edge, not its height.
     
        The bar floats: it sits --sp-3 down from the top, so its height alone
@@ -1258,9 +1669,23 @@ export default function App() {
        no gap at all. Reading the bottom of its rect includes the offset
        whatever that offset happens to be, which is the point of measuring
        rather than restating the arithmetic. */
-    const measure = () => setBarBottom(Math.round(el.getBoundingClientRect().bottom));
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
+    const chrome = workspaceChromeRef.current;
+    const measure = () => {
+      const chromeBottom = presenting
+        ? 0
+        : Math.round(chrome?.getBoundingClientRect().bottom ?? 0);
+      setWorkspaceBottom(chromeBottom);
+      // Commit the positioning token before measuring the transport below it.
+      // Otherwise boot briefly fits against the bar's old, overlapping position.
+      el.parentElement?.style.setProperty('--workspace-clear', `${chromeBottom}px`);
+      setBarBottom(
+        Math.max(chromeBottom, Math.round(el.getBoundingClientRect().bottom)),
+      );
+    };
+    const ro =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    ro?.observe(el);
+    if (chrome) ro?.observe(chrome);
     measure();
 
     /* A phone's address bar collapsing resizes the VIEWPORT without resizing
@@ -1272,17 +1697,55 @@ export default function App() {
     vv?.addEventListener('resize', measure);
     window.addEventListener('resize', measure);
     return () => {
-      ro.disconnect();
+      ro?.disconnect();
       vv?.removeEventListener('resize', measure);
       window.removeEventListener('resize', measure);
     };
-  }, [catalogRoute.open]);
+  }, [presenting]);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (bar)
+      setBarBottom(
+        Math.max(workspaceBottom, Math.round(bar.getBoundingClientRect().bottom)),
+      );
+  }, [workspaceBottom]);
 
   /* On a phone a panel is a sheet over the canvas, so opening one closes the
      other: two stacked sheets would cover the diagram they exist to explain,
      and the reader would have no way to see the effect of what they changed.
      On a desktop the two are rails on opposite edges and coexist happily. */
   const [inspectorHidden, setInspectorHidden] = useState(false);
+  const [trafficPanelOpen, setTrafficPanelOpen] = useState(false);
+  const closeChaosWorkbenchRef = useRef<() => void>(() => {});
+  const [runStage, setRunStage] = useState<RunStage>(() =>
+    normalizeRunStage(new URL(window.location.href).searchParams.get('stage')),
+  );
+  const [taskRaised, setTaskRaised] = useState(!!activity?.exercise);
+  const primaryWorkspace = !presenting;
+  const canvasStage = !primaryWorkspace || runStage === 'run';
+  const oneRail = useOneRail() && !phone;
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('stage') === 'design') {
+      url.searchParams.set('stage', 'run');
+      window.history.replaceState(window.history.state, '', url);
+    }
+  }, []);
+  useEffect(() => {
+    if (runStage !== 'run') setTrafficPanelOpen(false);
+  }, [runStage]);
+  const toggleTrafficPanel = useCallback(() => {
+    closeChaosWorkbenchRef.current();
+    setTrafficPanelOpen((open) => !open);
+    if (phone || oneRail) {
+      setLayout((current) => ({
+        ...current,
+        library: false,
+        metrics: phone ? false : current.metrics,
+      }));
+      setInspectorHidden(true);
+    }
+  }, [phone, oneRail]);
 
   /* On a phone the three panels are SHEETS stacked over the canvas, so only
      one may be open: two of them cover the diagram they exist to explain,
@@ -1297,7 +1760,6 @@ export default function App() {
   /* With room for one rail (a tablet held upright, see oneRail.ts) the
      components rail starts closed for this visit. Kept apart from
      layout.library for the same reason as railMadeRoom. */
-  const oneRail = useOneRail() && !phone;
   const [railFolded, setRailFolded] = useState(() => isOneRail() && !isPhone());
   const libraryWanted = layout.library && !railMadeRoom && !railFolded;
 
@@ -1308,6 +1770,7 @@ export default function App() {
       library: !l.metrics && phone ? false : l.library,
     }));
     if (phone) setInspectorHidden(true);
+    if (phone) setTrafficPanelOpen(false);
   }, [phone]);
 
   useEffect(() => {
@@ -1333,13 +1796,22 @@ export default function App() {
     const keep = keepRailRef.current;
     keepRailRef.current = false;
     if (selectedIds.size > 0 && !keep) setInspectorHidden(false);
-  }, [selectedIds]);
+    if (selectedIds.size > 0 && (phone || oneRail)) setTrafficPanelOpen(false);
+  }, [selectedIds, phone, oneRail]);
 
-  const toggleInspector = useCallback(() => setInspectorHidden((h) => !h), []);
+  const toggleInspector = useCallback(() => {
+    setInspectorHidden((hidden) =>
+      (phone || oneRail) && trafficPanelOpen ? false : !hidden,
+    );
+    if (phone || oneRail) setTrafficPanelOpen(false);
+  }, [trafficPanelOpen, phone, oneRail]);
   /* Tapping the part that is already selected brings its settings back. On a
      phone that is how a closed sheet is reopened: the selection never
      changed, so nothing else would. */
-  const showInspector = useCallback(() => setInspectorHidden(false), []);
+  const showInspector = useCallback(() => {
+    setInspectorHidden(false);
+    if (phone || oneRail) setTrafficPanelOpen(false);
+  }, [phone, oneRail]);
 
   /**
    * The selection, split into the three things it can hold. Node ids and
@@ -1374,9 +1846,17 @@ export default function App() {
   const hasSelection = selectedNodes.length + selectedEdgeCount > 0;
   /* Presenting puts both side panels away without touching the saved
      layout, so leaving it puts back whatever was open. */
-  const inspectorVisible = hasSelection && !inspectorHidden && !presenting;
+  const inspectorVisible =
+    hasSelection &&
+    !inspectorHidden &&
+    !presenting &&
+    canvasStage &&
+    !(phone && trafficPanelOpen);
   const libraryOpen =
-    !presenting && libraryShown(libraryWanted, oneRail, inspectorVisible);
+    !presenting &&
+    libraryShown(libraryWanted, oneRail, inspectorVisible) &&
+    canvasStage &&
+    !(phone && (inspectorVisible || trafficPanelOpen));
 
   /**
    * Where the next component picked from the rail lands, set by the canvas
@@ -1386,6 +1866,7 @@ export default function App() {
   const addAtRef = useRef<{ x: number; y: number } | null>(null);
 
   const toggleLibrary = useCallback(() => {
+    if (primaryWorkspace) setRunStage('run');
     const open = libraryOpen;
     if (open) addAtRef.current = null;
     setLayout((l) => ({
@@ -1396,7 +1877,8 @@ export default function App() {
     setRailMadeRoom(false);
     setRailFolded(false);
     if (phone || (oneRail && !open)) setInspectorHidden(true);
-  }, [phone, oneRail, libraryOpen]);
+    if (phone || oneRail) setTrafficPanelOpen(false);
+  }, [phone, oneRail, libraryOpen, primaryWorkspace]);
 
   /**
    * The uncovered-canvas sentinel (see .stage-safe in App.css): an inert div
@@ -1443,49 +1925,6 @@ export default function App() {
   const menuItems = useMemo(
     () => [
       {
-        label: 'Use-case designs',
-        icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
-        onSelect: () => navigateCatalog(''),
-      },
-      {
-        label: 'Learn and practise interviews',
-        icon: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5V4a2 2 0 0 1 2-2h14v20H6.5A2.5 2.5 0 0 1 4 19.5',
-        onSelect: () => {
-          window.location.assign(`${import.meta.env.BASE_URL}learning/`);
-        },
-      },
-      {
-        label: 'Learning path',
-        icon: 'M3 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15M15 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
-        onSelect: () => setPathOpen(true),
-      },
-      {
-        label: 'Your designs',
-        icon: 'M4 4a2 2 0 0 1 2-2h7l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM13 2v5h5M9 13h6M9 17h6',
-        onSelect: () => setDesignsOpen(true),
-      },
-      {
-        label: 'Challenges',
-        icon: 'M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0z',
-        onSelect: () => setChallengesOpen(true),
-      },
-      {
-        label: 'Can you break it?',
-        icon: 'M13 2 3 14h9l-1 8 10-12h-9l1-8z',
-        ...(coarse ? {} : { hint: 'F' }),
-        // A brief owns its faults and its check, so this waits for the
-        // reader's own workspace.
-        onSelect: () => {
-          if (challengeLiveRef.current !== null) return;
-          toggleBreakRef.current();
-        },
-      },
-      {
-        label: 'Examples',
-        icon: 'M3 4a1 1 0 0 1 1-1h6v7H3zM14 3h6a1 1 0 0 1 1 1v5h-7zM3 13h7v8H4a1 1 0 0 1-1-1zM14 13h7v7a1 1 0 0 1-1 1h-6z',
-        onSelect: () => setExamplesOpen(true),
-      },
-      {
         label: 'Glossary',
         icon: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z',
         ...(coarse ? {} : { hint: '?' }),
@@ -1495,16 +1934,14 @@ export default function App() {
          "less useful" without a keyboard, it is inapplicable, and a menu
          that offers it is describing an app the reader does not have. The
          binding printed beside the Glossary row goes for the same reason. */
-      ...(coarse
-        ? []
-        : [
-            {
-              label: 'Keyboard shortcuts',
-              icon: 'M2 5.5A2.5 2.5 0 0 1 4.5 3h15A2.5 2.5 0 0 1 22 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18.5zM6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 13h6M7 17h10',
-              hint: shortcutLabel('Ctrl+/'),
-              onSelect: () => setShortcutsOpen(true),
-            },
-          ]),
+      ...(coarse ? [] : [
+        {
+          label: 'Keyboard shortcuts',
+          icon: 'M2 5.5A2.5 2.5 0 0 1 4.5 3h15A2.5 2.5 0 0 1 22 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18.5zM6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 13h6M7 17h10',
+          ...(coarse ? {} : { hint: shortcutLabel('Ctrl+/') }),
+          onSelect: () => setShortcutsOpen(true),
+        },
+      ]),
       {
         label: 'Settings',
         icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
@@ -1512,7 +1949,7 @@ export default function App() {
       },
       /* The phone header has no room for the GitHub link, so it moves here
          rather than going missing. */
-      ...(phone || barCompact
+      ...(phone || barCompact || primaryWorkspace
         ? [
             {
               label: 'Source on GitHub',
@@ -1523,8 +1960,18 @@ export default function App() {
             },
           ]
         : []),
+      {
+        label: 'Breakscale · upstream MIT credit',
+        icon: 'M15 3h6v6M10 14 21 3',
+        onSelect: () =>
+          window.open(
+            'https://github.com/workersio/breakscale',
+            '_blank',
+            'noopener,noreferrer',
+          ),
+      },
     ],
-    [navigateCatalog, openGlossary, coarse, phone, barCompact],
+    [navigateExamples, openGlossary, coarse, phone, barCompact, primaryWorkspace],
   );
 
   /**
@@ -1535,8 +1982,10 @@ export default function App() {
    * value is never replaced, so it behaves as a stable instance —
    * StrictMode's double render reuses the same engine.
    */
-  const [engine] = useState(() => {
+  const [actualRun] = useState(() => {
     const e = new Engine(initial.topology);
+    const safety = new DataSafetySampler();
+    safety.begin(e, 'run-1');
     /* `?warmup=` advances the simulation deterministically: fixed-size steps
        from the engine's own seed, no wall clock involved, so a deep link
        lands on a busy-but-stable frame. Same URL, same frame — the
@@ -1546,8 +1995,98 @@ export default function App() {
       const stepMs = params.warmupMs / steps;
       for (let i = 0; i < steps; i += 1) e.advance(stepMs);
     }
-    return e;
+    return { engine: e, safety };
   });
+  const engine = actualRun.engine;
+  const [runGoals, setRunGoals] = useState(readRunGoals);
+  const [demandSettingsDraft, setDemandSettings] = useState(readDemandSettings);
+  const demandSettings = useMemo(
+    () =>
+      JSON.stringify(demandSettingsDraft.profile.packetSize) ===
+        JSON.stringify(topology.packetSize) &&
+      JSON.stringify(demandSettingsDraft.profile.payloadCompression) ===
+        JSON.stringify(topology.payloadCompression)
+        ? demandSettingsDraft
+        : {
+            ...demandSettingsDraft,
+            profile: {
+              ...demandSettingsDraft.profile,
+              packetSize: topology.packetSize,
+              payloadCompression: topology.payloadCompression,
+            },
+          },
+    [demandSettingsDraft, topology.packetSize, topology.payloadCompression],
+  );
+  const demandClients = useMemo(
+    () => topology.nodes.filter((node) => node.kind === 'client'),
+    [topology.nodes],
+  );
+  const [demandError, setDemandError] = useState('');
+  useEffect(() => {
+    if (!trafficPanelOpen) return;
+    appBodyRef.current
+      ?.querySelector<HTMLButtonElement>('.primary-traffic-panel button')
+      ?.focus();
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setTrafficPanelOpen(false);
+      transportRef.current
+        ?.querySelector<HTMLButtonElement>('.transport-experiment')
+        ?.focus();
+    };
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, [trafficPanelOpen]);
+  const [measuring, setMeasuring] = useState(false);
+  const [runResults, setRunResults] = useState<MeasuredRun[]>([]);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const measuredRunRef = useRef<MeasuredRunRecorder | null>(null);
+  const finishMeasuredRef = useRef<(status: MeasuredRun['status']) => void>(() => {});
+  const runSequenceRef = useRef(1);
+  const runIdRef = useRef('run-1');
+  const safetyLimits = useMemo<SafetyLimits>(() => {
+    const limits: SafetyLimits = {};
+    for (const goal of (challengeId ? challengeById(challengeId)?.goals : []) ?? []) {
+      if (
+        goal.metric === 'lostAckedWrites' ||
+        goal.metric === 'doubleCharges' ||
+        goal.metric === 'staleReads'
+      )
+        limits[goal.metric] = { maxCount: goal.max };
+    }
+    return limits;
+  }, [challengeId]);
+  const safetyLimitsRef = useRef(safetyLimits);
+  const [safetyReport, setSafetyReport] = useState<DataSafetyReport>(() =>
+    actualRun.safety.sample(engine, runIdRef.current, safetyLimits, true),
+  );
+  const sampleSafety = useCallback(
+    (force = false) => {
+      const report = actualRun.safety.sample(
+        engine,
+        runIdRef.current,
+        safetyLimitsRef.current,
+        force,
+      );
+      setSafetyReport(report);
+      return report;
+    },
+    [actualRun, engine],
+  );
+  const beginActualRun = useCallback(() => {
+    const id = `run-${++runSequenceRef.current}`;
+    runIdRef.current = id;
+    actualRun.safety.begin(engine, id);
+    sampleSafety(true);
+  }, [actualRun, engine, sampleSafety]);
+  useLayoutEffect(() => {
+    safetyLimitsRef.current = safetyLimits;
+    sampleSafety(true);
+  }, [safetyLimits, sampleSafety]);
+  useEffect(() => {
+    if (!running) sampleSafety(true);
+  }, [running, sampleSafety]);
 
   /**
    * Seeded from the engine's initial state rather than set by an effect, so
@@ -1561,6 +2100,60 @@ export default function App() {
    * every place that publishes a snapshot publishes these with it.
    */
   const [routes, setRoutes] = useState<RouteStats[]>(() => engine.routes());
+  const finishMeasured = useCallback(
+    (status: MeasuredRun['status']) => {
+      const recorder = measuredRunRef.current;
+      if (!recorder) return;
+      const chaosPhase = engine.snapshot().chaos?.phase;
+      if (
+        status !== 'completed' &&
+        chaosPhase &&
+        chaosPhase !== 'complete' &&
+        chaosPhase !== 'aborted'
+      )
+        engine.stopChaos(
+          'Measured observation finished before the planned experiment end.',
+        );
+      const result = recorder.finish(engine, sampleSafety(true), status);
+      measuredRunRef.current = null;
+      setMeasuring(false);
+      setRunResults((previous) => [...previous, result]);
+      setSelectedRunId(result.id);
+      setRunning(false);
+      runningRef.current = false;
+      setSnapshot(engine.snapshot());
+      setRoutes(engine.routes());
+      setRunStage('summary');
+    },
+    [engine, sampleSafety],
+  );
+  useLayoutEffect(() => {
+    finishMeasuredRef.current = finishMeasured;
+  }, [finishMeasured]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        RUN_GOALS_KEY,
+        JSON.stringify({ version: 1, goals: runGoals }),
+      );
+    } catch {
+      /* Goal preferences are optional when storage is unavailable. */
+    }
+  }, [runGoals]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        DEMAND_KEY,
+        JSON.stringify({ version: 1, settings: demandSettings }),
+      );
+    } catch {
+      /* Optional workload preferences do not block simulation. */
+    }
+  }, [demandSettings]);
+  useEffect(() => {
+    const phase = snapshot?.chaos?.phase;
+    if (phase === 'complete' || phase === 'aborted') sampleSafety(true);
+  }, [snapshot?.chaos?.phase, sampleSafety]);
 
   /* The per-wire outcome counts behind the traffic dots and the canvas's
      retry and loss marks, which stay on with the dots turned off. The engine
@@ -1596,6 +2189,13 @@ export default function App() {
   const [slowAt, setSlowAt] = useState<number | null>(null);
   const speedRef = useRef<Speed>(1);
   const speedMeterRef = useRef(new SpeedMeter());
+  const clearSpeedReading = useCallback(() => {
+    speedMeterRef.current.clear();
+    setSlowAt(null);
+  }, []);
+  useEffect(() => {
+    clearSpeedReading();
+  }, [running, clearSpeedReading]);
   const setSpeed = useCallback((next: Speed) => {
     speedRef.current = next;
     speedMeterRef.current.clear();
@@ -1661,7 +2261,7 @@ export default function App() {
   /* ---------------- the simulation loop ---------------- */
 
   useEffect(() => {
-    if (catalogRoute.open) return;
+    if (examplesOpen) return;
     let raf = 0;
     let last = performance.now();
     let sinceSnapshot = 0;
@@ -1679,17 +2279,20 @@ export default function App() {
       // Clamp so a long tab-away does not replay minutes of simulated time.
       const frameMs = Math.min(dt, MAX_FRAME_MS);
       const s = speedRef.current;
-      if (s === 1) {
-        engine.advance(frameMs);
-      } else {
-        const done = advanceAtSpeed(
-          (d) => engine.advance(d),
-          frameMs,
-          s,
-          () => performance.now(),
+      const advanceMeasured = (duration: number) => {
+        const before = engine.now;
+        const remaining = measuredRunRef.current
+          ? Math.max(0, measuredRunRef.current.endMs - engine.now)
+          : duration;
+        if (remaining > 0) engine.advance(Math.min(duration, remaining));
+        return { advancedMs: engine.now - before };
+      };
+      {
+        const done = advanceAtSpeed(advanceMeasured, frameMs, s, () =>
+          performance.now(),
         );
         // At most once a second, and only when what is shown would change.
-        const measured = speedMeterRef.current.add(done, frameMs);
+        const measured = speedMeterRef.current.add(done, dt);
         if (measured !== null) {
           const short = shortfall(s, measured);
           setSlowAt((prev) =>
@@ -1700,14 +2303,35 @@ export default function App() {
           );
         }
       }
+      const measuredRun = measuredRunRef.current;
+      if (engine.runtimeStatus().modelLimited) {
+        runningRef.current = false;
+        setRunning(false);
+        setSnapshot(engine.snapshot());
+        if (measuredRun) finishMeasuredRef.current('aborted');
+        return;
+      }
+      if (measuredRun) {
+        if (engine.now >= measuredRun.endMs) {
+          finishMeasuredRef.current('completed');
+          return;
+        }
+      }
 
       // React re-renders at ~10Hz, not once per frame. The engine keeps
       // full temporal resolution regardless.
       sinceSnapshot += dt;
       if (sinceSnapshot >= SNAPSHOT_INTERVAL_MS) {
         sinceSnapshot = 0;
-        setSnapshot(engine.snapshot());
+        const current = engine.snapshot();
+        measuredRunRef.current?.observe(engine, current);
+        if (measuredRunRef.current && current.chaos?.phase === 'aborted') {
+          finishMeasuredRef.current('aborted');
+          return;
+        }
+        setSnapshot(current);
         setRoutes(engine.routes());
+        sampleSafety();
       }
     };
 
@@ -1720,7 +2344,7 @@ export default function App() {
       cancelled = true;
       cancelAnimationFrame(raf);
     };
-  }, [engine, catalogRoute.open]);
+  }, [engine, examplesOpen, sampleSafety]);
 
   /* ---------------- persistence ---------------- */
 
@@ -1736,7 +2360,7 @@ export default function App() {
     // yet edited. Writing here would overwrite the recipient's own saved
     // design with someone else's before they had touched anything. A URL
     // preset (?preset=...) holds the write on the same policy.
-    if ((sharePending || urlPreset) && challengeId === null) return;
+    if ((sharePending || urlPreset || activity) && challengeId === null) return;
     // Debounced: dragging a node or a slider must not write on every frame.
     // Between a change and the write, the work genuinely is not saved yet,
     // and the indicator says so rather than reassuring early.
@@ -1750,7 +2374,16 @@ export default function App() {
       setSaveState('saved');
     }, 400);
     return () => window.clearTimeout(id);
-  }, [topology, rps, presetId, sharePending, challengeId, urlPreset, updateStore]);
+  }, [
+    topology,
+    rps,
+    presetId,
+    sharePending,
+    challengeId,
+    urlPreset,
+    updateStore,
+    activity,
+  ]);
 
   /* ---------------- undo / redo ---------------- */
 
@@ -1867,6 +2500,38 @@ export default function App() {
    * student, and add/delete/undo must not move it.
    */
   const [fitNonce, setFitNonce] = useState(0);
+  const exerciseFramedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      !activity?.exercise ||
+      (phone && (libraryOpen || inspectorVisible || layout.metrics))
+    )
+      return;
+    if (!phone && exerciseFramedRef.current === activity.exercise.attempt.id) return;
+    let second = 0;
+    let first = 0;
+    const timer = window.setTimeout(
+      () => {
+        first = requestAnimationFrame(() => {
+          second = requestAnimationFrame(() => setFitNonce((n) => n + 1));
+          exerciseFramedRef.current = activity.exercise!.attempt.id;
+        });
+      },
+      phone ? 320 : 0,
+    );
+    return () => {
+      window.clearTimeout(timer);
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [
+    activity?.exercise?.attempt.id,
+    phone,
+    libraryOpen,
+    inspectorVisible,
+    exerciseStep,
+    layout.metrics,
+  ]);
   /* Presenting frees the width the panels held, so the diagram is fitted
      again to fill it, and again on the way out. */
   /* Two frames late: the bar grows with the mode's larger figures, and the
@@ -1938,7 +2603,7 @@ export default function App() {
       const leaving = from ? challengeById(from) : undefined;
       if (leaving) {
         updateStore((s) => withAttempt(s, leaving, topoLiveRef.current));
-      } else if (!sharePendingRef.current) {
+      } else if (!sharePendingRef.current && !activity) {
         saveSession({
           topology: topoLiveRef.current,
           rps: out.rps,
@@ -1972,16 +2637,20 @@ export default function App() {
   );
 
   /**
-   * Put a whole design on the canvas and start its run from the beginning.
+   * Put a whole design on the canvas with its clock paused at the beginning.
    * Not a history entry by itself; the callers decide that.
    */
   const installDesign = useCallback(
     (fresh: Topology, fit: boolean) => {
+      finishMeasuredRef.current('aborted');
+      setRunning(false);
+      runningRef.current = false;
       setTopology(fresh);
       setSelectedIds(new Set<string>());
       topoLiveRef.current = fresh;
       engine.setTopology(asReplacement(fresh));
-      engine.reset();
+      engine.beginTrafficRun(null);
+      beginActualRun();
       resetLostRate();
       setSnapshot(engine.snapshot());
       setRoutes(engine.routes());
@@ -1992,7 +2661,7 @@ export default function App() {
         setRailMadeRoom(false);
       }
     },
-    [engine, resetLostRate],
+    [engine, resetLostRate, beginActualRun],
   );
 
   const applyEntry = useCallback(
@@ -2028,10 +2697,13 @@ export default function App() {
           ? { ...entry.topology, faults: live }
           : entry.topology;
         syncEngine(engine, snapRef.current.topology, target);
+        measuredRunRef.current?.observeInputs(engine);
         const synced = withSchedule(target, engine.faultSchedule());
         topoLiveRef.current = synced;
         setTopology(synced);
       }
+      setSnapshot(engine.snapshot());
+      setRoutes(engine.routes());
       setSelectedIds(new Set(entry.selectedIds));
       if (!entry.fault) {
         setRps(entry.rps);
@@ -2060,6 +2732,7 @@ export default function App() {
         (faults) => engine.setTopology({ ...topoLiveRef.current, faults }),
       );
       if (!next) return null;
+      measuredRunRef.current?.observeInputs(engine);
       const faults = engine.faultSchedule();
       setTopology((t) => ({ ...t, faults }));
       setSnapshot(engine.snapshot());
@@ -2096,6 +2769,7 @@ export default function App() {
         : undefined;
       const edit = brief ? conform(brief, raw) : raw;
       engine.setTopology(edit);
+      measuredRunRef.current?.observeInputs(engine);
       const next = withSchedule(edit, engine.faultSchedule());
       topoLiveRef.current = next;
       setTopology(next);
@@ -2122,6 +2796,7 @@ export default function App() {
       topoLiveRef.current = next;
       setTopology(next);
       engine.setTopology(next);
+      measuredRunRef.current?.observeInputs(engine);
       setSnapshot(engine.snapshot());
       setRoutes(engine.routes());
     },
@@ -2142,8 +2817,61 @@ export default function App() {
       topoLiveRef.current = next;
       setTopology(next);
       engine.setTopology(next);
+      measuredRunRef.current?.observeInputs(engine);
       setSnapshot(engine.snapshot());
       setRoutes(engine.routes());
+    },
+    [engine, history],
+  );
+
+  const handleDemandChange = useCallback(
+    (settings: ReturnType<typeof readDemandSettings>) => {
+      const packetSize = settings.profile.packetSize;
+      const rawCompression = settings.profile.payloadCompression;
+      if (packetSize !== undefined && !parsePacketSizeDistribution(packetSize)) {
+        setDemandError(
+          'Payload sizes must stay between 64 bytes and 100 MiB, with valid distribution bounds.',
+        );
+        return;
+      }
+      if (
+        rawCompression !== undefined &&
+        !parsePayloadCompressionConfig(rawCompression)
+      ) {
+        setDemandError(
+          'Compression ratios must be between 1 and 64, and codec CPU cost between 0 and 20 ms/MiB.',
+        );
+        return;
+      }
+      const payloadCompression = normalizePayloadCompression(rawCompression);
+      const current = topoLiveRef.current;
+      if (
+        JSON.stringify(packetSize) !== JSON.stringify(current.packetSize) ||
+        JSON.stringify(payloadCompression) !==
+          JSON.stringify(current.payloadCompression)
+      ) {
+        const {
+          packetSize: _previous,
+          payloadCompression: _compression,
+          ...rest
+        } = current;
+        const next = {
+          ...rest,
+          ...(packetSize ? { packetSize } : {}),
+          ...(payloadCompression ? { payloadCompression } : {}),
+        };
+        history.touch('payload distribution', snapRef.current);
+        engine.setTopology(next);
+        engine.setPacketSize(packetSize ?? null);
+        engine.setPayloadCompression(payloadCompression ?? null);
+        topoLiveRef.current = next;
+        setTopology(next);
+        measuredRunRef.current?.observeInputs(engine);
+        setSnapshot(engine.snapshot());
+        setRoutes(engine.routes());
+      }
+      setDemandSettings(settings);
+      setDemandError('');
     },
     [engine, history],
   );
@@ -2156,6 +2884,7 @@ export default function App() {
       topoLiveRef.current = next;
       setTopology(next);
       engine.setTopology(next);
+      measuredRunRef.current?.observeInputs(engine);
       setSnapshot(engine.snapshot());
       setRoutes(engine.routes());
     },
@@ -2496,6 +3225,14 @@ export default function App() {
 
   const handleAddNode = useCallback(
     (kind: NodeKind, x: number, y: number) => {
+      if (isRetiredComponent(kind)) {
+        toastSeq.current++;
+        setToast({
+          text: 'This retired component is available only in legacy designs. Use Cache write policy or Database sharding for new designs; Transcoder has no replacement.',
+          id: toastSeq.current,
+        });
+        return;
+      }
       // Read the live mirror, not the React binding: two adds in quick
       // succession both run against the closure's pre-add snapshot, so the
       // second would build on a topology missing the first node and drop
@@ -2510,6 +3247,11 @@ export default function App() {
         nodes: [...t.nodes, node],
       });
       setSelectedIds(new Set([node.id]));
+      if (kind === 'db') {
+        keepRailRef.current = false;
+        setLayout((layout) => ({ ...layout, library: false }));
+        setInspectorHidden(false);
+      }
     },
     [applyTopology, history],
   );
@@ -2573,7 +3315,7 @@ export default function App() {
         topology.nodes.some(
           (n) => Math.abs(n.x - px) < NODE_W && Math.abs(n.y - py) < NODE_H,
         );
-      const STEP = GRID * 4;
+      const STEP = Math.ceil((NODE_H + GRID) / GRID) * GRID;
       const ring: [number, number][] = [
         [0, 0],
         [STEP, STEP],
@@ -2711,11 +3453,28 @@ export default function App() {
         ...topology,
         nodes: [...topology.nodes, ...clones.nodes],
         edges: [...topology.edges, ...clones.edges],
+        ...(clones.packetSize ? { packetSize: clones.packetSize } : {}),
+        ...(clones.payloadCompression
+          ? { payloadCompression: clones.payloadCompression }
+          : {}),
       });
       const next = new Set<string>();
       for (const n of clones.nodes) next.add(n.id);
       for (const e of clones.edges) next.add(e.id);
       setSelectedIds(next);
+      if (
+        (clones.packetSize &&
+          JSON.stringify(clones.packetSize) !== JSON.stringify(topology.packetSize)) ||
+        (clones.payloadCompression &&
+          JSON.stringify(clones.payloadCompression) !==
+            JSON.stringify(topology.payloadCompression))
+      ) {
+        toastSeq.current += 1;
+        setToast({
+          text: 'Pasted the copied design and its payload settings.',
+          id: toastSeq.current,
+        });
+      }
     },
     [applyTopology, topology],
   );
@@ -2729,6 +3488,14 @@ export default function App() {
     (ids: ReadonlySet<string>) => {
       const sub = selectionSubgraph(topology, ids);
       if (!sub) return;
+      if (retiredComponentNames(sub).length > 0) {
+        toastSeq.current++;
+        setToast({
+          text: 'Retired components are kept for legacy playback and cannot be duplicated. Use Cache write policy or Database sharding for new designs.',
+          id: toastSeq.current,
+        });
+        return;
+      }
       // ONE entry for the whole duplicate, selection included.
       history.commit('duplicate', snapRef.current);
       appendClones(cloneSubgraph(sub, topology, GRID * 2, GRID * 2));
@@ -2761,6 +3528,14 @@ export default function App() {
           : new Set([primaryId]);
       const sub = selectionSubgraph(topology, scope);
       if (!sub) return null;
+      if (retiredComponentNames(sub).length > 0) {
+        toastSeq.current++;
+        setToast({
+          text: 'Retired components cannot be duplicated. Their existing graph and playback are preserved.',
+          id: toastSeq.current,
+        });
+        return null;
+      }
       const clones = cloneSubgraph(sub, topology, 0, 0);
       // cloneSubgraph preserves order, so source i maps to clone i.
       let primary: string | null = null;
@@ -2948,21 +3723,60 @@ export default function App() {
     (id: string, asked: Partial<NodeConfig>) => {
       const patch = unlocked(id, asked);
       if (Object.keys(patch).length === 0) return;
+      if (
+        Object.hasOwn(patch, 'postgresProfile') ||
+        Object.hasOwn(patch, 'databaseSharding')
+      ) {
+        const next = {
+          ...topoLiveRef.current,
+          nodes: topoLiveRef.current.nodes.map((node) =>
+            node.id === id ? { ...node, config: { ...node.config, ...patch } } : node,
+          ),
+        };
+        try {
+          compilePostgresOperations(next);
+        } catch (error) {
+          if (!(error instanceof PostgresConfigError)) throw error;
+          toastSeq.current++;
+          setToast({ text: error.message, id: toastSeq.current });
+          return;
+        }
+        history.commit('database behavior profile', snapRef.current, true);
+        finishMeasuredRef.current('aborted');
+        setRunning(false);
+        runningRef.current = false;
+        applyTopology(next);
+        engine.reset();
+        resetLostRate();
+        setSnapshot(engine.snapshot());
+        setRoutes(engine.routes());
+        return;
+      }
       // A slider fires this every frame, so the history side is debounced:
       // the first frame captures the pre-edit baseline, and the entry lands
       // once the value settles. One knob gesture, one undo step.
+      try {
+        engine.updateNodeConfig(id, patch);
+      } catch (error) {
+        if (!(error instanceof PostgresConfigError)) throw error;
+        toastSeq.current++;
+        setToast({ text: error.message, id: toastSeq.current });
+        return;
+      }
       history.touch('setting change', snapRef.current);
-      engine.updateNodeConfig(id, patch);
+      measuredRunRef.current?.observeInputs(engine);
       setTopology((t) => ({
         ...t,
         nodes: t.nodes.map((n) =>
           n.id === id ? { ...n, config: { ...n.config, ...patch } } : n,
         ),
       }));
+      setSnapshot(engine.snapshot());
+      setRoutes(engine.routes());
       // No slider sync needed: the header's offered load is DERIVED from the
       // topology's client nodes, so a per-node rps knob updates it for free.
     },
-    [engine, history, unlocked],
+    [engine, history, unlocked, applyTopology, resetLostRate],
   );
 
   /**
@@ -2983,6 +3797,7 @@ export default function App() {
       if (patches.size === 0) return;
       history.touch('setting change', snapRef.current);
       for (const [id, patch] of patches) engine.updateNodeConfig(id, patch);
+      measuredRunRef.current?.observeInputs(engine);
       setTopology((t) => ({
         ...t,
         nodes: t.nodes.map((n) => {
@@ -2990,6 +3805,8 @@ export default function App() {
           return patch ? { ...n, config: { ...n.config, ...patch } } : n;
         }),
       }));
+      setSnapshot(engine.snapshot());
+      setRoutes(engine.routes());
       // No slider sync needed: the header derives offered load from the
       // topology, so editing any client's rps here updates it for free.
     },
@@ -3009,6 +3826,27 @@ export default function App() {
     [history],
   );
 
+  const handleStorageTypeChange = useCallback(
+    (id: string, kind: StorageKind) => {
+      const current = topoLiveRef.current;
+      // A fixed brief must not lose its locked workload through conversion.
+      if (challengeLiveRef.current) return false;
+      const next = changeStorageType(current, id, kind);
+      if (!next) return false;
+      if (next !== current) {
+        history.commit('storage type', snapRef.current);
+        applyTopology(next);
+      }
+      return true;
+    },
+    [applyTopology, history],
+  );
+
+  const say = useCallback((text: string) => {
+    toastSeq.current += 1;
+    setToast({ text, id: toastSeq.current });
+  }, []);
+
   /**
    * The top-bar slider sets the TOTAL offered load. One client gets the value
    * outright; several are scaled proportionally so a preset's deliberate
@@ -3022,23 +3860,25 @@ export default function App() {
       if (challengeLiveRef.current !== null) return;
       const clients = findClients(topology);
       if (clients.length === 0) return;
+      if (!Number.isFinite(next) || next < 0 || next > MAX_OFFERED_RPS) {
+        say(
+          'Offered load must be between 0 and 1,000,000 simulated requests per second.',
+        );
+        return;
+      }
       if (clients.length === 1) {
         handleConfigChange(clients[0]!.id, { rps: next });
         return;
       }
-      const total = clients.reduce((s, c) => s + c.config.rps, 0);
-      const shares = clients.map((c) =>
-        Math.max(
-          0,
-          Math.round(next * (total > 0 ? c.config.rps / total : 1 / clients.length)),
-        ),
+      const allocations = allocateOfferedRps(
+        next,
+        clients.map((c) => ({ id: c.id, weight: c.config.rps })),
       );
-      const spread = shares.reduce((s, v) => s + v, 0);
-      shares[0] = Math.max(0, shares[0]! + (next - spread));
       // One history baseline, one engine pass, one topology write.
       history.touch('setting change', snapRef.current);
-      const byId = new Map(clients.map((c, i) => [c.id, shares[i]!]));
+      const byId = new Map(allocations.map((c) => [c.id, c.rps]));
       for (const [id, rps] of byId) engine.updateNodeConfig(id, { rps });
+      measuredRunRef.current?.observeInputs(engine);
       setTopology((t) => ({
         ...t,
         nodes: t.nodes.map((n) =>
@@ -3046,7 +3886,7 @@ export default function App() {
         ),
       }));
     },
-    [handleConfigChange, topology, history, engine],
+    [handleConfigChange, topology, history, engine, say],
   );
 
   /* ---------------- presets & reset ---------------- */
@@ -3234,6 +4074,26 @@ export default function App() {
         preset.id,
         'example load',
       );
+      setRunStage('run');
+      if (examplesOpenRef.current) {
+        const installed = new URL(
+          routedHref(window.location.href, {
+            challengeId: null,
+            exampleId: preset.id,
+            dropShare: shareHashPresent(),
+          }),
+        );
+        for (const key of ['view', 'case', 'starter', 'variant', 'preset'])
+          installed.searchParams.delete(key);
+        installed.searchParams.set('stage', 'run');
+        installed.searchParams.set('paused', '1');
+        examplesReturnRef.current = installed.href;
+        window.history.replaceState(
+          { ...window.history.state, catalogOrigin: installed.href },
+          '',
+          installed,
+        );
+      }
       setExampleRun((n) => n + 1);
       if (left) {
         toastSeq.current += 1;
@@ -3242,11 +4102,6 @@ export default function App() {
     },
     [replaceDesign],
   );
-
-  const say = useCallback((text: string) => {
-    toastSeq.current += 1;
-    setToast({ text, id: toastSeq.current });
-  }, []);
 
   const handleUseCaseCopy = useCallback(
     (design: Topology, title: string): string | null => {
@@ -3290,6 +4145,7 @@ export default function App() {
         before,
       );
       stopPresenting();
+      setRunStage('run');
       const clean = new URL(
         routedHref(window.location.href, {
           challengeId: null,
@@ -3299,8 +4155,17 @@ export default function App() {
       );
       clean.searchParams.delete('preset');
       clean.searchParams.delete(ID_PARAM);
-      window.history.replaceState(window.history.state, '', clean.toString());
-      navigateCatalog(null);
+      for (const key of ['view', 'case', 'starter', 'variant'])
+        clean.searchParams.delete(key);
+      clean.searchParams.set('stage', 'run');
+      clean.searchParams.set('paused', '1');
+      examplesReturnRef.current = clean.href;
+      window.history.replaceState(
+        { ...window.history.state, catalogOrigin: clean.href },
+        '',
+        clean,
+      );
+      navigateExamples(null);
       say(
         `Opened an editable ${title} copy. ${
           savedPrevious
@@ -3310,8 +4175,27 @@ export default function App() {
       );
       return null;
     },
-    [replaceDesign, navigateCatalog, say, urlPreset, stopPresenting],
+    [replaceDesign, navigateExamples, say, urlPreset, stopPresenting],
   );
+  const handleNewBlank = useCallback(() => {
+    if (saveState === 'saving') {
+      say('Your current design is still saving. Try again once it is saved.');
+      return;
+    }
+    if (
+      topology.nodes.length > 0 &&
+      !window.confirm(
+        'Start a new blank design? Your current canvas remains available with Undo.',
+      )
+    )
+      return;
+    replaceDesign({ nodes: [], edges: [] }, null, 'new blank design');
+    setRunStage('run');
+    setRunning(false);
+    runningRef.current = false;
+    setDesignsOpen(false);
+    say('Opened a blank, ungraded design paused. Undo restores your previous canvas.');
+  }, [saveState, topology.nodes.length, replaceDesign, setDesignsOpen, say]);
 
   /* A design opened too wide for the canvas beside the components rail,
      even at the lowest zoom a card still says what it is at. The rail folds
@@ -3345,6 +4229,8 @@ export default function App() {
     (id: string) => {
       const brief = challengeById(id);
       if (!brief) return;
+      setDemandSettings((settings) => ({ ...settings, enabled: false }));
+      setTrafficPanelOpen(false);
       setPanelFocus((n) => n + 1);
       if (challengeLiveRef.current === id) return;
       const fromOwn = challengeLiveRef.current === null;
@@ -3372,8 +4258,8 @@ export default function App() {
       onStartSimple: () => {
         if (simple) handleLoadPreset(simple);
       },
-      onBrowseExamples: () => setExamplesOpen(true),
-      onTryChallenge: () => setChallengesOpen(true),
+      onBrowseExamples: () => navigateExamples(''),
+      onTryChallenge: () => openLearnCollectionRef.current('challenges'),
     };
   }, [challenge, handleLoadPreset]);
 
@@ -3383,6 +4269,10 @@ export default function App() {
    * whenever they want another go.
    */
   const handleLeaveChallenge = useCallback(() => {
+    if (activity) {
+      activity.onReturn();
+      return;
+    }
     if (challengeLiveRef.current === null) return;
     const back = leaveBrief();
     setRps(back.rps);
@@ -3390,7 +4280,7 @@ export default function App() {
     installDesign(structuredClone(back.topology), true);
     say('Back to your design.');
     menuBtnRef.current?.focus();
-  }, [leaveBrief, installDesign, say]);
+  }, [leaveBrief, installDesign, say, activity]);
 
   const handleStartOver = useCallback(() => {
     if (!challenge) return;
@@ -3507,31 +4397,76 @@ export default function App() {
     [challenge],
   );
 
-  const badgeOf = useCallback((c: Challenge) => badgeFor(chalStore, c), [chalStore]);
-  // First visit only. An edit clears presetId, so only another example ends it.
+  // The first-example walkthrough belongs to learning activities, not free designs.
   const tourSubject = selectedNodes.length === 1 ? selectedNodes[0]!.id : null;
   const tour = useTour(
-    !challenge && (presetId === null || presetId === PRESETS[0]!.id),
+    !!activity &&
+      !activity.exercise &&
+      !challenge &&
+      (presetId === null || presetId === PRESETS[0]!.id),
     topology,
     snapshot,
     tourSubject,
   );
-  // A brief's canvas carries its example's id; that is not the example run.
   const exampleTask = useExampleTask(
-    challengeId ? null : presetId,
+    activity && !activity.exercise && !challengeId ? presetId : null,
     exampleRun,
     topology,
     snapshot,
   );
-  const taskView = exampleTask.view;
+  const taskView: TaskView = activity?.exercise
+    ? {
+        kind: 'live',
+        task: activity.exercise.task,
+        progress: { ...TASK_START, step: exerciseStep },
+        done: exerciseStep >= activity.exercise.task.steps.length,
+        hidden: exerciseHidden,
+      }
+    : exampleTask.view;
+  const exerciseInput = activity?.exercise
+    ? runInputKey(topology, engine.runSeed(), 10)
+    : '';
+  const exerciseCompleted =
+    activity?.exercise?.sourceIds.reduce(
+      (sum, id) => sum + (snapshot?.nodes[id]?.totalCompleted ?? 0),
+      0,
+    ) ?? 0;
+  const [exerciseBaseline, setExerciseBaseline] = useState({
+    key: exerciseInput,
+    ms: snapshot?.system.timeMs ?? 0,
+    completed: exerciseCompleted,
+  });
+  if (
+    activity?.exercise &&
+    (exerciseInput !== exerciseBaseline.key ||
+      (snapshot?.system.timeMs ?? 0) < exerciseBaseline.ms)
+  ) {
+    setExerciseBaseline({
+      key: exerciseInput,
+      ms: snapshot?.system.timeMs ?? 0,
+      completed: exerciseCompleted,
+    });
+  }
+  const finalExerciseStep =
+    exerciseStep === (activity?.exercise?.task.steps.length ?? 0) - 1;
+  const exerciseCanCheck =
+    !!activity?.exercise &&
+    activity.exercise.check(exerciseStep, topology, snapshot, exerciseDecisions) &&
+    (!finalExerciseStep ||
+      (!running &&
+        exerciseInput === exerciseBaseline.key &&
+        (snapshot?.system.timeMs ?? 0) - exerciseBaseline.ms >= 10_000 &&
+        exerciseCompleted > exerciseBaseline.completed));
   // An example is done when its task is. A finished tour broke and fixed
   // the first example, so it counts too.
-  const explored = usePathProgress(
-    tour.open && tour.stage.kind === 'fixed'
-      ? PRESETS[0]!.id
-      : taskView.kind === 'live' && taskView.done
-        ? taskView.task.presetId
-        : null,
+  usePathProgress(
+    activity?.exercise
+      ? null
+      : tour.open && tour.stage.kind === 'fixed'
+        ? PRESETS[0]!.id
+        : taskView.kind === 'live' && taskView.done
+          ? taskView.task.presetId
+          : null,
   );
 
   /* ---------------- design files ----------------
@@ -3731,6 +4666,7 @@ export default function App() {
      React, which is why this is an effect. */
   const routedChallenge = useRef<string | null | undefined>(undefined);
   useEffect(() => {
+    if (activity) return;
     try {
       const linked = shareHashPresent();
       if (sharePending && linked) return;
@@ -3751,13 +4687,14 @@ export default function App() {
     } catch {
       // A locked-down location: the address stays as it was.
     }
-  }, [challengeId, presetId, sharePending]);
+  }, [challengeId, presetId, sharePending, activity]);
 
   /* An `?example=<id>` link opens that example, through the same undoable
      load as the picker, unless a share link or a brief's link is on the URL
      too: those go first, as boot puts them first. Read at mount, before
      the effect above rewrites the query. */
   const [linkedExample] = useState(() => {
+    if (activity) return null;
     try {
       if (shareHashPresent() || challengeParam(window.location.search)) return null;
       const id = exampleParam(window.location.search);
@@ -3784,7 +4721,9 @@ export default function App() {
   /* Back and Forward through a brief. The URL has already moved; this
      moves the canvas to match, by the same paths the buttons use. */
   useEffect(() => {
+    if (activity) return;
     const onPop = () => {
+      setLearnRuntime(null);
       let id: string | null = null;
       try {
         id = challengeParam(window.location.search);
@@ -3798,7 +4737,7 @@ export default function App() {
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, [handleStartChallenge, handleLeaveChallenge]);
+  }, [handleStartChallenge, handleLeaveChallenge, activity]);
 
   const handleCopyChallengeLink = useCallback(() => {
     if (!challengeId) return;
@@ -3868,7 +4807,8 @@ export default function App() {
 
   /* ---------------- can you break it? ---------------- */
 
-  const breakShown = breakOpen && !challenge;
+  const breakShown = chaosOpen && chaosTab === 'break' && !challenge;
+  const showingRunReview = !challenge && runStage === 'summary';
   /** The real incident whose panel shows. Never inside a brief. */
   const incident = incidentId && !challenge ? incidentById(incidentId) : undefined;
   /* The tour's card and the break panel share the column under the bar, so
@@ -3876,17 +4816,25 @@ export default function App() {
      was when it closes. Hidden, not ended: its first step says to break it
      on purpose, and that is not a reason to lose it. An incident's panel
      takes the same room. */
-  const tourShown = tour.open && !breakShown && !incident && !chaosOpen;
+  const tourShown =
+    tour.open && !breakShown && !incident && !chaosOpen && !showingRunReview;
   /* The task card takes the tour's corner, so it waits for the tour, and
      for the panels that take the same column. */
   const taskShown =
+    !!activity &&
     taskView.kind !== 'none' &&
     !challenge &&
-    !tour.open &&
+    (!tour.open || !!activity?.exercise) &&
     !breakShown &&
     !incident &&
-    !chaosOpen;
-  const taskOpen = taskShown && !taskView.hidden && !(phone && inspectorVisible);
+    !chaosOpen &&
+    runStage === 'run' &&
+    !showingRunReview;
+  const taskOpen =
+    taskShown &&
+    !taskView.hidden &&
+    (!libraryOpen || !!activity?.exercise) &&
+    (!phone || taskRaised);
   /* A brief, an outage or a task card takes a corner of the canvas as it
      opens, so the diagram is framed again in what is left. Loading a design
      frames it already; this is for the card that comes after, as the task
@@ -3921,7 +4869,7 @@ export default function App() {
   }
   /** The part the current step is about, ringed while the card is open. */
   const taskRing =
-    taskView.kind === 'live' && !taskView.done
+    activity && taskView.kind === 'live' && !taskView.done
       ? (taskView.task.steps[taskView.progress.step]?.ring ?? null)
       : null;
   /* A finished tour has just done the first example's task with the student,
@@ -3932,7 +4880,7 @@ export default function App() {
     setLastTourFixed(tourFixed);
     if (tourFixed) exampleTask.setHidden(PRESETS[0]!.id, true);
   }
-  const breakSearch = useBreakSearch(breakShown, topology);
+  const breakSearch = useBreakSearch(chaosOpen && !challenge, topology);
   const breakView = breakSearch.view;
 
   /** Why the entry is off, or null when there is something to break. */
@@ -4021,7 +4969,8 @@ export default function App() {
   } | null>(null);
   /* The watch ends with the panel, or with a new verdict. */
   const breakWatch =
-    breakShown &&
+    chaosOpen &&
+    !challenge &&
     breakView.status === 'done' &&
     breakWatchSet?.result === breakView.result
       ? breakWatchSet
@@ -4078,6 +5027,8 @@ export default function App() {
   const breakBeforeRef = useRef<{ before: Topology; installed: Topology } | null>(null);
 
   const handleWatchBreak = useCallback(() => {
+    const chaos = engine.snapshot().chaos;
+    if (chaos && chaos.phase !== 'complete' && chaos.phase !== 'aborted') return;
     const r = breakReplay();
     if (!r) return;
     // Watching again keeps the design from before the first watch.
@@ -4096,7 +5047,7 @@ export default function App() {
       firstMs: r.replay.faults?.[0]?.atMs ?? 0,
       result: breakView.result,
     });
-  }, [breakReplay, breakView, breakWatch, history, installDesign]);
+  }, [engine, breakReplay, breakView, breakWatch, history, installDesign]);
 
   /**
    * A replay is a visit, not an edit: closing the panel, changing the goal
@@ -4153,6 +5104,8 @@ export default function App() {
     () => ({
       ...breakSearch,
       start: (harder?: boolean) => {
+        const chaos = engine.snapshot().chaos;
+        if (chaos && chaos.phase !== 'complete' && chaos.phase !== 'aborted') return;
         endBreakWatch();
         breakSearch.start(harder);
       },
@@ -4165,7 +5118,7 @@ export default function App() {
         breakSearch.remember(attacks);
       },
     }),
-    [breakSearch, endBreakWatch],
+    [engine, breakSearch, endBreakWatch],
   );
 
   /* While a replay plays, count the same window the search did, on the live
@@ -4254,27 +5207,26 @@ export default function App() {
   const breakBtnRef = useRef<HTMLButtonElement | null>(null);
   const handleCloseBreak = useCallback(() => {
     endBreakWatch();
-    setBreakOpen(false);
+    setChaosOpen(false);
+    setChaosCompact(false);
     const at = document.activeElement;
-    if (at === null || at === document.body || at.closest('.brk')) {
+    if (at === null || at === document.body || at.closest('.brk, .chaos-workbench')) {
       breakBtnRef.current?.focus();
     }
   }, [endBreakWatch]);
   const handleToggleBreak = useCallback(() => {
-    if (breakShown) handleCloseBreak();
-    else {
-      engine.stopChaos(
-        'Switched to manual failure testing. Experiment-owned faults restored.',
-      );
-      setChaosOpen(false);
-      setBreakOpen(true);
-      setIncidentId(null);
-    }
-  }, [engine, breakShown, handleCloseBreak]);
+    if (challengeLiveRef.current !== null) return;
+    setRunStage((stage) => (stage === 'summary' ? 'run' : stage));
+    setChaosTab('break');
+    setChaosCompact(false);
+    setTrafficPanelOpen(false);
+    setChaosOpen(true);
+    setIncidentId(null);
+  }, []);
   /* ---------------- real incidents ---------------- */
 
   /** Bumped when a card is opened, to move focus to the panel. */
-  const [incidentFocus, setIncidentFocus] = useState(0);
+  const [incidentFocus, setIncidentFocus] = useState(activity?.incidentId ? 1 : 0);
   /** The scene as opening or Watch installed it, or null. */
   const [incidentScene, setIncidentScene] = useState<Topology | null>(null);
   /**
@@ -4286,7 +5238,7 @@ export default function App() {
   /** The scene opening installed has not been played yet. */
   const incidentUnplayedRef = useRef(false);
   /** Whether the run was playing before opening paused it. */
-  const runningBeforeIncidentRef = useRef(true);
+  const runningBeforeIncidentRef = useRef(false);
   /* Leaving the panel without playing the scene gives back the run's state
      from before it opened: the pause was for Watch, not for what comes
      next. */
@@ -4316,10 +5268,10 @@ export default function App() {
       setChaosOpen(false);
       if (breakShown) handleCloseBreak();
       const scene = structuredClone(picked.scene);
-      replaceDesign(scene, null, 'incident');
-      incidentOpenDepthRef.current = history.undoDepth;
       if (!incidentUnplayedRef.current)
         runningBeforeIncidentRef.current = runningRef.current;
+      replaceDesign(scene, null, 'incident');
+      incidentOpenDepthRef.current = history.undoDepth;
       incidentUnplayedRef.current = true;
       setRunning(false);
       runningRef.current = false;
@@ -4476,33 +5428,36 @@ export default function App() {
     () => (inspectorVisible ? selectedNodes.map((n) => n.id) : null),
     [inspectorVisible, selectedNodes],
   );
-  const reveal = useMemo(
-    () =>
-      revealTarget({
-        inspecting,
-        broke: brokeTargets,
-        breaking,
-        verdict:
-          challenge && check?.view.status === 'verdict' ? check.view.verdict : null,
-        incident:
-          incident && incidentPlaying
-            ? { id: incident.id, faults: incident.scene.faults ?? [] }
-            : null,
-        charts: chartsUp,
-        guided: taskOpen,
-      }),
-    [
+  const reveal = useMemo(() => {
+    const target = revealTarget({
       inspecting,
-      brokeTargets,
+      broke: brokeTargets,
       breaking,
-      challenge,
-      check,
-      incident,
-      incidentPlaying,
-      chartsUp,
-      taskOpen,
-    ],
-  );
+      verdict:
+        challenge && check?.view.status === 'verdict' ? check.view.verdict : null,
+      incident:
+        incident && incidentPlaying
+          ? { id: incident.id, faults: incident.scene.faults ?? [] }
+          : null,
+      charts: chartsUp,
+      guided: taskOpen,
+    });
+    return target && primaryWorkspace
+      ? { ...target, key: `${target.key}:${runStage}` }
+      : target;
+  }, [
+    inspecting,
+    brokeTargets,
+    breaking,
+    challenge,
+    check,
+    incident,
+    incidentPlaying,
+    chartsUp,
+    taskOpen,
+    primaryWorkspace,
+    runStage,
+  ]);
   const incidentCaption = useMemo(() => {
     if (!incident || incidentSec < 0) return null;
     const c = captionAt(incident, incidentSec * 1000);
@@ -4514,17 +5469,83 @@ export default function App() {
     toggleBreakRef.current = handleToggleBreak;
   }, [handleToggleBreak]);
 
+  const startMeasured = useCallback(() => {
+    let traffic;
+    try {
+      traffic = demandSpec(
+        demandSettings,
+        topoLiveRef.current.nodes.filter((n) => n.kind === 'client'),
+        runGoals.durationS,
+      );
+    } catch (error) {
+      setDemandError(
+        error instanceof Error ? error.message : 'Invalid demand profile.',
+      );
+      setRunStage('run');
+      return;
+    }
+    finishMeasuredRef.current('aborted');
+    engine.beginTrafficRun(traffic);
+    setDemandError('');
+    beginActualRun();
+    resetLostRate();
+    measuredRunRef.current = new MeasuredRunRecorder(
+      runIdRef.current,
+      engine,
+      runGoals,
+    );
+    try {
+      localStorage.setItem(
+        'system-design-simulator.measured-input.v1',
+        JSON.stringify({
+          version: 1,
+          kind: 'traffic-run-input',
+          topology: measuredRunRef.current.design,
+          engineSeed: engine.runSeed(),
+          traffic: engine.readTrafficSpec(),
+        }),
+      );
+    } catch {
+      /* The in-tab captured input remains available if storage is full. */
+    }
+    setMeasuring(true);
+    setTrafficPanelOpen(false);
+    setRunStage('run');
+    setSnapshot(engine.snapshot());
+    setRoutes(engine.routes());
+    setRunning(true);
+    runningRef.current = true;
+  }, [engine, beginActualRun, resetLostRate, runGoals, demandSettings]);
+  const activeDemandSpec = engine.readTrafficSpec();
+  const prepareRerun = useCallback(() => {
+    setRunning(false);
+    runningRef.current = false;
+    setRunStage('run');
+  }, []);
+
   const handleReset = useCallback(() => {
+    clearSpeedReading();
+    finishMeasuredRef.current('aborted');
     engine.reset();
+    beginActualRun();
     // Synchronously, not via the derivation effect: Reset must never leave
     // the previous run's Dropped figure standing beside a zeroed clock.
     resetLostRate();
     setSnapshot(engine.snapshot());
     setRoutes(engine.routes());
     setFinding(null);
-  }, [engine, resetLostRate]);
+  }, [engine, resetLostRate, beginActualRun, clearSpeedReading]);
 
-  const handleToggleRun = useCallback(() => setRunning((r) => !r), []);
+  const handleToggleRun = useCallback(() => {
+    const next = !runningRef.current;
+    runningRef.current = next;
+    setRunning(next);
+    if (!next) {
+      setSnapshot(engine.snapshot());
+      setRoutes(engine.routes());
+      sampleSafety(true);
+    }
+  }, [engine, sampleSafety, challengeId]);
 
   /**
    * Advance one fixed tick with the loop stopped. Stepping while running
@@ -4534,39 +5555,408 @@ export default function App() {
   const handleStep = useCallback(() => {
     setRunning(false);
     runningRef.current = false;
-    engine.advance(STEP_MS);
+    engine.advance(
+      measuredRunRef.current
+        ? Math.min(STEP_MS, Math.max(0, measuredRunRef.current.endMs - engine.now))
+        : STEP_MS,
+    );
+    sampleSafety(true);
+    if (measuredRunRef.current && engine.now >= measuredRunRef.current.endMs)
+      finishMeasuredRef.current('completed');
     setSnapshot(engine.snapshot());
     setRoutes(engine.routes());
-  }, [engine]);
+  }, [engine, sampleSafety]);
 
   /**
    * The transport again, first in the menu. The bar's own buttons are the
    * quick way, but a touch screen has no Space or S key, and the menu is
    * the one place every layout can always reach.
    */
-  const runMenuItems = useMemo<MenuItem[]>(
-    () => [
-      {
-        label: running ? 'Pause' : 'Play',
-        icon: running ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M6 3l14 9-14 9z',
-        ...(coarse ? {} : { hint: 'Space' }),
-        onSelect: handleToggleRun,
-      },
-      {
-        label: 'Step',
-        icon: 'M6 4v16M10 4l10 8-10 8z',
-        ...(coarse ? {} : { hint: 'S' }),
-        onSelect: handleStep,
-      },
-      {
-        label: 'Reset',
-        icon: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5',
-        onSelect: handleReset,
-        divider: true,
-      },
+  const handleWorkspaceRun = useCallback(() => {
+    handleToggleRun();
+  }, [handleToggleRun]);
+  const openCatalog = useCallback(
+    (
+      destination: CatalogDestination,
+      location?: Omit<LearnActivity, 'active'>,
+      returnFocus?: HTMLElement | null,
+    ) => {
+      if (activity) {
+        if (!persistExercise()) return;
+        activity.onCatalog?.(destination, location);
+        return;
+      }
+      const active = document.activeElement;
+      catalogOpenerRef.current =
+        returnFocus ??
+        (overlay === 'browse'
+          ? browseBtnRef.current
+          : active instanceof HTMLElement
+            ? active
+            : null);
+      if (runningRef.current) handleToggleRun();
+      if (destination === 'designs') {
+        setOverlay('designs');
+        return;
+      }
+      if (destination === 'examples') {
+        navigateExamples('');
+        return;
+      }
+      if (!learningActive) {
+        learnReturnRef.current = window.location.href;
+        learnFrameRef.current = barBottom;
+      }
+      const next: LearnActivity = {
+        active: true,
+        view: 'library',
+        query: '',
+        collection: destination === 'learn' ? 'lessons' : 'challenges',
+        ...location,
+        workspace: destination,
+      };
+      const href = learnActivityUrl(new URL(window.location.href), next);
+      if (!learningActive)
+        window.history.pushState(
+          { ...window.history.state, catalogOrigin: learnReturnRef.current },
+          '',
+          href,
+        );
+      else window.history.replaceState(window.history.state, '', href);
+      setLearnActivity(next);
+      setOverlay(destination);
+    },
+    [
+      activity,
+      persistExercise,
+      overlay,
+      handleToggleRun,
+      navigateExamples,
+      learningActive,
+      barBottom,
     ],
-    [running, coarse, handleToggleRun, handleStep, handleReset],
   );
+  const openLearn = useCallback(() => openCatalog('learn'), [openCatalog]);
+  const returnFromLearn = useCallback(() => {
+    if (!learningActive) return;
+    if (nativeActivityRef.current && nativeTransport.current?.beforeLeave() === false)
+      return;
+    if (diagnosticRef.current && diagnosticTransport.current?.beforeLeave() === false)
+      return;
+    nativeActivityRef.current = null;
+    setNativeActivity(null);
+    setNativeState(null);
+    diagnosticRef.current = null;
+    setDiagnosticActivity(null);
+    const current = new URL(window.location.href);
+    const origin = sameDocumentOrigin(
+      window.history.state?.catalogOrigin ?? learnReturnRef.current,
+      current,
+    );
+    window.history.replaceState(null, '', origin ?? primaryReturnUrl(current).href);
+    setLearnActivity((state) => ({ ...state, active: false }));
+    setOverlay(null);
+    window.setTimeout(() => {
+      const opener = catalogOpenerRef.current;
+      (opener?.isConnected ? opener : browseBtnRef.current)?.focus({
+        preventScroll: true,
+      });
+    }, 0);
+  }, [learningActive]);
+  const navigateLearn = useCallback((state: Omit<LearnActivity, 'active'>) => {
+    window.history.replaceState(
+      window.history.state,
+      '',
+      learnActivityUrl(new URL(window.location.href), state),
+    );
+    const workspace = state.workspace ?? catalogWorkspace(state.collection);
+    setLearnActivity({ ...state, workspace, active: true });
+    setOverlay(workspace);
+  }, []);
+  const launchNative = useCallback(
+    (scenarioId: string, attemptId?: string) => {
+      if (runningRef.current) handleToggleRun();
+      if (learnFrameRef.current === null) learnFrameRef.current = barBottom;
+      const next: NativeActivity = {
+        scenarioId,
+        attemptId,
+        stage: normalizeRunStage(
+          attemptId ? readPracticeAttempt(scenarioId, attemptId)?.stage : undefined,
+        ),
+      };
+      setNativeState(null);
+      nativeActivityRef.current = next;
+      setNativeActivity(next);
+      setMenuOpen(false);
+      window.history.pushState(
+        null,
+        '',
+        nativeActivityUrl(new URL(window.location.href), next),
+      );
+    },
+    [handleToggleRun, barBottom],
+  );
+  const nativeStage = useCallback((stage: RunStage) => {
+    const current = nativeActivityRef.current;
+    if (!current) return;
+    const next = { ...current, stage };
+    nativeActivityRef.current = next;
+    setNativeActivity(next);
+    window.history.replaceState(
+      null,
+      '',
+      nativeActivityUrl(new URL(window.location.href), next),
+    );
+  }, []);
+  const launchNativeDaily = useCallback(
+    (date: string, attemptId?: string) => {
+      if (runningRef.current) handleToggleRun();
+      if (learnFrameRef.current === null) learnFrameRef.current = barBottom;
+      const next: NativeActivity = {
+        kind: 'daily',
+        dailyDate: date,
+        scenarioId: getNativeDaily(date).problemId || 'unavailable',
+        attemptId,
+        stage: normalizeRunStage(
+          attemptId ? readNativeDailyAttempt(date, attemptId)?.stage : undefined,
+        ),
+      };
+      nativeActivityRef.current = next;
+      setNativeActivity(next);
+      setNativeState(null);
+      setMenuOpen(false);
+      window.history.pushState(
+        null,
+        '',
+        nativeActivityUrl(new URL(window.location.href), next),
+      );
+    },
+    [handleToggleRun, barBottom],
+  );
+  const launchDiagnostic = useCallback(
+    (lessonId: string, attemptId?: string) => {
+      if (runningRef.current) handleToggleRun();
+      if (learnFrameRef.current === null) learnFrameRef.current = barBottom;
+      const next = { lessonId, attemptId };
+      diagnosticRef.current = next;
+      setDiagnosticActivity(next);
+      setMenuOpen(false);
+      window.history.pushState(
+        null,
+        '',
+        diagnosticActivityUrl(new URL(window.location.href), next),
+      );
+    },
+    [handleToggleRun, barBottom],
+  );
+  const acknowledgeDiagnostic = useCallback((attemptId: string) => {
+    const current = diagnosticRef.current;
+    if (!current || current.attemptId === attemptId) return;
+    const next = { ...current, attemptId };
+    diagnosticRef.current = next;
+    setDiagnosticActivity(next);
+    window.history.replaceState(
+      null,
+      '',
+      diagnosticActivityUrl(new URL(window.location.href), next),
+    );
+  }, []);
+  const leaveDiagnostic = useCallback(
+    (toPrimary = false) => {
+      const current = diagnosticRef.current;
+      if (!current || diagnosticTransport.current?.beforeLeave() === false) return;
+      diagnosticRef.current = null;
+      setDiagnosticActivity(null);
+      setMenuOpen(false);
+      if (toPrimary) returnFromLearn();
+      else
+        navigateLearn({
+          view: 'library',
+          query: learnActivity.query,
+          collection: 'diagnostics',
+          itemId: `diagnostic:${current.lessonId}`,
+          kind: 'diagnostic',
+          attemptId: current.attemptId,
+        });
+    },
+    [returnFromLearn, navigateLearn, learnActivity.query],
+  );
+  const leaveNative = useCallback(
+    (toPrimary = false, collection?: CatalogCollection) => {
+      const current = nativeActivityRef.current;
+      if (!current || nativeTransport.current?.beforeLeave() === false) return;
+      nativeActivityRef.current = null;
+      setNativeActivity(null);
+      setNativeState(null);
+      setMenuOpen(false);
+      if (toPrimary) returnFromLearn();
+      else if (collection) navigateLearn({ view: 'library', query: '', collection });
+      else if (current.kind === 'lesson')
+        navigateLearn({
+          view: 'lesson',
+          query: '',
+          collection: 'lessons',
+          lessonId: current.scenarioId,
+          step: current.lessonStep,
+        });
+      else
+        navigateLearn({
+          view: 'library',
+          query: learnActivity.query,
+          collection: 'scenarios',
+          itemId: current.dailyDate
+            ? `daily:${current.dailyDate}`
+            : `practice:${current.scenarioId}`,
+          kind: current.dailyDate ? 'daily' : 'practice',
+          scenarioId: current.dailyDate ? undefined : current.scenarioId,
+          attemptId: current.attemptId,
+        });
+    },
+    [returnFromLearn, navigateLearn, learnActivity.query],
+  );
+  const acknowledgeExercise = useCallback((id: string) => {
+    const current = nativeActivityRef.current;
+    if (!current || current.attemptId === id) return;
+    const next = { ...current, attemptId: id };
+    nativeActivityRef.current = next;
+    setNativeActivity(next);
+    window.history.replaceState(
+      null,
+      '',
+      nativeActivityUrl(new URL(window.location.href), next),
+    );
+  }, []);
+  const launchLessonExercise = useCallback(
+    (id: string, step: number, resume: boolean) => {
+      const saved = resume
+        ? readExerciseAttempt({ scenarioId: id, lessonStep: step })
+        : null;
+      if (resume && !saved) {
+        say(
+          'That Simulator exercise is unavailable. No starter was imported over the missing attempt.',
+        );
+        return;
+      }
+      const next: NativeActivity = {
+        scenarioId: id,
+        lessonStep: step,
+        kind: 'lesson',
+        stage: 'run',
+        ...(saved ? { attemptId: saved.id } : {}),
+      };
+      nativeActivityRef.current = next;
+      setNativeActivity(next);
+      window.history.pushState(
+        null,
+        '',
+        nativeActivityUrl(new URL(window.location.href), next),
+      );
+    },
+    [say],
+  );
+  const openLearnCollection = useCallback(
+    (collection?: CatalogCollection) => {
+      openCatalog(catalogWorkspace(collection), {
+        view: 'library',
+        query: '',
+        collection,
+      });
+    },
+    [openCatalog],
+  );
+  useLayoutEffect(() => {
+    openLearnCollectionRef.current = openLearnCollection;
+  }, [openLearnCollection]);
+  const openLearnRuntime = useCallback(
+    (step: { id: string; kind: string }) => {
+      const runtime = runtimeForStep(step);
+      if (!runtime) {
+        say(
+          'That Simulator activity is unavailable. Your design has not been replaced.',
+        );
+        return;
+      }
+      const origin = window.location.href;
+      const url = new URL(origin);
+      url.searchParams.set('activity', 'simulator');
+      url.searchParams.set('kind', step.kind);
+      url.searchParams.set('runtimeItem', `${step.kind}:${step.id}`);
+      url.searchParams.set('stage', 'run');
+      window.history.pushState(
+        { ...window.history.state, catalogLocation: origin },
+        '',
+        url,
+      );
+      setLearnRuntime({ ...runtime, focusTask: step.kind === 'example' });
+      setMenuOpen(false);
+    },
+    [say, setMenuOpen],
+  );
+  const openLearnItem = useCallback(
+    (item: UnifiedLearnItem) => {
+      openLearnRuntime(item.action);
+    },
+    [openLearnRuntime],
+  );
+  useEffect(() => {
+    const onPop = () => {
+      if (activity) return;
+      setRunStage(
+        normalizeRunStage(new URLSearchParams(window.location.search).get('stage')),
+      );
+      const currentDiagnostic = diagnosticRef.current;
+      if (currentDiagnostic && diagnosticTransport.current?.beforeLeave() === false) {
+        window.history.replaceState(
+          null,
+          '',
+          diagnosticActivityUrl(new URL(window.location.href), currentDiagnostic),
+        );
+        return;
+      }
+      const nextDiagnostic = readDiagnosticActivity(new URL(window.location.href));
+      diagnosticRef.current = nextDiagnostic;
+      setDiagnosticActivity(nextDiagnostic);
+      const nextNative = readNativeActivity(new URL(window.location.href));
+      const currentNative = nativeActivityRef.current;
+      if (currentNative && nativeTransport.current?.beforeLeave() === false) {
+        window.history.replaceState(
+          null,
+          '',
+          nativeActivityUrl(new URL(window.location.href), currentNative),
+        );
+        return;
+      }
+      nativeActivityRef.current = nextNative;
+      setNativeActivity(nextNative);
+      if (
+        nextNative?.scenarioId !== currentNative?.scenarioId ||
+        nextNative?.dailyDate !== currentNative?.dailyDate ||
+        nextNative?.attemptId !== currentNative?.attemptId
+      )
+        setNativeState(null);
+      const next = readLearnActivity(new URL(window.location.href));
+      setLearnRuntime(runtimeFromUrl(new URL(window.location.href)));
+      if (next.active && !learningActive) {
+        learnFrameRef.current = barBottom;
+        if (runningRef.current) handleToggleRun();
+      }
+      setLearnActivity(next);
+      const example = parseUseCaseRoute(window.location.search);
+      setOverlay(
+        example.open ? 'examples' : next.active ? (next.workspace ?? 'learn') : null,
+      );
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [learningActive, barBottom, handleToggleRun, activity]);
+  useEffect(() => {
+    if (nativeActive || (learningActive && !activity)) return;
+    const current = new URL(window.location.href);
+    if (!current.searchParams.has('stage') && runStage === 'run') return;
+    if (current.searchParams.get('stage') === runStage) return;
+    current.searchParams.set('stage', runStage);
+    window.history.replaceState(window.history.state, '', current);
+  }, [runStage, nativeActive, learningActive, activity]);
   /* The palette heads the menu, so it can be found without its chord.
      Presenting follows the run controls: it is how they get shown to a
      room. */
@@ -4591,8 +5981,60 @@ export default function App() {
     [coarse, presenting, togglePresenting],
   );
   const allMenuItems = useMemo(
-    () => [searchMenuItem, ...runMenuItems, presentMenuItem, ...menuItems],
-    [searchMenuItem, runMenuItems, presentMenuItem, menuItems],
+    () => [
+      { ...searchMenuItem, divider: false },
+      ...(barCompact || phone
+        ? [
+            {
+              label: 'Undo',
+              icon: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
+              disabled: nativeActive || !canUndo,
+              onSelect: handleUndo,
+            },
+            {
+              label: 'Redo',
+              icon: 'm15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
+              disabled: nativeActive || !canRedo,
+              onSelect: handleRedo,
+            },
+          ]
+        : []),
+      presentMenuItem,
+      ...['Settings', 'Glossary', 'Keyboard shortcuts'].flatMap((label) =>
+        menuItems
+          .filter((item) => item.label === label)
+          .map((item) => ({
+            ...item,
+            divider: label === 'Keyboard shortcuts',
+          })),
+      ),
+      {
+        label: 'Source on GitHub',
+        icon: 'M15 3h6v6M10 14 21 3',
+        href: SOURCE_URL,
+        external: true,
+        onSelect: () => {},
+      },
+      {
+        label: 'Breakscale · upstream MIT credit',
+        icon: 'M15 3h6v6M10 14 21 3',
+        href: 'https://github.com/workersio/breakscale',
+        external: true,
+        onSelect: () => {},
+      },
+    ],
+    [
+      searchMenuItem,
+      presentMenuItem,
+      menuItems,
+      barCompact,
+      phone,
+      nativeActive,
+      canUndo,
+      canRedo,
+      handleUndo,
+      handleRedo,
+    ],
   );
 
   /* ---------------- keyboard ---------------- */
@@ -4602,25 +6044,28 @@ export default function App() {
      the inspector's name box is exactly who wants to get out of it. */
   useEffect(() => {
     const onF6 = (e: KeyboardEvent) => {
-      if (catalogOpenRef.current) return;
+      if (learningActive) return;
+      if (examplesOpenRef.current) return;
       if (e.key !== 'F6' || e.ctrlKey || e.metaKey || e.altKey) return;
       if (cycleRegion(e.shiftKey ? -1 : 1) >= 0) e.preventDefault();
     };
     window.addEventListener('keydown', onF6);
     return () => window.removeEventListener('keydown', onF6);
-  }, []);
+  }, [learningActive]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (catalogOpenRef.current) return;
+      if (learningActive || nativeActive) return;
+      if (examplesOpenRef.current) return;
       // Never steal keys from a field the user is typing into.
-      const target = e.target as HTMLElement | null;
+      const target = e.target instanceof HTMLElement ? e.target : null;
       if (target) {
         const tag = target.tagName;
         if (
           tag === 'INPUT' ||
           tag === 'TEXTAREA' ||
           tag === 'SELECT' ||
+          target.closest('[role="menu"]') ||
           target.isContentEditable
         ) {
           return;
@@ -4672,7 +6117,7 @@ export default function App() {
 
       if (e.code === 'Space') {
         e.preventDefault();
-        setRunning((r) => !r);
+        handleWorkspaceRun();
         return;
       }
 
@@ -4788,6 +6233,9 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     handleStep,
+    handleWorkspaceRun,
+    learningActive,
+    nativeActive,
     handleUndo,
     handleRedo,
     handleDuplicate,
@@ -4819,6 +6267,13 @@ export default function App() {
     : undefined;
   const selectedLoopStops =
     selectedNode && snapshot ? (snapshot.loopStops?.[selectedNode.id] ?? 0) : 0;
+  const selectedCacheOrigin = useMemo(
+    () =>
+      selectedNode?.kind === 'cache'
+        ? inspectCacheOrigin(engine, topology, selectedNode.id)
+        : undefined,
+    [engine, topology, selectedNode],
+  );
   const selectedLoop = useMemo<InspectorLoop | undefined>(() => {
     if (!selectedLoopIds || !selectedNode) return undefined;
     const others: string[] = [];
@@ -4840,6 +6295,7 @@ export default function App() {
    * hands back has to be the one the engine already holds.
    */
   const recordedFault = useCallback(() => {
+    measuredRunRef.current?.observeInputs(engine);
     // A functional update rather than a write through topoLiveRef: these
     // run from a button press, never inside a canvas gesture, and the
     // layout effect brings the mirror up to date on the commit.
@@ -4883,6 +6339,177 @@ export default function App() {
     ],
   );
 
+  const manualFaultNode =
+    manualFaultTarget?.kind === 'node'
+      ? (topology.nodes.find((node) => node.id === manualFaultTarget.id) ?? null)
+      : null;
+  const manualFaultEdge =
+    manualFaultTarget?.kind === 'edge'
+      ? topology.edges.find((edge) => edge.id === manualFaultTarget.id)
+      : undefined;
+  const manualFaults = useMemo(
+    () => ({
+      ...faultViewFor(engine, topology, snapshot, {
+        node: manualFaultNode,
+        nodeCount: manualFaultNode ? 1 : 0,
+        edgeCount: manualFaultEdge ? 1 : 0,
+        ids: new Set(
+          manualFaultNode
+            ? [manualFaultNode.id]
+            : manualFaultEdge
+              ? [manualFaultEdge.id]
+              : [],
+        ),
+      }),
+      ...faultActions,
+    }),
+    [engine, topology, snapshot, manualFaultNode, manualFaultEdge, faultActions],
+  );
+  const openChaosFor = (target: ManualFaultTarget | null) => {
+    setRunStage((stage) => (stage === 'summary' ? 'run' : stage));
+    setManualFaultTarget(target);
+    setIncidentId(null);
+    setChaosTab('manual');
+    setChaosCompact(false);
+    setTrafficPanelOpen(false);
+    if (taskShown) exampleTask.setHidden(taskView.task.presetId, true);
+    setChaosOpen(true);
+  };
+  const closeChaosWorkbench = () => {
+    const report = engine.snapshot().chaos;
+    if (report && report.phase !== 'complete' && report.phase !== 'aborted') {
+      engine.stopChaos('Workbench closed. Experiment-owned faults restored.');
+      finishMeasuredRef.current('aborted');
+      sampleSafety(true);
+      setSnapshot(engine.snapshot());
+    }
+    handleCloseBreak();
+  };
+  useLayoutEffect(() => {
+    closeChaosWorkbenchRef.current = closeChaosWorkbench;
+  });
+  useLayoutEffect(() => {
+    const body = appBodyRef.current;
+    if (!body) return;
+    const transport = transportRef.current;
+    const actions = runActionsRef.current;
+    const finder =
+      stageSafeRef.current?.parentElement?.querySelector<HTMLElement>(
+        '[data-chrome="find-problem"]',
+      ) ?? null;
+    const compact = chaosCompact
+      ? body.querySelector<HTMLElement>('.chaos-workbench.chaos-compact')
+      : null;
+    const visibleRect = (element: HTMLElement | null) =>
+      element?.getClientRects().length ? element.getBoundingClientRect() : null;
+    const positionedBottom = (element: HTMLElement | null, origin: number) => {
+      const rect = visibleRect(element);
+      if (!element || !rect) return null;
+      const style = getComputedStyle(element);
+      const top = Number.parseFloat(style.top);
+      // Entrance transforms move controls without resizing their layout boxes.
+      const restingBottom = Number.isFinite(top)
+        ? top + (style.position === 'fixed' ? 0 : origin) + element.offsetHeight
+        : rect.bottom;
+      return Math.max(rect.bottom, restingBottom);
+    };
+    const measure = () => {
+      const bodyTop = body.getBoundingClientRect().top;
+      const canvas = stageSafeRef.current?.parentElement;
+      const canvasTop = canvas?.getBoundingClientRect().top ?? bodyTop;
+      const barClear = (barBottom ?? 62) + BAR_GAP_PX;
+      const transportBottom = positionedBottom(transportRef.current, bodyTop);
+      const transportClear = Math.max(
+        barClear,
+        transportBottom !== null ? Math.ceil(transportBottom) + BAR_GAP_PX : barClear,
+      );
+      body.style.setProperty('--transport-viewport-clear', `${transportClear}px`);
+      body.style.setProperty('--transport-clear', `${transportClear - bodyTop}px`);
+      const liveActions = runActionsRef.current;
+      if (liveActions) observer?.observe(liveActions);
+      const actionsBottom = positionedBottom(liveActions, bodyTop);
+      const actionsClear = Math.max(
+        transportClear,
+        actionsBottom !== null ? Math.ceil(actionsBottom) + BAR_GAP_PX : transportClear,
+      );
+      body.style.setProperty('--run-actions-clear', `${actionsClear - bodyTop}px`);
+      body.style.setProperty('--finder-clear', `${actionsClear - canvasTop}px`);
+      body.style.setProperty('--task-viewport-clear', `${actionsClear}px`);
+      let canvasClear = actionsClear;
+      body.style.setProperty('--panel-toggles-clear', `${canvasClear - canvasTop}px`);
+      let togglesWidth = 0;
+      for (const toggle of canvas?.querySelectorAll<HTMLElement>(
+        '.stage-toggle:not(.stage-toggle-metrics)',
+      ) ?? []) {
+        if (visibleRect(toggle)) {
+          observer?.observe(toggle);
+          canvasClear = Math.max(
+            canvasClear,
+            Math.ceil(toggle.getBoundingClientRect().bottom) + BAR_GAP_PX,
+          );
+          togglesWidth = Math.max(togglesWidth, toggle.offsetWidth);
+        }
+      }
+      // Derive the toggle row from preceding chrome, not its own measured bottom.
+      body.style.setProperty(
+        '--panel-toggles-gutter',
+        `${togglesWidth ? togglesWidth + BAR_GAP_PX : 0}px`,
+      );
+      body.style.setProperty('--canvas-chrome-clear', `${canvasClear - canvasTop}px`);
+      const compactRect = phone ? visibleRect(compact) : null;
+      body.style.setProperty(
+        '--chaos-compact-clear',
+        `${compactRect ? Math.ceil(compactRect.height) + BAR_GAP_PX : 0}px`,
+      );
+    };
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    for (const element of [transport, actions, finder, compact]) {
+      if (element) observer?.observe(element);
+    }
+    measure();
+    const settle = (event: Event) => {
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.contains(body) || body.contains(target))
+      )
+        measure();
+    };
+    document.addEventListener('animationend', settle, true);
+    document.addEventListener('transitionend', settle, true);
+    window.addEventListener('resize', measure);
+    window.visualViewport?.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener('animationend', settle, true);
+      document.removeEventListener('transitionend', settle, true);
+      window.removeEventListener('resize', measure);
+      window.visualViewport?.removeEventListener('resize', measure);
+    };
+  }, [
+    barBottom,
+    runStage,
+    learningActive,
+    nativeActive,
+    chaosOpen,
+    chaosCompact,
+    phone,
+    primaryWorkspace,
+    canvasStage,
+  ]);
+  useLayoutEffect(() => {
+    chaosLauncherRef.current = () => {
+      if (chaosOpen) {
+        if (showingRunReview) {
+          setRunStage('run');
+          setChaosCompact(false);
+        } else if (chaosCompact) setChaosCompact(false);
+        else closeChaosWorkbench();
+      } else openChaosFor(manualFaultTarget);
+    };
+  });
+
   /**
    * The header's offered load, derived from the topology's client nodes (the
    * sum, so multi-client presets add up) rather than mirrored in a separate
@@ -4890,6 +6517,12 @@ export default function App() {
    * design's 1x, which this is measured against.
    */
   const offeredRps = useMemo(() => clientRps(topology), [topology]);
+  const profileTargetRps = activeDemandSpec
+    ? engine.now >= activeDemandSpec.durationS * 1000
+      ? 0
+      : trafficTarget(activeDemandSpec, engine.now / 1000, engine.readTrafficJournal())
+          .combinedRps
+    : null;
 
   // The 1x follows the clients. With none left there is nothing to measure
   // against, and the first client to appear sets it, so a design built on an
@@ -4947,7 +6580,7 @@ export default function App() {
    * has-metrics class so the panel and the geometry that clears it (chrome
    * offsets, the safe-area sentinel) can never disagree.
    */
-  const metricsVisible = layout.metrics && snapshot !== null;
+  const metricsVisible = layout.metrics && snapshot !== null && canvasStage;
 
   useEffect(() => {
     if (!Number.isFinite(simTimeMs)) return;
@@ -5032,7 +6665,11 @@ export default function App() {
      for the same layout reasons as undo. */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (catalogOpenRef.current) return;
+      if (learningActive || learnRuntime) {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') e.preventDefault();
+        return;
+      }
+      if (examplesOpenRef.current) return;
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.code !== 'KeyK')
         return;
       e.preventDefault();
@@ -5041,7 +6678,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [learningActive, learnRuntime]);
 
   const snapToGrid = usePreference('snapToGrid');
   /*
@@ -5087,10 +6724,14 @@ export default function App() {
         fullscreen,
         parts,
         selectedId: selectedNode?.id ?? null,
-        kinds: KIND_GROUPS.flatMap((g) =>
+        kinds: CREATION_GROUPS.flatMap((g) =>
           g.kinds.map((kind) => ({ kind, name: KIND_NAME[kind], group: g.title })),
         ),
-        examples: PRESETS.map((p) => ({ id: p.id, name: p.name, tagline: p.tagline })),
+        examples: PRESETS.map((p) => ({
+          id: p.id,
+          name: examplePlaybackName(p),
+          tagline: p.tagline,
+        })),
         challenges: CHALLENGES.map((c) => ({ id: c.id, name: c.name })),
         incidents: INCIDENTS.map((i) => ({ id: i.id, name: i.name })),
         glossary: GLOSSARY,
@@ -5107,8 +6748,12 @@ export default function App() {
         redo: handleRedo,
         add: handlePaletteAdd,
         openExample: (id) => {
-          const p = PRESETS.find((x) => x.id === id);
-          if (p) handleLoadPreset(p);
+          if (!PRESETS.some((x) => x.id === id)) return;
+          openCatalog('examples', undefined, paletteOpenerRef.current);
+          const url = new URL(window.location.href);
+          url.searchParams.set('starter', id);
+          window.history.replaceState(window.history.state, '', url);
+          setExamplesRoute(parseUseCaseRoute(url.search));
         },
         startChallenge: handleStartChallenge,
         openIncident: handleOpenIncident,
@@ -5145,10 +6790,11 @@ export default function App() {
           if (!breakShown) handleToggleBreak();
         },
         glossary: openGlossary,
-        examples: () => setExamplesOpen(true),
-        challenges: () => setChallengesOpen(true),
-        path: () => setPathOpen(true),
-        designs: () => setDesignsOpen(true),
+        examples: () => navigateExamples(''),
+        challenges: () => openLearnCollectionRef.current('challenges'),
+        path: () => openLearnCollectionRef.current('paths'),
+        designs: () => openCatalog('designs'),
+        learn: openLearn,
         shortcuts: () => setShortcutsOpen(true),
         settings: () => setSettingsOpen(true),
       };
@@ -5159,6 +6805,13 @@ export default function App() {
   useEffect(() => {
     paletteOpenRef.current = paletteOpen;
     openPaletteRef.current = () => {
+      const active = document.activeElement;
+      const fromMenu = menuBtnRef.current?.getAttribute('aria-expanded') === 'true';
+      paletteOpenerRef.current = fromMenu
+        ? menuBtnRef.current
+        : active instanceof HTMLElement && active !== document.body
+          ? active
+          : menuBtnRef.current;
       setMenuOpen(false);
       setPaletteCommands(buildCommandsRef.current());
       setPaletteOpen(true);
@@ -5175,53 +6828,212 @@ export default function App() {
     [recentCommands],
   );
 
-  if (catalogRoute.open) {
-    return (
-      <UseCaseDesigns
-        selectedId={catalogRoute.id}
-        onSelect={navigateCatalog}
-        onBack={() => navigateCatalog(null)}
-        onOpen={handleUseCaseCopy}
+  const destinationItems: MenuItem[] = (
+    [
+      [
+        'learn',
+        'Learn',
+        'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z',
+      ],
+      ['practice', 'Practice', 'm9 18 6-12M6 8l-4 4 4 4M18 8l4 4-4 4'],
+      ['examples', 'Examples', 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'],
+      ['designs', 'Your designs', 'M3 7h7l2-3h9v16H3z'],
+    ] as const
+  ).map(([destination, label, icon]) => ({
+    label,
+    icon,
+    onSelect: () => openCatalog(destination),
+    ...(destination === 'designs'
+      ? {}
+      : {
+          intercept: true,
+          href:
+            destination === 'examples'
+              ? buildUseCaseHref(window.location.href, '')
+              : learnActivityUrl(new URL(window.location.href), {
+                  view: 'library',
+                  query: '',
+                  collection: destination === 'learn' ? 'lessons' : 'challenges',
+                  workspace: destination,
+                }).href,
+        }),
+  }));
+  const leaveForCatalog = (
+    destination: CatalogDestination,
+    location?: Omit<LearnActivity, 'active'>,
+  ) => {
+    nativeActivityRef.current = null;
+    setNativeActivity(null);
+    setNativeState(null);
+    diagnosticRef.current = null;
+    setDiagnosticActivity(null);
+    setLearnRuntime(null);
+    openCatalog(destination, location);
+  };
+
+  useEffect(() => {
+    if (!challenge && !sharePending) {
+      rememberWorkspace(
+        'experiment',
+        `${import.meta.env.BASE_URL}?paused=1&workspace=resume`,
+      );
+    }
+  }, [challenge, sharePending]);
+
+  const workflow = {
+    stage: runStage,
+    onStage: setRunStage,
+    goals: runGoals,
+    onGoals: setRunGoals,
+    active: measuring,
+    running,
+    hasResult: runResults.length > 0,
+    onStart: startMeasured,
+    onFinish: () =>
+      finishMeasured(
+        engine.now >= (measuredRunRef.current?.endMs ?? Infinity)
+          ? 'completed'
+          : 'captured',
+      ),
+  };
+  const challengePanel =
+    challenge && check ? (
+      <ChallengePanel
+        challenge={challenge}
+        live={live}
+        liveFlowing={(snapshot?.system.goodputRps ?? 0) > 0}
+        check={check.view}
+        budget={check.budget}
+        hintsShown={attemptFor(chalStore, challenge)?.hintsShown ?? 0}
+        onHint={handleHint}
+        onCheckAgain={() => {
+          sampleSafety(true);
+          check.checkAgain();
+        }}
+        onWatch={(seed) => {
+          setRunStage('run');
+          handleWatchRun(seed);
+        }}
+        onStartOver={check.key !== freshKey ? handleStartOver : null}
+        onNext={briefAfter ? handleBriefNext : next ? handleNextChallenge : null}
+        nextLabel={
+          briefAfter
+            ? `Next: ${stepName(briefAfter)}`
+            : next
+              ? `Next challenge: ${next.name}`
+              : undefined
+        }
+        onLeave={handleLeaveChallenge}
+        onCopyLink={handleCopyChallengeLink}
+        focusSignal={panelFocus}
+        nameOf={nameOf}
+        besideInspector={runStage === 'run' && inspectorVisible && !phone}
+        onSheetResize={handleSheetResize}
+        fresh={check.key === freshKey}
+        liveMs={snapshot ? snapshot.system.timeMs : null}
       />
-    );
-  }
+    ) : null;
 
   return (
-    <div className={presenting ? 'app is-presenting' : 'app'}>
+    <div
+      ref={appRootRef}
+      className={`app${presenting ? ' is-presenting' : ''}${!nativeActive && showingRunReview && !measuring && !presenting ? ' is-reviewing' : ''}`}
+      data-primary={primaryWorkspace || !!activity || learningActive}
+      data-navigation="canvas"
+      data-stage={nativeActivity?.stage ?? runStage}
+      data-activity={
+        nativeActive ? 'simulator' : learningActive ? 'learn' : 'simulator'
+      }
+      data-native={nativeActive || undefined}
+      inert={learnRuntime || nativeActive ? true : undefined}
+      aria-hidden={learnRuntime || nativeActive ? true : undefined}
+      style={
+        {
+          '--workspace-clear': `${workspaceBottom}px`,
+          '--editor-bar-height': `${learnFrameRef.current ?? 62}px`,
+          '--transport-top': `${(barBottom ?? 62) + BAR_GAP_PX}px`,
+          ...(learnRuntime || nativeActive ? { visibility: 'hidden' } : {}),
+        } as CSSProperties
+      }
+    >
       {/* The first stop for Tab, shown only when it has focus. Without it
           the diagram was behind the bar and every row of the rail. */}
       <a
         className="app-skip"
-        href="#diagram"
+        href={
+          diagnosticActive
+            ? '#diagnostic-review'
+            : nativeActive
+              ? '#native-simulator'
+              : learningActive
+                ? '#primary-learning'
+                : canvasStage
+                  ? '#diagram'
+                  : '#primary-stage'
+        }
         onClick={(e) => {
           e.preventDefault();
-          focusDiagram();
+          if (diagnosticActive)
+            document
+              .getElementById('diagnostic-review')
+              ?.focus({ preventScroll: true });
+          else if (nativeActive) document.getElementById('native-simulator')?.focus();
+          else if (learningActive) document.getElementById('primary-learning')?.focus();
+          else if (canvasStage) focusDiagram();
+          else document.getElementById('primary-stage')?.focus();
         }}
       >
-        Skip to diagram
+        {nativeActive
+          ? 'Skip to native simulator'
+          : learningActive
+            ? 'Skip to Learn'
+            : canvasStage
+              ? 'Skip to diagram'
+              : 'Skip to current stage'}
       </a>
+      <div className="simulator-chrome-host" ref={workspaceChromeRef}></div>
       <header
         className="app-bar"
         ref={barRef}
         data-fit={barCompact ? 'compact' : 'row'}
+        inert={
+          (overlay !== null && overlay !== 'menu' && overlay !== 'browse') || undefined
+        }
       >
         <div className="app-island app-island-brand">
+          <WorkspaceContext
+            title={
+              activity?.title ??
+              (challenge ? `Challenge · ${challenge.name}` : 'Experiment freely')
+            }
+            returnLabel={
+              activity?.returnLabel ??
+              (challenge ? 'Return to my simulator' : undefined)
+            }
+            onReturn={
+              activity
+                ? () => {
+                    if (persistExercise()) activity.onBack();
+                  }
+                : challenge
+                  ? handleLeaveChallenge
+                  : undefined
+            }
+          />
           {/* The wordmark is the one place the product speaks in its own
             voice. Two words, sentence case, no abbreviation — a student
             opening this should be able to say what it is out loud. */}
           <div className="app-brand">
-            <h1 className="app-title">System Design Simulator</h1>
+            <h1 className="app-title">
+              {challenge ? challenge.name : 'Experiment freely'}
+            </h1>
             <p className="app-tagline">
-              <a href={`${import.meta.env.BASE_URL}learning/`}>
-                Learn and practise interviews
-              </a>
-              {' · '}
               <a
                 href="https://github.com/workersio/breakscale"
                 target="_blank"
                 rel="noreferrer"
               >
-                Powered by Breakscale
+                Breakscale · upstream MIT credit
               </a>
             </p>
           </div>
@@ -5260,7 +7072,7 @@ export default function App() {
             <button
               type="button"
               className="btn btn-icon"
-              disabled={!canUndo}
+              disabled={nativeActive || !canUndo}
               aria-label="Undo"
               title={`Undo (${shortcutLabel('Ctrl+Z')})`}
               onClick={handleUndo}
@@ -5283,7 +7095,7 @@ export default function App() {
             <button
               type="button"
               className="btn btn-icon"
-              disabled={!canRedo}
+              disabled={nativeActive || !canRedo}
               aria-label="Redo"
               title={`Redo (${shortcutLabel('Ctrl+Shift+Z')})`}
               onClick={handleRedo}
@@ -5306,30 +7118,72 @@ export default function App() {
           </div>
         </div>
 
-        <div className="app-island app-island-load">
-          <TrafficControl
-            rps={offeredRps}
-            onRpsChange={handleRpsChange}
-            running={running}
-            onToggleRun={handleToggleRun}
-            onStep={handleStep}
-            onReset={handleReset}
-            speed={speed}
-            slowAt={slowAt}
-            onSpeedChange={setSpeed}
-            system={snapshot?.system ?? EMPTY_SYSTEM}
-            lost={lostRps}
-            baselineRps={rps}
-            onMakeBaseline={() => setRps(offeredRps)}
-            liveRps={shapedLiveRps(topology, snapshot)}
-            empty={topology.nodes.length === 0}
-            noTrafficSource={offeredRps === 0 && findClients(topology).length === 0}
-            locked={challenge !== undefined}
-          />
-        </div>
-
-        <div className="app-island app-island-menu">
-          {/*
+        <ToolbarWorkspaceMenus
+          stage={nativeActivity?.stage ?? runStage}
+          onStage={nativeActive ? nativeStage : setRunStage}
+          hidden={
+            (learningActive && !nativeActive) ||
+            diagnosticActive ||
+            !!challenge ||
+            ['learn', 'practice', 'examples', 'designs'].includes(overlay ?? '')
+          }
+        />
+        <div className="workspace-header-right">
+          <div className="workspace-destinations-group">
+            <nav className="toolbar-destinations" aria-label="Destinations">
+              {destinationItems.map((item) =>
+                item.href ? (
+                  <a
+                    key={item.label}
+                    className="btn"
+                    href={item.href}
+                    onClick={(event) => {
+                      if (
+                        event.ctrlKey ||
+                        event.metaKey ||
+                        event.shiftKey ||
+                        event.altKey
+                      )
+                        return;
+                      event.preventDefault();
+                      if (!item.disabled) item.onSelect();
+                    }}
+                  >
+                    {item.label}
+                  </a>
+                ) : (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className="btn"
+                    disabled={item.disabled}
+                    onClick={item.onSelect}
+                  >
+                    {item.label}
+                  </button>
+                ),
+              )}
+            </nav>
+            <button
+              ref={browseBtnRef}
+              type="button"
+              className="btn workspace-browse"
+              aria-haspopup="menu"
+              aria-expanded={browseOpen}
+              onClick={() => setBrowseOpen((open) => !open)}
+            >
+              Browse <span aria-hidden="true">▾</span>
+            </button>
+            <MainMenu
+              open={browseOpen}
+              onClose={() => setBrowseOpen(false)}
+              anchor={browseBtnRef.current}
+              label="Browse"
+              items={destinationItems}
+            />
+          </div>
+          <div className="app-island app-island-menu">
+            {/*
           Everything that is reference or setup, behind one button.
 
           Examples, Shortcuts, Settings and Glossary were four buttons
@@ -5338,7 +7192,7 @@ export default function App() {
           here leaves the bar carrying only what changes while the simulation
           runs, which is the thing a reader is actually watching.
         */}
-          {/*
+            {/*
             The one outward link in the bar.
 
             It sits here rather than in the menu because it is the only thing
@@ -5346,104 +7200,130 @@ export default function App() {
             project, and a reader who has to open a menu to find the source
             has usually stopped looking. Chrome, so the canvas ignores it.
           */}
-          <a
-            className={`btn btn-icon app-source-link${stars !== null ? ' has-stars' : ''}`}
-            href={SOURCE_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-            aria-label={
-              starCount !== null
-                ? `Source on GitHub, ${formatStars(starCount)} stars`
-                : 'Source on GitHub'
-            }
-            title="Source on GitHub"
-            data-chrome=""
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              aria-hidden="true"
+            <a
+              className={`btn btn-icon app-source-link${stars !== null ? ' has-stars' : ''}`}
+              href={SOURCE_URL}
+              target="_blank"
+              rel="noreferrer noopener"
+              aria-label={
+                starCount !== null
+                  ? `Source on GitHub, ${formatStars(starCount)} stars`
+                  : 'Source on GitHub'
+              }
+              title="Source on GitHub"
+              data-chrome=""
             >
-              <path d="M12 1.5a10.5 10.5 0 0 0-3.32 20.47c.53.1.72-.23.72-.5v-1.8c-2.92.63-3.54-1.41-3.54-1.41-.48-1.21-1.17-1.54-1.17-1.54-.95-.65.07-.64.07-.64 1.06.08 1.61 1.09 1.61 1.09.94 1.6 2.46 1.14 3.06.87.1-.68.37-1.14.67-1.4-2.33-.27-4.78-1.17-4.78-5.19 0-1.15.41-2.09 1.08-2.82-.11-.27-.47-1.34.1-2.79 0 0 .88-.28 2.88 1.07a9.9 9.9 0 0 1 5.24 0c2-1.35 2.88-1.07 2.88-1.07.57 1.45.21 2.52.1 2.79.67.73 1.08 1.67 1.08 2.82 0 4.03-2.45 4.92-4.79 5.18.38.33.71.97.71 1.96v2.9c0 .28.19.61.72.5A10.5 10.5 0 0 0 12 1.5z" />
-            </svg>
-            {/* Absent until the fetch resolves, not rendered empty and filled
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M12 1.5a10.5 10.5 0 0 0-3.32 20.47c.53.1.72-.23.72-.5v-1.8c-2.92.63-3.54-1.41-3.54-1.41-.48-1.21-1.17-1.54-1.17-1.54-.95-.65.07-.64.07-.64 1.06.08 1.61 1.09 1.61 1.09.94 1.6 2.46 1.14 3.06.87.1-.68.37-1.14.67-1.4-2.33-.27-4.78-1.17-4.78-5.19 0-1.15.41-2.09 1.08-2.82-.11-.27-.47-1.34.1-2.79 0 0 .88-.28 2.88 1.07a9.9 9.9 0 0 1 5.24 0c2-1.35 2.88-1.07 2.88-1.07.57 1.45.21 2.52.1 2.79.67.73 1.08 1.67 1.08 2.82 0 4.03-2.45 4.92-4.79 5.18.38.33.71.97.71 1.96v2.9c0 .28.19.61.72.5A10.5 10.5 0 0 0 12 1.5z" />
+              </svg>
+              {/* Absent until the fetch resolves, not rendered empty and filled
                 later: a reserved-but-blank slot would shift nothing today but
                 invites a layout-shift bug the day the icon gets a neighbour
                 that shows before this does. aria-hidden because the accessible
                 name above already carries the count. A bare number next to
                 the mark reads as nothing in particular, so a small star
                 glyph says what it is without a word of copy. */}
-            {stars !== null && (
-              <span className="app-source-stars" aria-hidden="true">
-                <span className="app-source-star-wrap">
-                  <svg
-                    className="app-source-star-glyph"
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                  >
-                    <path d="M12 2.5l2.9 6.6 7.1.7-5.4 4.7 1.6 7-6.2-3.7-6.2 3.7 1.6-7-5.4-4.7 7.1-.7z" />
-                  </svg>
+              {stars !== null && (
+                <span className="app-source-stars" aria-hidden="true">
+                  <span className="app-source-star-wrap">
+                    <svg
+                      className="app-source-star-glyph"
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                    >
+                      <path d="M12 2.5l2.9 6.6 7.1.7-5.4 4.7 1.6 7-6.2-3.7-6.2 3.7 1.6-7-5.4-4.7 7.1-.7z" />
+                    </svg>
+                  </span>
+                  {formatStars(stars)}
                 </span>
-                {formatStars(stars)}
-              </span>
-            )}
-            {/* Until a count arrives, or when it never does, the reserved
+              )}
+              {/* Until a count arrives, or when it never does, the reserved
                 room carries the name instead of standing empty. */}
-            {stars === null && (
-              <span className="app-source-name" aria-hidden="true">
-                GitHub
-              </span>
-            )}
-          </a>
+              {stars === null && (
+                <span className="app-source-name" aria-hidden="true">
+                  GitHub
+                </span>
+              )}
+            </a>
 
-          {/* Labelled, and in the bar rather than three levels down inside
+            {/* Labelled, and in the bar rather than three levels down inside
               Settings. Sending a design to someone is a thing people want
               to do often, and a feature nobody can find has not shipped. */}
-          {/* Hidden inside a brief, which owns its faults and its check. */}
-          {!challenge && (
+            {/* Hidden inside a brief, which owns its faults and its check. */}
+            {!challenge && !primaryWorkspace && (
+              <button
+                type="button"
+                className="btn app-share-btn app-chaos-btn"
+                aria-label="Chaos workbench"
+                aria-expanded={chaosOpen}
+                disabled={!chaosOpen && breakBlocked !== null}
+                onClick={() => {
+                  if (chaosOpen) closeChaosWorkbench();
+                  else
+                    openChaosFor(
+                      selectedNode
+                        ? { kind: 'node', id: selectedNode.id }
+                        : inspectorFaults.edge
+                          ? { kind: 'edge', id: inspectorFaults.edge.id }
+                          : manualFaultTarget,
+                    );
+                }}
+              >
+                <span className="chaos-toolbar-long" aria-hidden="true">
+                  Chaos lab
+                </span>
+                <span className="chaos-toolbar-short" aria-hidden="true">
+                  Chaos
+                </span>
+              </button>
+            )}
+            {challenge || primaryWorkspace ? null : (
+              <button
+                type="button"
+                ref={breakBtnRef}
+                className="btn app-share-btn app-break-btn"
+                onClick={handleToggleBreak}
+                disabled={breakBlocked !== null}
+                aria-expanded={breakShown}
+                aria-label="Can you break it?"
+                title={breakBlocked ?? 'Throw faults at this design until it fails (F)'}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+                </svg>
+                <span className="app-break-long" aria-hidden="true">
+                  Can you break it?
+                </span>
+                <span className="app-break-short" aria-hidden="true">
+                  Break it
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               className="btn app-share-btn"
-              aria-label="Chaos workbench"
-              aria-expanded={chaosOpen}
-              disabled={!chaosOpen && breakBlocked !== null}
-              onClick={() => {
-                if (chaosOpen) {
-                  engine.stopChaos(
-                    'Workbench closed. Experiment-owned faults restored.',
-                  );
-                  setSnapshot(engine.snapshot());
-                } else {
-                  setIncidentId(null);
-                  if (breakShown) handleCloseBreak();
-                  else setBreakOpen(false);
-                  if (taskShown) exampleTask.setHidden(taskView.task.presetId, true);
-                }
-                setChaosOpen(!chaosOpen);
-              }}
-            >
-              <span className="chaos-toolbar-long" aria-hidden="true">
-                Chaos lab
-              </span>
-              <span className="chaos-toolbar-short" aria-hidden="true">
-                Chaos
-              </span>
-            </button>
-          )}
-          {challenge ? null : (
-            <button
-              type="button"
-              ref={breakBtnRef}
-              className="btn app-share-btn app-break-btn"
-              onClick={handleToggleBreak}
-              disabled={breakBlocked !== null}
-              aria-expanded={breakShown}
-              aria-label="Can you break it?"
-              title={breakBlocked ?? 'Throw faults at this design until it fails (F)'}
+              onClick={handleOpenShare}
+              title="Get a link to this design"
+              aria-label="Share"
             >
               <svg
                 width="15"
@@ -5456,73 +7336,59 @@ export default function App() {
                 strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+                <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.5 1.5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.5-1.5" />
               </svg>
-              <span className="app-break-long" aria-hidden="true">
-                Can you break it?
-              </span>
-              <span className="app-break-short" aria-hidden="true">
-                Break it
-              </span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            className="btn app-share-btn"
-            onClick={handleOpenShare}
-            title="Get a link to this design"
-            aria-label="Share"
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.5 1.5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.5-1.5" />
-            </svg>
-            {/* Hidden on a phone, where the header is one row and the link
+              {/* Hidden on a phone, where the header is one row and the link
                 glyph has to carry it; aria-label keeps the name. */}
-            <span className="app-share-label">Share</span>
-          </button>
-
-          <div className="app-menu-wrap">
-            <button
-              ref={menuBtnRef}
-              type="button"
-              className="btn btn-icon app-menu-btn"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              aria-label="Menu"
-              title="Examples, settings and help"
-              onClick={() => setMenuOpen((o) => !o)}
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <path d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
+              <span className="app-share-label">Share</span>
             </button>
-            <MainMenu
-              open={menuOpen}
-              onClose={() => setMenuOpen(false)}
-              items={allMenuItems}
-            />
+
+            <div className="app-menu-wrap">
+              <button
+                ref={menuBtnRef}
+                type="button"
+                className="btn btn-icon app-menu-btn"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                aria-label="Menu"
+                title="Utilities"
+                onClick={() => setMenuOpen((o) => !o)}
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+              </button>
+              <MainMenu
+                open={menuOpen}
+                anchor={menuBtnRef.current}
+                label="Simulator options"
+                onClose={() => setMenuOpen(false)}
+                items={allMenuItems}
+              />
+            </div>
           </div>
         </div>
+        {primaryWorkspace && retiredComponentNames(topology).length > 0 && (
+          <aside
+            className="legacy-components-notice"
+            aria-label="Legacy component playback"
+          >
+            <strong>
+              Legacy component playback: {retiredComponentNames(topology).join(', ')}.
+            </strong>{' '}
+            Original behavior is preserved, not converted. New designs use Cache write
+            policy and Database sharding; Transcoder has no replacement.
+          </aside>
+        )}
       </header>
 
       {/*
@@ -5533,12 +7399,17 @@ export default function App() {
         chrome and the panel move on the same clock.
       */}
       <div
+        ref={appBodyRef}
         className={
           'app-body' +
           (libraryOpen ? ' has-library' : '') +
           (inspectorVisible ? ' has-inspector' : '') +
           (metricsVisible ? ' has-metrics' : '') +
+          (primaryWorkspace && runStage === 'run' && trafficPanelOpen
+            ? ' has-traffic-controls'
+            : '') +
           (challenge || breakShown || incident || chaosOpen ? ' has-challenge' : '') +
+          (chaosOpen ? ' has-chaos' : '') +
           (taskOpen ? ' has-task' : '')
         }
         /* The three panel sizes, written here because .app-body is where the
@@ -5548,18 +7419,318 @@ export default function App() {
         style={
           {
             '--rail-w': `${layout.railW}px`,
-            '--ins-w': `${layout.insW}px`,
+            '--ins-max-w': `${layout.insW}px`,
             '--strip-h': `${layout.stripH}px`,
             /* The bar's own height plus the gap it floats in. Falls back to
                the stylesheet's constant until the first measurement lands. */
             ...(barBottom === null
               ? {}
-              : { '--bar-clear': `${barBottom + BAR_GAP_PX}px` }),
+              : {
+                  '--bar-clear': `${(learningActive ? (learnFrameRef.current ?? barBottom) : barBottom) + BAR_GAP_PX}px`,
+                }),
           } as CSSProperties
         }
       >
-        <main className="app-stage">
-          {/*
+        {!learningActive && !nativeActive && (
+          <div
+            ref={transportRef}
+            className="app-island app-island-load canvas-transport"
+            data-chrome="transport"
+          >
+            <TrafficControl
+              floating
+              rps={offeredRps}
+              onRpsChange={handleRpsChange}
+              running={running}
+              onToggleRun={handleWorkspaceRun}
+              onStep={handleStep}
+              onReset={handleReset}
+              speed={speed}
+              slowAt={running ? slowAt : null}
+              runtime={snapshot?.runtime}
+              onSpeedChange={setSpeed}
+              system={snapshot?.system ?? EMPTY_SYSTEM}
+              lost={lostRps}
+              baselineRps={rps}
+              onMakeBaseline={() => setRps(offeredRps)}
+              liveRps={shapedLiveRps(topology, snapshot)}
+              profileTargetRps={profileTargetRps}
+              empty={topology.nodes.length === 0}
+              noTrafficSource={offeredRps === 0 && findClients(topology).length === 0}
+              locked={challenge !== undefined}
+              experimentControls={
+                primaryWorkspace && runStage === 'run' ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn transport-experiment"
+                      aria-expanded={trafficPanelOpen}
+                      onClick={() => {
+                        if (
+                          !trafficPanelOpen &&
+                          !demandSettings.enabled &&
+                          demandSettings.profile.version === 2 &&
+                          !demandSettings.profile.functions.length
+                        )
+                          setDemandSettings({
+                            ...demandSettings,
+                            enabled: true,
+                            profile: {
+                              ...(demandSettings.profile.packetSize
+                                ? { packetSize: demandSettings.profile.packetSize }
+                                : {}),
+                              ...(demandSettings.profile.payloadCompression
+                                ? {
+                                    payloadCompression:
+                                      demandSettings.profile.payloadCompression,
+                                  }
+                                : {}),
+                              version: 2,
+                              functions: [
+                                defaultTrafficFunction(
+                                  'constant',
+                                  runGoals.durationS,
+                                  offeredRps,
+                                  'function-1',
+                                ),
+                              ],
+                            },
+                          });
+                        toggleTrafficPanel();
+                      }}
+                    >
+                      Experiment
+                    </button>
+                    {measuring && (
+                      <>
+                        <small className="transport-progress">
+                          {Math.min(runGoals.durationS, engine.now / 1000).toFixed(0)} /{' '}
+                          {runGoals.durationS}s
+                        </small>
+                        <button
+                          type="button"
+                          className="btn transport-finish"
+                          onClick={workflow.onFinish}
+                        >
+                          Finish & evaluate
+                        </button>
+                      </>
+                    )}
+                  </>
+                ) : undefined
+              }
+            />
+          </div>
+        )}
+        <div
+          className="primary-design-workspace"
+          inert={
+            learningActive ||
+            (overlay !== null && overlay !== 'menu' && overlay !== 'browse') ||
+            undefined
+          }
+          aria-hidden={
+            learningActive ||
+            (overlay !== null && overlay !== 'menu' && overlay !== 'browse') ||
+            undefined
+          }
+        >
+          <main className="app-stage">
+            {primaryWorkspace && runStage === 'goals' && (
+              <section
+                id="primary-stage"
+                tabIndex={-1}
+                className="primary-requirements"
+                aria-label="Set requirements"
+              >
+                <h2>Set requirements</h2>
+                {challenge ? (
+                  <div className="challenge-requirements">
+                    <h3>{challenge.name}</h3>
+                    <p>{challenge.brief}</p>
+                    <p>Graded run · fixed workload: {challenge.loadRps} requests/s.</p>
+                    <ChallengeRequirements challenge={challenge} nameOf={nameOf} />
+                    <p>
+                      The challenge's checked goals, allowed changes, and seeded check
+                      window remain fixed. Evaluate uses its existing challenge check,
+                      not a free experiment grade.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <p>
+                      Measured window is shared with Experiment → Total simulation
+                      duration.
+                    </p>
+                    <RunStages {...workflow} presentation="requirements" />
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setRunStage('run')}
+                >
+                  Continue to 2. Simulate
+                </button>
+              </section>
+            )}
+            {primaryWorkspace && runStage === 'run' && (
+              <>
+                {trafficPanelOpen && (
+                  <aside
+                    className="primary-traffic-panel"
+                    aria-label="Experiment"
+                    role="dialog"
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') {
+                        event.stopPropagation();
+                        setTrafficPanelOpen(false);
+                        transportRef.current
+                          ?.querySelector<HTMLButtonElement>('.transport-experiment')
+                          ?.focus();
+                      }
+                    }}
+                    data-chrome="traffic"
+                  >
+                    <h2>Experiment</h2>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setTrafficPanelOpen(false)}
+                    >
+                      Close experiment
+                    </button>
+                    <DemandProfileEditor
+                      settings={demandSettings}
+                      effectivePacketSize={engine.packetSizeDistribution() ?? undefined}
+                      onChange={handleDemandChange}
+                      clients={demandClients}
+                      durationS={runGoals.durationS}
+                      onDuration={(durationS) =>
+                        setRunGoals((goals) => ({ ...goals, durationS }))
+                      }
+                      locked={measuring}
+                      running={running}
+                      onRun={startMeasured}
+                      onFinish={workflow.onFinish}
+                    />
+                    <ImmediateDemandSurge
+                      available={
+                        activeDemandSpec !== null &&
+                        engine.now < activeDemandSpec.durationS * 1000
+                      }
+                      paused={!running}
+                      measuring={measuring}
+                      onApply={(input) => {
+                        const ack = engine.addTrafficSurge(input);
+                        if (ack.ok) {
+                          measuredRunRef.current?.observeInputs(engine);
+                          setSnapshot(engine.snapshot());
+                          setRoutes(engine.routes());
+                        }
+                        return ack;
+                      }}
+                    />
+                    {demandError && <p role="alert">{demandError}</p>}
+                  </aside>
+                )}
+              </>
+            )}
+            {challenge && runStage === 'summary' && (
+              <section
+                id="primary-stage"
+                tabIndex={-1}
+                className="primary-evaluate"
+                aria-label="Challenge evaluation"
+              >
+                <div className="primary-evaluate-content">
+                  <h2>Challenge evaluation</h2>
+                  <p>
+                    Graded run · fixed workload. The seeded challenge check decides
+                    pass/fail; live readings and free experiment targets do not replace
+                    it.
+                  </p>
+                  {challengePanel}
+                </div>
+              </section>
+            )}
+            {primaryWorkspace && showingRunReview && (
+              <section
+                id="primary-stage"
+                tabIndex={-1}
+                className="primary-evaluate"
+                aria-label="Retained evaluation"
+              >
+                <div className="primary-evaluate-content">
+                  {runResults.length === 0 ? (
+                    <section className="run-review" aria-label="Evaluate">
+                      <h2>No evaluation yet</h2>
+                      <p>
+                        A live preview is not a retained evaluation. Choose Simulate,
+                        set an observation window, then explicitly run an experiment or
+                        capture the active measured run.
+                      </p>
+                      <p>
+                        No measurements have been recorded for evaluation. No zero-value
+                        charts or passing verdict are implied.
+                      </p>
+                      <div className="run-review__actions">
+                        {measuring && (
+                          <button
+                            type="button"
+                            onClick={() => finishMeasured('captured')}
+                          >
+                            Finish & evaluate
+                          </button>
+                        )}
+                        <button type="button" onClick={() => setRunStage('run')}>
+                          Back to Simulate
+                        </button>
+                      </div>
+                    </section>
+                  ) : (
+                    <>
+                      <label className="run-review__selection">
+                        Retained result
+                        <select
+                          aria-label="Retained result"
+                          value={selectedRunId ?? runResults.at(-1)!.id}
+                          onChange={(event) => setSelectedRunId(event.target.value)}
+                        >
+                          {runResults.map((result) => (
+                            <option key={result.id} value={result.id}>
+                              {result.id} · {result.status}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <RunReview
+                        result={
+                          runResults.find((result) => result.id === selectedRunId) ??
+                          runResults.at(-1)!
+                        }
+                        previous={runResults.find(
+                          (result) =>
+                            result.id !== (selectedRunId ?? runResults.at(-1)?.id),
+                        )}
+                        onEdit={(nodeId) => {
+                          setRunStage('run');
+                          if (
+                            nodeId &&
+                            topology.nodes.some((node) => node.id === nodeId)
+                          ) {
+                            setSelectedIds(new Set([nodeId]));
+                            setPanelFocus((n) => n + 1);
+                          }
+                        }}
+                        onRerun={prepareRerun}
+                      />
+                    </>
+                  )}
+                </div>
+              </section>
+            )}
+            {/*
             The canvas plus the chrome that floats OVER it. The toggles are
             SIBLINGS of the Canvas, never children of .cv-surface, so the
             canvas gesture router cannot see a press on them; data-chrome is
@@ -5571,21 +7742,23 @@ export default function App() {
             leaves a dead edge: the affordance that closed it is the
             affordance that brings it back, in the same place.
           */}
-          {/*
+            {/*
             A design file dropped anywhere on the canvas opens it. The
             handlers sit on this wrapper rather than inside the Canvas
             because a file drop is not one of the pointer router's
             gestures, and because without the dragover preventDefault the
             browser would leave the app to display the JSON.
           */}
-          <div
-            id="diagram"
-            className="stage-canvas"
-            tabIndex={-1}
-            onDragOver={handleFileDragOver}
-            onDrop={handleFileDrop}
-          >
-            {/*
+            <div
+              id="diagram"
+              className="stage-canvas"
+              inert={!canvasStage || undefined}
+              aria-hidden={!canvasStage || undefined}
+              tabIndex={-1}
+              onDragOver={handleFileDragOver}
+              onDrop={handleFileDrop}
+            >
+              {/*
               The uncovered-canvas sentinel. Inert and invisible; a sibling
               of the Canvas, outside .cv-surface, so the gesture router can
               never see it. Its rect is the canvas minus every open panel.
@@ -5594,441 +7767,782 @@ export default function App() {
               the boot fit found no sentinel and framed the whole stage, a
               brief's diagram included, under the open panels.
             */}
-            <div ref={stageSafeRef} className="stage-safe" aria-hidden="true" />
-            <Canvas
-              topology={topology}
-              snapshot={snapshot}
-              routes={routes}
-              readOutcomes={readOutcomes}
-              selectedIds={selectedIds}
-              onSelectionChange={setSelectedIds}
-              onMoveNode={handleMoveNode}
-              onMoveStart={handleMoveStart}
-              onMoveEnd={handleMoveEnd}
-              onConnect={handleConnect}
-              onDeleteSelection={handleDeleteSelection}
-              onDropNode={handleDropNode}
-              onRename={handleRename}
-              onDuplicateForDrag={handleDuplicateForDrag}
-              onPaste={handlePaste}
-              onContextMenu={handleCanvasMenu}
-              onClipboardWrite={setCopied}
-              menuApiRef={menuApiRef}
-              onMoveAnnotation={handleMoveAnnotation}
-              onResizeSection={handleResizeSection}
-              onResizeNote={handleResizeNote}
-              onScaleNote={handleScaleNote}
-              onCreateNote={handleCreateNote}
-              onCreateSection={handleCreateSection}
-              onEditNote={handleEditNote}
-              onEditSectionLabel={handleEditSectionLabel}
-              onSetNoteSize={handleSetNoteSize}
-              onSetSectionTone={handleSetSectionTone}
-              onSetNoteStyle={handleSetNoteStyle}
-              spark={spark}
-              viewCenterRef={viewCenterRef}
-              armToolRef={armToolRef}
-              exportSvgRef={exportSvgRef}
-              onToolChange={setArmedTool}
-              fitSignal={fitNonce}
-              frameKey={barBottom}
-              visibleRef={stageSafeRef}
-              breakMarks={breakMarks}
-              violationMarks={violationMarks}
-              emptyActions={emptyActions}
-              narrowFit={phone}
-              onFitClipped={handleFitClipped}
-              reveal={reveal}
-              onReselect={showInspector}
-              spotlightId={
-                (tourShown ? tour.spotlight : null) ??
-                spotlightOf(shownFinding) ??
-                (taskOpen ? taskRing : null)
-              }
-              spotlightKey={shownFinding?.atMs ?? null}
-            />
-            <RouteAlert routes={routes} nodeNames={nodeNames} />
-            {presenting ? (
-              <PresentBar
-                part={presentPart}
-                coarse={coarse}
-                canFullscreen={canFullscreen()}
-                fullscreen={fullscreen}
-                onCrash={presentCrash}
-                onSlow={presentSlow}
-                onFix={presentFix}
-                onFullscreen={toggleFullscreen}
-                onStop={stopPresenting}
-              />
-            ) : null}
-            {/* Hidden in a challenge, where finding it is the exercise. */}
-            {!challenge && topology.nodes.length > 0 ? (
-              <FindProblem
+              <div ref={stageSafeRef} className="stage-safe" aria-hidden="true" />
+              <Canvas
                 topology={topology}
                 snapshot={snapshot}
-                finding={shownFinding}
-                onChange={setFinding}
-                onSelect={(id) => setSelectedIds(new Set([id]))}
-              />
-            ) : null}
-            {/* Hidden in a challenge too: it would narrate the answer. */}
-            {!challenge ? (
-              <WhatHappened topology={topology} snapshot={snapshot} />
-            ) : null}
-            {tourShown ? (
-              <Tour
-                tour={tour}
-                topology={topology}
-                snapshot={snapshot}
-                selectedId={tourSubject}
-                rps={offeredRps}
-                onSetLoad={handleRpsChange}
-                onSelect={(id) => setSelectedIds(new Set([id]))}
-                onOpenPath={() => setPathOpen(true)}
-                onHandOff={() => setTaskFocus(true)}
-              />
-            ) : null}
-            {taskShown ? (
-              <TaskCard
-                view={taskView}
-                exampleName={
-                  PRESETS.find((p) => p.id === taskView.task.presetId)?.name ?? ''
+                routes={routes}
+                readOutcomes={readOutcomes}
+                selectedIds={selectedIds}
+                onSelectionChange={setSelectedIds}
+                onMoveNode={handleMoveNode}
+                onMoveStart={handleMoveStart}
+                onMoveEnd={handleMoveEnd}
+                onConnect={handleConnect}
+                onDeleteSelection={handleDeleteSelection}
+                onDropNode={handleDropNode}
+                onRename={handleRename}
+                onDuplicateForDrag={handleDuplicateForDrag}
+                onPaste={handlePaste}
+                onContextMenu={handleCanvasMenu}
+                onClipboardWrite={setCopied}
+                menuApiRef={menuApiRef}
+                onMoveAnnotation={handleMoveAnnotation}
+                onResizeSection={handleResizeSection}
+                onResizeNote={handleResizeNote}
+                onScaleNote={handleScaleNote}
+                onCreateNote={handleCreateNote}
+                onCreateSection={handleCreateSection}
+                onEditNote={handleEditNote}
+                onEditSectionLabel={handleEditSectionLabel}
+                onSetNoteSize={handleSetNoteSize}
+                onSetSectionTone={handleSetSectionTone}
+                onSetNoteStyle={handleSetNoteStyle}
+                spark={spark}
+                viewCenterRef={viewCenterRef}
+                armToolRef={armToolRef}
+                exportSvgRef={exportSvgRef}
+                onToolChange={setArmedTool}
+                fitSignal={fitNonce}
+                frameKey={learningActive ? learnFrameRef.current : barBottom}
+                waitForFrame
+                visibleRef={stageSafeRef}
+                breakMarks={breakMarks}
+                violationMarks={violationMarks}
+                emptyActions={emptyActions}
+                narrowFit={phone}
+                onFitClipped={handleFitClipped}
+                reveal={reveal}
+                onReselect={showInspector}
+                spotlightId={
+                  (tourShown ? tour.spotlight : null) ??
+                  spotlightOf(shownFinding) ??
+                  (taskOpen ? taskRing : null)
                 }
-                topology={topology}
-                snapshot={snapshot}
-                selectedId={tourSubject}
-                squeezed={phone && inspectorVisible}
-                next={taskNext}
-                onSetLoad={handleRpsChange}
-                onSelect={(id) => setSelectedIds(new Set([id]))}
-                onHide={(hide) => {
-                  exampleTask.setHidden(taskView.task.presetId, hide);
-                  // On a phone the settings sheet is what folded it, so
-                  // showing the task again puts that sheet away.
-                  if (!hide && phone && inspectorVisible) setSelectedIds(new Set());
-                }}
-                onReload={() => {
-                  const p = PRESETS.find((x) => x.id === taskView.task.presetId);
-                  if (p) handleLoadPreset(p);
-                }}
-                onOpenPath={() => setPathOpen(true)}
-                takeFocus={taskFocus}
-                onFocusTaken={handleTaskFocusTaken}
+                spotlightKey={shownFinding?.atMs ?? null}
               />
-            ) : null}
-            {challenge && challengePassed && phone && inspectorVisible ? (
-              <PassStrip
-                name={challenge.name}
-                onShow={() => setSelectedIds(new Set<string>())}
-              />
-            ) : null}
-            {challenge && check ? (
-              <ChallengePanel
-                challenge={challenge}
-                live={live}
-                liveFlowing={(snapshot?.system.goodputRps ?? 0) > 0}
-                check={check.view}
-                budget={check.budget}
-                hintsShown={attemptFor(chalStore, challenge)?.hintsShown ?? 0}
-                onHint={handleHint}
-                onCheckAgain={check.checkAgain}
-                onWatch={handleWatchRun}
-                onStartOver={check.key !== freshKey ? handleStartOver : null}
-                onNext={
-                  briefAfter ? handleBriefNext : next ? handleNextChallenge : null
-                }
-                nextLabel={
-                  briefAfter
-                    ? `Next: ${stepName(briefAfter)}`
-                    : next
-                      ? `Next challenge: ${next.name}`
-                      : undefined
-                }
-                onLeave={handleLeaveChallenge}
-                onCopyLink={handleCopyChallengeLink}
-                focusSignal={panelFocus}
-                nameOf={nameOf}
-                besideInspector={inspectorVisible && !phone}
-                onSheetResize={handleSheetResize}
-                fresh={check.key === freshKey}
-                liveMs={snapshot ? snapshot.system.timeMs : null}
-              />
-            ) : null}
-            {incident ? (
-              <IncidentPanel
-                incident={incident}
-                caption={incidentCaption}
-                onWatch={handleWatchIncident}
-                onFix={handleFixIncident}
-                onClose={handleCloseIncident}
-                focusSignal={incidentFocus}
-                foldOnStart={false}
-                onSheetResize={handleSheetResize}
-              />
-            ) : null}
-            {chaosOpen && !challenge && (
-              <ChaosWorkbench
-                topology={topology}
-                report={snapshot?.chaos}
-                workloadSeed={engine.runSeed()}
-                onConfig={handleChaosConfig}
-                onStart={(config) => {
-                  handleChaosConfig(config);
-                  const result = engine.startChaos(config);
-                  if (result.ok) {
-                    resetLostRate();
-                    setSnapshot(engine.snapshot());
-                    setRoutes(engine.routes());
-                    setFinding(null);
-                    setRunning(true);
-                    runningRef.current = true;
+              <RouteAlert routes={routes} nodeNames={nodeNames} />
+              {presenting ? (
+                <PresentBar
+                  part={presentPart}
+                  coarse={coarse}
+                  canFullscreen={canFullscreen()}
+                  fullscreen={fullscreen}
+                  onCrash={presentCrash}
+                  onSlow={presentSlow}
+                  onFix={presentFix}
+                  onFullscreen={toggleFullscreen}
+                  onStop={stopPresenting}
+                />
+              ) : null}
+              {/* Retain preview history without putting coaches over review actions. */}
+              <div
+                data-chrome="preview-coaches"
+                hidden={showingRunReview || (!!activity?.exercise && phone)}
+              >
+                {/* Hidden in a challenge, where finding it is the exercise. */}
+                {!challenge && topology.nodes.length > 0 ? (
+                  <FindProblem
+                    topology={topology}
+                    snapshot={snapshot}
+                    finding={shownFinding}
+                    onChange={setFinding}
+                    onSelect={(id) => setSelectedIds(new Set([id]))}
+                    actions={
+                      primaryWorkspace ? (
+                        <button
+                          type="button"
+                          ref={breakBtnRef}
+                          className="btn btn-sm fp-trigger"
+                          onClick={() => chaosLauncherRef.current()}
+                          disabled={!chaosOpen && breakBlocked !== null}
+                          aria-expanded={chaosOpen}
+                          aria-label="Chaos lab"
+                          title={
+                            breakBlocked ??
+                            'Manual faults, scheduled experiments and Can you break it?'
+                          }
+                        >
+                          <FlaskConical size={16} strokeWidth={2} aria-hidden="true" />
+                          Chaos lab
+                        </button>
+                      ) : null
+                    }
+                  />
+                ) : null}
+                {/* Hidden in a challenge too: it would narrate the answer. */}
+                {!challenge ? (
+                  <WhatHappened topology={topology} snapshot={snapshot} />
+                ) : null}
+              </div>
+              {tourShown ? (
+                <Tour
+                  tour={tour}
+                  topology={topology}
+                  snapshot={snapshot}
+                  selectedId={tourSubject}
+                  rps={offeredRps}
+                  running={running}
+                  onRun={handleToggleRun}
+                  onSetLoad={handleRpsChange}
+                  onSelect={(id) => setSelectedIds(new Set([id]))}
+                  onOpenPath={() => openLearnCollectionRef.current('paths')}
+                  onHandOff={() => setTaskFocus(true)}
+                />
+              ) : null}
+              {taskShown ? (
+                <TaskCard
+                  view={taskView}
+                  exampleName={
+                    PRESETS.find((p) => p.id === taskView.task.presetId)?.name ?? ''
                   }
-                  return result;
-                }}
-                onStop={() => {
-                  engine.stopChaos();
-                  setSnapshot(engine.snapshot());
-                }}
-                onClose={() => {
-                  engine.stopChaos(
-                    'Workbench closed. Experiment-owned faults restored.',
-                  );
-                  setSnapshot(engine.snapshot());
-                  setChaosOpen(false);
-                }}
-                onSpare={(id) => handleConfigChange(id, { instances: 2 })}
-              />
-            )}
-            {breakShown ? (
-              <BreakPanel
-                search={breakPanelSearch}
-                names={breakNames}
-                nodes={topology.nodes}
-                onClose={handleCloseBreak}
-                onWatch={handleWatchBreak}
-                onReplayLink={handleBreakLink}
-                onMarkChargeable={handleMarkChargeable}
-                watch={breakWatchView}
-                watchAtMs={breakWatchView ? engine.now : 0}
-                onStopWatch={endBreakWatch}
-                foldOnStart={false}
-                onSheetResize={handleSheetResize}
-              />
-            ) : null}
-            <button
-              type="button"
-              className="btn btn-sm btn-icon stage-toggle stage-toggle-library"
-              data-chrome="layout"
-              aria-expanded={libraryOpen}
-              aria-label={libraryOpen ? 'Hide components' : 'Show components'}
-              title={libraryOpen ? 'Hide components (C)' : 'Show components (C)'}
-              onClick={toggleLibrary}
-            >
-              <PanelGlyph edge="left" />
-            </button>
-            {/*
+                  topology={topology}
+                  snapshot={snapshot}
+                  selectedId={tourSubject}
+                  squeezed={
+                    (!activity?.exercise && libraryOpen) || (phone && !taskRaised)
+                  }
+                  next={taskNext}
+                  onSetLoad={handleRpsChange}
+                  onSelect={(id) => setSelectedIds(new Set([id]))}
+                  onHide={(hide) => {
+                    if (activity?.exercise) setExerciseHidden(hide);
+                    else exampleTask.setHidden(taskView.task.presetId, hide);
+                    if (!hide) {
+                      if (!activity?.exercise)
+                        setLayout((l) => ({ ...l, library: false }));
+                      setTaskRaised(true);
+                    }
+                  }}
+                  onReload={() => {
+                    const p = PRESETS.find((x) => x.id === taskView.task.presetId);
+                    if (p) handleLoadPreset(p);
+                  }}
+                  onOpenPath={() => openLearnCollectionRef.current('paths')}
+                  takeFocus={taskFocus}
+                  onFocusTaken={handleTaskFocusTaken}
+                  limitations={activity?.exercise?.limitations}
+                  saveError={exerciseSaveError}
+                  unmetCondition={
+                    !exerciseCanCheck
+                      ? (activity?.exercise?.unmet(exerciseStep, topology) ?? undefined)
+                      : undefined
+                  }
+                  decisions={exerciseDecisions}
+                  onDecision={
+                    activity?.exercise
+                      ? (key, value) =>
+                          setExerciseDecisions((previous) => ({
+                            ...previous,
+                            [key]: value,
+                          }))
+                      : undefined
+                  }
+                  observation={
+                    exerciseCompletion?.outcome ??
+                    (finalExerciseStep
+                      ? activity?.exercise?.comparison(snapshot)
+                      : undefined)
+                  }
+                  onReturnToLesson={
+                    activity?.exercise?.request.lessonStep !== undefined
+                      ? () => {
+                          if (persistExercise()) activity?.onBack?.();
+                        }
+                      : undefined
+                  }
+                  onChecklistLayout={
+                    activity?.exercise && phone
+                      ? () =>
+                          requestAnimationFrame(() =>
+                            requestAnimationFrame(() => setFitNonce((n) => n + 1)),
+                          )
+                      : undefined
+                  }
+                  onBuild={
+                    activity?.exercise
+                      ? () => {
+                          if (!libraryOpen) toggleLibrary();
+                        }
+                      : undefined
+                  }
+                  onRun={activity?.exercise ? handleToggleRun : undefined}
+                  onInspectWorkload={
+                    activity?.exercise
+                      ? (keyboard) => {
+                          const sources = new Set(activity.exercise?.sourceIds);
+                          const directlyWired = new Set(
+                            topology.edges
+                              .filter(
+                                (edge) =>
+                                  sources.has(edge.from) &&
+                                  !edge.control &&
+                                  edge.weight > 0,
+                              )
+                              .map((edge) => edge.to),
+                          );
+                          const hosts = topology.nodes.filter(
+                            (node) => node.kind === 'service' || node.kind === 'worker',
+                          );
+                          const host =
+                            hosts.find((node) => directlyWired.has(node.id)) ??
+                            hosts[0];
+                          if (!host) return;
+                          setSelectedIds(new Set([host.id]));
+                          showInspector();
+                          window.requestAnimationFrame(() => {
+                            const details =
+                              appRootRef.current?.querySelector<HTMLDetailsElement>(
+                                'details.ins-owned',
+                              );
+                            if (details) {
+                              details.open = true;
+                              if (keyboard)
+                                details.querySelector<HTMLElement>('summary')?.focus();
+                            }
+                          });
+                        }
+                      : undefined
+                  }
+                  canCheck={exerciseCanCheck}
+                  onCheck={
+                    activity?.exercise
+                      ? () => {
+                          if (exerciseCanCheck) {
+                            if (finalExerciseStep && snapshot) {
+                              const outcome = activity.exercise!.comparison(snapshot);
+                              setExerciseCompletion({
+                                version: 1,
+                                policyVersion: PRIMARY_POLICY_VERSION,
+                                inputKey: exerciseInput,
+                                outcome,
+                                taskCount: activity.exercise!.task.steps.length,
+                              });
+                              setExerciseProof({
+                                runInputKey: exerciseInput,
+                                startMs: exerciseBaseline.ms,
+                                endMs: snapshot.system.timeMs,
+                                completed:
+                                  exerciseCompleted - exerciseBaseline.completed,
+                                policyRefusalRps: Object.values(snapshot.nodes).reduce(
+                                  (sum, node) =>
+                                    sum +
+                                    (node.hostControls?.rateLimiter?.throttledRate ??
+                                      0) +
+                                    (node.hostControls?.apiGateway?.throttledRate ?? 0),
+                                  0,
+                                ),
+                                outcome,
+                              });
+                            }
+                            setExerciseStep((step) => step + 1);
+                          }
+                        }
+                      : undefined
+                  }
+                />
+              ) : null}
+              {challenge && challengePassed && phone && inspectorVisible ? (
+                <PassStrip
+                  name={challenge.name}
+                  onShow={() => setSelectedIds(new Set<string>())}
+                />
+              ) : null}
+              {canvasStage ? challengePanel : null}
+              {incident ? (
+                <IncidentPanel
+                  incident={incident}
+                  caption={incidentCaption}
+                  onWatch={handleWatchIncident}
+                  onFix={handleFixIncident}
+                  onClose={handleCloseIncident}
+                  focusSignal={incidentFocus}
+                  foldOnStart={false}
+                  onSheetResize={handleSheetResize}
+                />
+              ) : null}
+              {chaosOpen && !challenge && (
+                <ChaosWorkbench
+                  modal={phone}
+                  tab={chaosTab}
+                  onTab={(tab) => {
+                    setChaosTab(tab);
+                    setChaosCompact(false);
+                  }}
+                  compact={chaosCompact}
+                  onCompact={setChaosCompact}
+                  breakPanel={{
+                    search: breakPanelSearch,
+                    names: breakNames,
+                    nodes: topology.nodes,
+                    onClose: closeChaosWorkbench,
+                    onWatch: handleWatchBreak,
+                    onReplayLink: handleBreakLink,
+                    onMarkChargeable: handleMarkChargeable,
+                    watch: breakWatchView,
+                    watchAtMs: breakWatchView ? engine.now : 0,
+                    onStopWatch: endBreakWatch,
+                  }}
+                  topology={topology}
+                  report={snapshot?.chaos}
+                  workloadSeed={engine.runSeed()}
+                  manual={{
+                    target: manualFaultTarget,
+                    onTarget: setManualFaultTarget,
+                    faults: manualFaults,
+                    canSlow: manualFaultNode ? slowable(manualFaultNode.kind) : false,
+                    instances: manualFaultNode
+                      ? snapshot?.nodes[manualFaultNode.id]?.instances
+                      : undefined,
+                  }}
+                  onConfig={handleChaosConfig}
+                  onStart={(config) => {
+                    if (breakBeforeRef.current || breakView.status === 'searching')
+                      return {
+                        ok: false,
+                        error:
+                          'Stop the Break search or replay before starting a scheduled experiment.',
+                      };
+                    finishMeasuredRef.current('aborted');
+                    handleChaosConfig(config);
+                    if (engine.readTrafficSpec()) engine.beginTrafficRun(null);
+                    const result = engine.startChaos(config);
+                    if (result.ok) {
+                      beginActualRun();
+                      measuredRunRef.current = new MeasuredRunRecorder(
+                        runIdRef.current,
+                        engine,
+                        {
+                          p99Ms: config.maxP99Ms,
+                          maxErrorPct: config.maxErrorRate * 100,
+                          durationS:
+                            (config.baselineMs +
+                              (config.rounds - 1) * config.intervalMs +
+                              config.durationMs +
+                              config.recoveryMs) /
+                            1000,
+                        },
+                      );
+                      setMeasuring(true);
+                      setRunStage('run');
+                      resetLostRate();
+                      setSnapshot(engine.snapshot());
+                      setRoutes(engine.routes());
+                      setFinding(null);
+                      setRunning(true);
+                      runningRef.current = true;
+                    }
+                    return result;
+                  }}
+                  onStop={() => {
+                    engine.stopChaos();
+                    finishMeasuredRef.current('aborted');
+                    sampleSafety(true);
+                    setSnapshot(engine.snapshot());
+                  }}
+                  onClose={closeChaosWorkbench}
+                  onSpare={(id) => handleConfigChange(id, { instances: 2 })}
+                />
+              )}
+              <button
+                type="button"
+                className="btn btn-sm btn-icon stage-toggle stage-toggle-library"
+                data-chrome="layout"
+                aria-expanded={libraryOpen}
+                aria-label={libraryOpen ? 'Hide components' : 'Show components'}
+                title={libraryOpen ? 'Hide components (C)' : 'Show components (C)'}
+                onClick={toggleLibrary}
+              >
+                <PanelGlyph edge="left" />
+              </button>
+              {/*
               Rendered only while something is selected, because that is the
               only time the inspector can exist at all. With nothing
               selected there is no panel AND no button — the affordance for
               the inspector is selection itself, which the empty-canvas copy
               and the palette rows already teach.
             */}
-            {hasSelection ? (
+              {hasSelection ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-icon stage-toggle stage-toggle-inspector"
+                  data-chrome="layout"
+                  aria-expanded={inspectorVisible}
+                  aria-label={inspectorVisible ? 'Hide inspector' : 'Show inspector'}
+                  title={inspectorVisible ? 'Hide inspector (I)' : 'Show inspector (I)'}
+                  onClick={toggleInspector}
+                >
+                  <PanelGlyph edge="right" />
+                </button>
+              ) : null}
               <button
                 type="button"
-                className="btn btn-sm btn-icon stage-toggle stage-toggle-inspector"
+                className="btn btn-sm btn-icon stage-toggle stage-toggle-metrics"
                 data-chrome="layout"
-                aria-expanded={inspectorVisible}
-                aria-label={inspectorVisible ? 'Hide inspector' : 'Show inspector'}
-                title={inspectorVisible ? 'Hide inspector (I)' : 'Show inspector (I)'}
-                onClick={toggleInspector}
+                aria-expanded={layout.metrics}
+                aria-label={layout.metrics ? 'Hide charts' : 'Show charts'}
+                title={layout.metrics ? 'Hide charts (M)' : 'Show charts (M)'}
+                onClick={toggleMetrics}
               >
-                <PanelGlyph edge="right" />
+                <PanelGlyph edge="bottom" />
               </button>
-            ) : null}
-            <button
-              type="button"
-              className="btn btn-sm btn-icon stage-toggle stage-toggle-metrics"
-              data-chrome="layout"
-              aria-expanded={layout.metrics}
-              aria-label={layout.metrics ? 'Hide charts' : 'Show charts'}
-              title={layout.metrics ? 'Hide charts (M)' : 'Show charts (M)'}
-              onClick={toggleMetrics}
-            >
-              <PanelGlyph edge="bottom" />
-            </button>
-          </div>
-          <PanelSlot
-            open={metricsVisible}
-            edge="bottom"
-            onDismiss={phone ? toggleMetrics : undefined}
-          >
-            {snapshot ? (
-              <Metrics
-                snapshot={snapshot}
-                nodeNames={nodeNames}
-                nodes={topology.nodes}
-                routes={routes}
-                pin={pinned}
-                rps={offeredRps}
-                onPin={setPinned}
-                idle={
-                  !topology.nodes.some((n) => n.kind === 'client')
-                    ? 'no-client'
-                    : !running && snapshot.system.timeMs === 0
-                      ? 'not-started'
-                      : undefined
-                }
-              />
-            ) : null}
-            {snapshot ? <StripCue /> : null}
-            <PanelResizer
+            </div>
+            <PanelSlot
+              open={metricsVisible}
               edge="bottom"
-              property="--strip-h"
-              size={layout.stripH}
-              min={PANEL_LIMITS.stripH.min}
-              max={PANEL_LIMITS.stripH.max}
-              onCommit={(stripH) => setLayout((l) => ({ ...l, stripH }))}
-              onReset={() =>
-                setLayout((l) => ({ ...l, stripH: PANEL_LIMITS.stripH.base }))
-              }
-              label="Resize the charts strip"
-            />
-          </PanelSlot>
-        </main>
+              onDismiss={phone ? toggleMetrics : undefined}
+            >
+              {snapshot ? (
+                <Metrics
+                  snapshot={snapshot}
+                  nodeNames={nodeNames}
+                  nodes={topology.nodes}
+                  routes={routes}
+                  pin={pinned}
+                  rps={offeredRps}
+                  onPin={setPinned}
+                  diagnostics={
+                    <>
+                      {showingRunReview && runResults.length > 0 ? (
+                        <>
+                          <label className="run-review__selection">
+                            Retained result
+                            <select
+                              aria-label="Retained result"
+                              value={selectedRunId ?? runResults.at(-1)!.id}
+                              onChange={(event) => setSelectedRunId(event.target.value)}
+                            >
+                              {runResults.map((result) => (
+                                <option key={result.id} value={result.id}>
+                                  {result.id} · {result.status}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <RunReview
+                            result={
+                              runResults.find(
+                                (result) => result.id === selectedRunId,
+                              ) ?? runResults.at(-1)!
+                            }
+                            previous={runResults.find(
+                              (result) =>
+                                result.id !== (selectedRunId ?? runResults.at(-1)?.id),
+                            )}
+                            onEdit={() => setRunStage('run')}
+                            onRerun={prepareRerun}
+                          />
+                        </>
+                      ) : (
+                        <DataSafety
+                          report={safetyReport}
+                          onRefresh={() => sampleSafety(true)}
+                        />
+                      )}
+                    </>
+                  }
+                  idle={
+                    !topology.nodes.some((n) => n.kind === 'client')
+                      ? 'no-client'
+                      : !running && snapshot.system.timeMs === 0
+                        ? 'not-started'
+                        : undefined
+                  }
+                />
+              ) : null}
+              {snapshot ? <StripCue /> : null}
+              <PanelResizer
+                edge="bottom"
+                property="--strip-h"
+                size={layout.stripH}
+                min={PANEL_LIMITS.stripH.min}
+                max={PANEL_LIMITS.stripH.max}
+                onCommit={(stripH) => setLayout((l) => ({ ...l, stripH }))}
+                onReset={() =>
+                  setLayout((l) => ({ ...l, stripH: PANEL_LIMITS.stripH.base }))
+                }
+                label="Resize the charts strip"
+              />
+            </PanelSlot>
+          </main>
 
-        {/*
+          {/*
           The rails come after the canvas in the page, though the components
           rail is drawn on its left: Tab goes bar, diagram, then panels, and
           the canvas was 82 presses in behind 33 rail rows. They float, so the
           order changes nothing on screen.
         */}
-        <PanelSlot
-          open={libraryOpen}
-          edge="left"
-          onDismiss={phone ? toggleLibrary : undefined}
-        >
-          <Palette
-            onAdd={handlePaletteAdd}
-            onAddAnnotation={handlePaletteAnnotation}
-            armedTool={armedTool}
-          />
-          <PanelResizer
+          <PanelSlot
+            open={libraryOpen}
             edge="left"
-            property="--rail-w"
-            size={layout.railW}
-            min={PANEL_LIMITS.railW.min}
-            max={PANEL_LIMITS.railW.max}
-            onCommit={(railW) => setLayout((l) => ({ ...l, railW }))}
-            onReset={() => setLayout((l) => ({ ...l, railW: PANEL_LIMITS.railW.base }))}
-            label="Resize the components rail"
-          />
-        </PanelSlot>
+            onDismiss={phone ? toggleLibrary : undefined}
+          >
+            <Palette
+              onAdd={handlePaletteAdd}
+              onAddAnnotation={handlePaletteAnnotation}
+              armedTool={armedTool}
+            />
+            <PanelResizer
+              edge="left"
+              property="--rail-w"
+              size={layout.railW}
+              min={PANEL_LIMITS.railW.min}
+              max={PANEL_LIMITS.railW.max}
+              onCommit={(railW) => setLayout((l) => ({ ...l, railW }))}
+              onReset={() =>
+                setLayout((l) => ({ ...l, railW: PANEL_LIMITS.railW.base }))
+              }
+              label="Resize the components rail"
+            />
+          </PanelSlot>
 
-        <PanelSlot
-          open={inspectorVisible}
-          edge="right"
-          onDismiss={phone ? toggleInspector : undefined}
-          scrim={false}
-        >
-          <Inspector
-            node={selectedNode}
-            stats={selectedStats}
-            onChange={handleConfigChange}
-            onDelete={handleDeleteNode}
-            onRename={handleRename}
-            selectedNodes={selectedNodes}
-            selectedEdgeCount={selectedEdgeCount}
-            onChangeMany={handleConfigChangeMany}
-            onDeleteMany={handleDeleteMany}
-            lockedFields={challenge ? lockedFor : undefined}
-            suggestions={challenge === undefined}
-            faults={inspectorFaults}
-            onEdgeLoss={handleEdgeLoss}
-            onEdgeNetwork={handleEdgeNetwork}
-            onDuplicate={handleDuplicate}
-            onCopy={handleCopySelection}
-            loop={selectedLoop}
-          />
-          <PanelResizer
+          <PanelSlot
+            open={inspectorVisible}
             edge="right"
-            property="--ins-w"
-            size={layout.insW}
-            min={PANEL_LIMITS.insW.min}
-            max={PANEL_LIMITS.insW.max}
-            onCommit={(insW) => setLayout((l) => ({ ...l, insW }))}
-            onReset={() => setLayout((l) => ({ ...l, insW: PANEL_LIMITS.insW.base }))}
-            label="Resize the inspector"
-          />
-        </PanelSlot>
+            onDismiss={phone ? toggleInspector : undefined}
+            scrim={false}
+          >
+            <Inspector
+              cacheOrigin={selectedCacheOrigin}
+              operationModelActive={topology.nodes.some(
+                (node) =>
+                  node.config.postgresProfile !== undefined ||
+                  node.config.databaseSharding === 1,
+              )}
+              onChangeKind={challengeId ? undefined : handleStorageTypeChange}
+              node={selectedNode}
+              stats={selectedStats}
+              topology={topology}
+              packetSize={topology.packetSize}
+              payloadCompression={topology.payloadCompression}
+              onChange={handleConfigChange}
+              onDelete={handleDeleteNode}
+              onRename={handleRename}
+              selectedNodes={selectedNodes}
+              selectedEdgeCount={selectedEdgeCount}
+              onChangeMany={handleConfigChangeMany}
+              onDeleteMany={handleDeleteMany}
+              lockedFields={challenge ? lockedFor : undefined}
+              suggestions={challenge === undefined}
+              faults={inspectorFaults}
+              onOpenChaos={challenge ? undefined : openChaosFor}
+              onEdgeLoss={handleEdgeLoss}
+              onEdgeNetwork={handleEdgeNetwork}
+              onDuplicate={handleDuplicate}
+              onCopy={handleCopySelection}
+              loop={selectedLoop}
+            />
+            <PanelResizer
+              edge="right"
+              property="--ins-max-w"
+              size={layout.insW}
+              min={PANEL_LIMITS.insW.min}
+              max={PANEL_LIMITS.insW.max}
+              onCommit={(insW) => setLayout((l) => ({ ...l, insW }))}
+              onReset={() => setLayout((l) => ({ ...l, insW: PANEL_LIMITS.insW.base }))}
+              label="Resize the inspector"
+            />
+          </PanelSlot>
 
-        {/*
+          {/*
         The toasts sit inside .app-body so its has-* classes can centre them
         on the uncovered canvas, above the zoom row, and on a phone just
         under the header (App.css). Fixed at the window's foot they covered
         the stats bar, the charts toggle and the phone's tab bar.
       */}
-        {toast || importError ? (
-          <div className="app-toast-dock" data-chrome="toast">
-            {/*
+          {toast || importError ? (
+            <div className="app-toast-dock" data-chrome="toast">
+              {/*
             Undo/redo receipt. role="status" (polite live region) so a screen
             reader hears the same confirmation a sighted user sees; keyed by id
             so rapid consecutive undos restart the entrance rather than sitting
             still on a message that appears not to change.
           */}
-            {toast ? (
-              <div key={`toast-${toast.id}`} className="app-toast" role="status">
-                {toast.text}
-                {toast.action ? (
-                  <button
-                    type="button"
-                    className="btn btn-sm app-toast-action"
-                    onClick={toast.action.run}
-                  >
-                    {toast.action.label}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-            {/*
+              {toast ? (
+                <div key={`toast-${toast.id}`} className="app-toast" role="status">
+                  {toast.text}
+                  {toast.action ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm app-toast-action"
+                      onClick={toast.action.run}
+                    >
+                      {toast.action.label}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {/*
             A refused import. role="alert" rather than "status" because this
             reports a failure the student needs to notice, and it sits longer
             than the toast does: the sentence names what was wrong with the
             file, and there is nothing else on screen that changed to say so.
             Nothing on the canvas moved, which is the point.
           */}
-            {importError ? (
-              <div className="app-toast app-toast-error" role="alert">
-                {importError}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+              {importError ? (
+                <div className="app-toast app-toast-error" role="alert">
+                  {importError}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
-        <CommandPalette
-          open={paletteOpen}
-          onClose={() => setPaletteOpen(false)}
-          commands={paletteCommands}
-          recent={recentCommands}
-          onRun={runCommand}
-        />
-
-        {menu ? (
-          <CanvasMenu
-            key={menu.seq}
-            request={menu.req}
-            topology={topology}
-            snapshot={snapshot}
-            selectedIds={selectedIds}
-            engine={engine}
-            faults={faultActions}
-            canPaste={copied !== null || (!coarse && !!navigator.clipboard?.readText)}
-            coarse={coarse}
-            actions={menuActions}
-            onClose={closeMenu}
+          <CommandPalette
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            commands={paletteCommands}
+            recent={recentCommands}
+            onRun={runCommand}
+            returnFocus={paletteOpenerRef.current}
           />
-        ) : null}
+
+          {menu ? (
+            <CanvasMenu
+              key={menu.seq}
+              request={menu.req}
+              topology={topology}
+              snapshot={snapshot}
+              selectedIds={selectedIds}
+              engine={engine}
+              faults={faultActions}
+              canPaste={copied !== null || (!coarse && !!navigator.clipboard?.readText)}
+              coarse={coarse}
+              actions={menuActions}
+              onClose={closeMenu}
+            />
+          ) : null}
+        </div>
+        <section
+          id="primary-learning"
+          className="primary-learning-slot"
+          tabIndex={-1}
+          hidden={!learningActive || nativeActive || diagnosticActive}
+          aria-label="Learn"
+        >
+          {!activity &&
+            (learnActivity.workspace === 'practice' ? (
+              <PracticeLibrary
+                active={
+                  learningActive &&
+                  overlay === 'practice' &&
+                  !learnRuntime &&
+                  !nativeActive &&
+                  !diagnosticActive
+                }
+                onReturn={returnFromLearn}
+                onNavigate={navigateLearn}
+                initialQuery={learnActivity.query}
+                initialCollection={
+                  learnActivity.collection === 'scenarios' ||
+                  learnActivity.collection === 'diagnostics'
+                    ? learnActivity.collection
+                    : 'challenges'
+                }
+                initialItemId={learnActivity.itemId}
+                initialScenarioId={learnActivity.scenarioId}
+                initialAttemptId={learnActivity.attemptId}
+                onOpenItem={openLearnItem}
+                onLaunchNative={launchNative}
+                onLaunchNativeDaily={launchNativeDaily}
+                onLaunchDiagnostic={launchDiagnostic}
+              />
+            ) : (
+              <RootLearnWorkspace
+                popup
+                active={
+                  learningActive &&
+                  overlay === 'learn' &&
+                  !learnRuntime &&
+                  !nativeActive &&
+                  !diagnosticActive
+                }
+                onReturn={returnFromLearn}
+                onNavigate={navigateLearn}
+                initialLessonId={learnActivity.lessonId}
+                initialView={learnActivity.view}
+                initialQuery={learnActivity.query}
+                initialStep={learnActivity.step}
+                initialCollection={
+                  learnActivity.collection === 'paths' ||
+                  learnActivity.collection === 'walkthroughs'
+                    ? learnActivity.collection
+                    : 'lessons'
+                }
+                initialItemId={learnActivity.itemId}
+                initialScenarioId={learnActivity.scenarioId}
+                initialAttemptId={learnActivity.attemptId}
+                onOpenItem={openLearnItem}
+                onOpenStep={openLearnRuntime}
+                onLaunchNative={launchNative}
+                onLaunchNativeDaily={launchNativeDaily}
+                onLaunchDiagnostic={launchDiagnostic}
+                onLaunchLessonExercise={launchLessonExercise}
+              />
+            ))}
+        </section>
       </div>
+
+      <MobileCanvasDock rootRef={appRootRef} />
+      {nativeActivity &&
+        createPortal(
+          <div className="learn-runtime-host">
+            {primaryExercise ? (
+              <App
+                key={primaryExercise.attempt.id}
+                activity={{
+                  topology: primaryExercise.attempt.topology,
+                  presetId: null,
+                  challengeId: null,
+                  title: `Exercise · ${primaryExercise.attempt.title}`,
+                  exercise: primaryExercise,
+                  onExerciseAttempt: acknowledgeExercise,
+                  onBack: (collection) => leaveNative(false, collection),
+                  onReturn: () => leaveNative(true),
+                  onCatalog: leaveForCatalog,
+                  returnLabel:
+                    nativeActivity.kind === 'lesson'
+                      ? 'Back to lesson'
+                      : 'Back to brief',
+                  theme: themeOverrideRef.current ?? themeChoice,
+                }}
+              />
+            ) : (
+              <section className="root-learn-workspace" aria-label="Opening exercise">
+                <p role={exerciseLoadError ? 'alert' : 'status'}>
+                  {exerciseLoadError ||
+                    'Importing the authored starter into Simulator…'}
+                </p>
+                <button type="button" className="btn" onClick={() => leaveNative()}>
+                  Back to the brief
+                </button>
+              </section>
+            )}
+          </div>,
+          document.body,
+        )}
+      {diagnosticActivity && (
+        <div
+          id="diagnostic-review"
+          className="native-activity-host"
+          tabIndex={-1}
+          style={{ '--bar-clear': `${barBottom}px` } as CSSProperties}
+        >
+          <Suspense fallback={<p role="status">Opening diagnostic review…</p>}>
+            <DiagnosticReview
+              active
+              lessonId={diagnosticActivity.lessonId}
+              attemptId={diagnosticActivity.attemptId}
+              onAttempt={acknowledgeDiagnostic}
+              onReturn={() => leaveDiagnostic()}
+              transportRef={diagnosticTransport}
+            />
+          </Suspense>
+          <details className="native-license">
+            <summary>Native learning model · MIT license</summary>
+            <pre>{nativeLicense}</pre>
+          </details>
+        </div>
+      )}
 
       {/*
         The phone tab bar.
@@ -6044,7 +8558,13 @@ export default function App() {
         for: select something and it lights up. aria-disabled rather than
         disabled, so a tap on it can still say how to light it up.
       */}
-      <nav className="app-tabbar" aria-label="Panels">
+      <nav
+        className="app-tabbar"
+        aria-label="Panels"
+        inert={
+          (overlay !== null && overlay !== 'menu' && overlay !== 'browse') || undefined
+        }
+      >
         <button
           type="button"
           className="app-tab"
@@ -6133,6 +8653,7 @@ export default function App() {
         }
         canSave={topology.nodes.length > 0}
         onOpenFile={() => fileInputRef.current?.click()}
+        onNewBlank={handleNewBlank}
       />
       <Settings
         open={settingsOpen}
@@ -6147,35 +8668,97 @@ export default function App() {
 
       <Examples
         open={examplesOpen}
-        onClose={() => setExamplesOpen(false)}
+        onClose={() => navigateExamples(null)}
+        selectedCase={examplesRoute.id}
+        selectedPreset={new URLSearchParams(window.location.search).get('starter')}
+        selectedVariant={new URLSearchParams(window.location.search).get('variant')}
+        onOpenNativeExample={async (entry, variantId) => {
+          if (saveState === 'saving') {
+            return 'Saving your current canvas. Start this example again once saved.';
+          }
+          try {
+            const source = await loadNativeWorkedGraph(entry.caseId, variantId);
+            const imported = importExerciseGraph(
+              source.graph,
+              source.catalog,
+              source.requirements,
+              source.traffic,
+            );
+            const error = handleUseCaseCopy(imported.topology, source.title);
+            if (!error)
+              say(
+                `Opened ${source.title} paused, as an ungraded primary Simulator copy. Native fixed-day curves and business SLOs are not reproduced.`,
+              );
+            return error;
+          } catch (error) {
+            return error instanceof Error
+              ? error.message
+              : 'This example could not be opened.';
+          }
+        }}
+        onSelectCase={(id) => navigateExamples(id)}
+        onBackToList={() => {
+          const url = new URL(window.location.href);
+          for (const key of ['case', 'starter', 'variant'])
+            url.searchParams.delete(key);
+          url.searchParams.set('view', 'examples');
+          window.history.replaceState(window.history.state, '', url);
+          setExamplesRoute(parseUseCaseRoute(url.search));
+        }}
+        onSelectPreset={(id, variant) => {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('case');
+          url.searchParams.set('starter', id);
+          if (variant) url.searchParams.set('variant', variant);
+          else url.searchParams.delete('variant');
+          window.history.replaceState(window.history.state, '', url);
+          setExamplesRoute(parseUseCaseRoute(url.search));
+        }}
+        onOpenWorkedExample={handleUseCaseCopy}
         presets={PRESETS}
         activePresetId={presetId}
         onLoad={handleLoadPreset}
-        onOpenPath={() => setPathOpen(true)}
-        incidents={challenge ? [] : INCIDENTS}
-        onOpenIncident={handleOpenIncident}
       />
-      <Challenges
-        open={challengesOpen}
-        onClose={() => setChallengesOpen(false)}
-        challenges={CHALLENGES}
-        onStart={handleStartChallenge}
-        badgeOf={badgeOf}
-      />
-      <LearningPath
-        open={pathOpen}
-        onClose={() => setPathOpen(false)}
-        presets={PRESETS}
-        challenges={ALL_BRIEFS}
-        explored={explored}
-        badgeOf={badgeOf}
-        activePresetId={presetId}
-        activeChallengeId={challengeId}
-        activeIncidentId={incident ? incident.id : null}
-        onLoadExample={handlePathExample}
-        onStartChallenge={handleStartChallenge}
-        onOpenIncident={handleOpenPathIncident}
-      />
+      {learnRuntime &&
+        createPortal(
+          <div className="learn-runtime-host">
+            <App
+              key={`${learnRuntime.challengeId ?? learnRuntime.incidentId ?? learnRuntime.presetId}`}
+              activity={{
+                ...learnRuntime,
+                onCatalog: leaveForCatalog,
+                returnLabel:
+                  learnActivity.collection === 'paths'
+                    ? 'Back to path'
+                    : 'Back to brief',
+                onBack: (collection) => {
+                  setLearnRuntime(null);
+                  if (collection)
+                    navigateLearn({ view: 'library', query: '', collection });
+                  else {
+                    const url = new URL(window.location.href);
+                    const origin = sameDocumentOrigin(
+                      window.history.state?.catalogLocation,
+                      url,
+                    );
+                    if (origin) {
+                      window.history.replaceState(window.history.state, '', origin);
+                      const state = readLearnActivity(new URL(origin));
+                      setLearnActivity(state);
+                      setOverlay(state.workspace ?? 'learn');
+                    } else navigateLearn({ ...learnActivity, view: 'library' });
+                  }
+                },
+                onReturn: () => {
+                  setLearnRuntime(null);
+                  returnFromLearn();
+                },
+                theme: themeOverrideRef.current ?? themeChoice,
+              }}
+            />
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

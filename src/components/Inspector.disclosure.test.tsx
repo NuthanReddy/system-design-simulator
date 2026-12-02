@@ -74,6 +74,7 @@ const fleet = ['Instances', ...slots];
 const essentials: Record<NodeKind, string[]> = {
   client: ['Offered load', 'Traffic shape', 'Key spread', 'Timeout', 'Retries'],
   lb: fleet,
+  anycast: fleet,
   service: [...fleet, 'Timeout', 'Retries'],
   cache: [...fleet, 'Cache read policy', 'Hit rate'],
   db: [...fleet, 'Reads, as a share of traffic', 'Lock wait per concurrent write'],

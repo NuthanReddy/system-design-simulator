@@ -84,7 +84,9 @@ export function IncidentPanel({
   }, []);
 
   useEffect(() => {
-    if (focusSignal > 0) headingRef.current?.focus();
+    if (focusSignal <= 0) return;
+    const frame = requestAnimationFrame(() => headingRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
   }, [focusSignal]);
 
   /* Watch sits at the foot of the panel, so on a phone the sheet is

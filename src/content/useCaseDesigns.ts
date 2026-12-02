@@ -281,7 +281,7 @@ export const USE_CASE_DESIGNS: readonly UseCaseDesign[] = freeze([
       'Admit a bounded sustained rate and burst before requests occupy API and database slots.',
     sourcePresetId: 'rate-limited-api',
     modelLimitations: [
-      'One simulated token bucket protects one API. Distributed counters, per-user fairness, authentication and HTTP 429 responses are not implemented.',
+      'API Server owns its inbound Rate limiting control. One simulated token bucket protects that host; distributed counters, per-user fairness, authentication and HTTP 429 responses are not implemented.',
       'Refused traffic counts as failure; admission limits are not an all-offered-request availability guarantee.',
     ],
     briefDefaults: {

@@ -26,13 +26,14 @@ import type {
   SimNode,
 } from './types';
 import type { BehaviourCtx, ReqLike, NodeStateLike } from './engine-types';
-import { DATA_BEHAVIOURS } from './behaviour-data';
+import { DATA_BEHAVIOURS, shardedDatabase } from './behaviour-data';
 import { EDGE_BEHAVIOURS } from './behaviour-edge';
 import { CONTROL_BEHAVIOURS } from './behaviour-control';
 import { STORE_BEHAVIOURS } from './behaviour-store';
 import { MESSAGING_BEHAVIOURS } from './behaviour-messaging';
 import { RESILIENCE_BEHAVIOURS } from './behaviour-resilience';
 import { cache, cacheAwareEdges } from './behaviour-cache';
+import { anycast, dnsLb, layeredLb } from './behaviour-network';
 
 /**
  * What a node does with a request offered to it.
@@ -462,6 +463,7 @@ const worker: ComponentBehaviour = {
 const ALL: ComponentBehaviour[] = [
   client,
   lb,
+  anycast,
   service,
   cache,
   queue,
@@ -533,7 +535,13 @@ export function acksBeforeSafe(node: Pick<SimNode, 'kind' | 'config'>): boolean 
   );
 }
 
-export function behaviourFor(kind: NodeKind): ComponentBehaviour {
+export function behaviourFor(
+  kind: NodeKind,
+  config?: Pick<NodeConfig, 'databaseSharding' | 'lbCategory'>,
+): ComponentBehaviour {
+  if (kind === 'lb' && config?.lbCategory)
+    return config.lbCategory === 'dns' ? dnsLb : layeredLb;
+  if (kind === 'db' && config?.databaseSharding === 1) return shardedDatabase;
   const b = BY_KIND.get(kind);
   if (b) return b;
   // An unknown kind degrades to plain-server semantics rather than throwing,
@@ -549,8 +557,11 @@ export function behaviourFor(kind: NodeKind): ComponentBehaviour {
  * (see `slotsOutliveService`). Read by the engine, by the schedule validator
  * and by the inspector, so the three cannot disagree.
  */
-export function canCrashOneInstance(kind: NodeKind): boolean {
-  const b = behaviourFor(kind);
+export function canCrashOneInstance(
+  kind: NodeKind,
+  config?: Pick<NodeConfig, 'databaseSharding' | 'lbCategory'>,
+): boolean {
+  const b = behaviourFor(kind, config);
   return b.scaleField === 'instances' && b.slotsOutliveService !== true;
 }
 

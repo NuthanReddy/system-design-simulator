@@ -14,6 +14,7 @@ import {
   playBaseline,
   playBaselines,
   replayOf,
+  retriesTowardCharges,
   runLengthMs,
   runSearch,
   scheduleKey,
@@ -27,6 +28,7 @@ import type { Goal } from './challenge';
 import { Engine } from './engine';
 import { PRESETS, defaultConfig } from './presets';
 import type { NodeKind, Topology } from './types';
+import { defaultHostControls } from './host-controls';
 
 const preset = (id: string): Topology => {
   const p = PRESETS.find((x) => x.id === id);
@@ -239,7 +241,7 @@ describe('break it: verdicts', () => {
   it('reports already broken when the fault-free run misses', () => {
     const r = runSearch(
       preset('stripe'),
-      { metric: 'errorRate', max: 1 },
+      { metric: 'errorRate', max: 0.1 },
       DEFAULT_OPTIONS,
     );
     expect(r.status).toBe('alreadyBroken');
@@ -368,6 +370,31 @@ describe('break it: what a schedule may hold', () => {
 });
 
 describe('break it: goals', () => {
+  it('recognizes enabled host delivery and sidecar retries, not retained disabled queue knobs', () => {
+    const t: Topology = {
+      nodes: [
+        node('caller', 'queue', {
+          retries: 2,
+          deliveryRetry: { version: 1, enabled: false, config: { retries: 2 } },
+        }),
+        node('charge', 'service', { chargeable: 1 }),
+      ],
+      edges: [{ id: 'dependency', from: 'caller', to: 'charge', weight: 1 }],
+    };
+    expect(retriesTowardCharges(t)).toBe(false);
+    t.nodes[0].config.deliveryRetry!.enabled = true;
+    expect(retriesTowardCharges(t)).toBe(true);
+    delete t.nodes[0].config.deliveryRetry;
+    t.nodes[0].kind = 'service';
+    t.nodes[0].config.retries = 0;
+    const controls = defaultHostControls();
+    controls.sidecar!.enabled = true;
+    controls.sidecar!.config.retries = 2;
+    t.nodes[0].config.hostControls = controls;
+    expect(retriesTowardCharges(t)).toBe(true);
+    controls.sidecar!.enabled = false;
+    expect(retriesTowardCharges(t)).toBe(false);
+  });
   it('offers per-client goals only where there are several clients', () => {
     expect(breakGoals(preset('single-server')).map((g) => g.id)).toEqual([
       'up',
@@ -383,7 +410,7 @@ describe('break it: goals', () => {
     for (const p of PRESETS) {
       const ids = breakGoals(p.topology).map((g) => g.id);
       expect(ids.includes('saved')).toBe(
-        p.topology.nodes.some((n) => n.kind === 'writebehind'),
+        p.topology.nodes.some((n) => n.kind === 'writebehind' || (n.kind === 'cache' && n.config.cacheWritePolicy === 'write-back')),
       );
       expect(ids).not.toContain('writes');
       expect(ids).toContain('once');
@@ -412,9 +439,9 @@ describe('break it: goals', () => {
   }, 60_000);
 
   it('sets the default above a design that already sits near the line', () => {
-    const goal: Goal = { metric: 'errorRate', max: 1 };
+    const goal: Goal = { metric: 'errorRate', max: 0.1 };
     const worst = baselineOf(preset('stripe'), goal).worst.actual;
-    expect(worst).toBeGreaterThan(1);
+    expect(worst).toBeGreaterThan(0.1);
     expect(defaultMax(goal, worst)).toBeGreaterThanOrEqual(2 * (worst ?? 0));
     expect(defaultMax(goal, 0.1)).toBe(1);
   });

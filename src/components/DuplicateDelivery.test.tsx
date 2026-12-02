@@ -2,19 +2,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, useMemo, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import Canvas from './Canvas';
-import { Inspector } from './Inspector';
+import { ChaosWorkbench } from './ChaosWorkbench';
+import type { ManualFaultTarget } from './faultWiring';
 import { DEFAULT_DUP_RATE, faultActionsFor, faultViewFor } from './faultWiring';
 import { applyFaultChange, undoableFaultActions } from './faultUndo';
 import type { FaultChange } from './faultUndo';
 import { Engine } from '../sim/engine';
-import { PRESETS } from '../sim/presets';
+import { PRESETS, makeNode } from '../sim/presets';
 import type { SimSnapshot, Topology } from '../sim/types';
 
 /**
  * Requests delivered twice, driven the way a student drives it: select a
- * cable on the canvas with a real pointer sequence, pick a share, press
- * Duplicate, and read the result back from the engine and the inspector.
+ * cable in Chaos lab, pick a share, press Duplicate, and read the result
+ * back from the engine and the workbench.
  * Wired through the same faultViewFor, faultActionsFor and
  * undoableFaultActions the shell uses.
  */
@@ -70,7 +70,8 @@ const entries: FaultChange[] = [];
 
 function Harness({ engine, topology }: { engine: Engine; topology: Topology }) {
   const [snapshot, setSnapshot] = useState<SimSnapshot>(() => engine.snapshot());
-  const [sel, setSel] = useState<ReadonlySet<string>>(() => new Set());
+  const [target, setTarget] = useState<ManualFaultTarget | null>(null);
+  const sel = new Set(target ? [target.id] : []);
   const nodes = topology.nodes.filter((n) => sel.has(n.id));
   const actions = useMemo(
     () =>
@@ -100,50 +101,57 @@ function Harness({ engine, topology }: { engine: Engine; topology: Topology }) {
     ...actions,
   };
   return (
-    <>
-      <Canvas
-        topology={topology}
-        snapshot={snapshot}
-        selectedIds={sel}
-        onSelectionChange={setSel}
-        onMoveNode={() => {}}
-        onConnect={() => {}}
-        onDeleteSelection={() => {}}
-        onDropNode={() => {}}
-      />
-      <Inspector
-        node={null}
-        stats={null}
-        onChange={() => {}}
-        onDelete={() => {}}
-        onRename={() => {}}
-        selectedNodes={nodes}
-        selectedEdgeCount={sel.size - nodes.length}
-        faults={faults}
-      />
-    </>
+    <ChaosWorkbench
+      topology={topology}
+      workloadSeed={1}
+      onConfig={() => {}}
+      onStart={() => ({ ok: true })}
+      onStop={() => {}}
+      onClose={() => {}}
+      onSpare={() => {}}
+      manual={{ target, onTarget: setTarget, faults, canSlow: false }}
+    />
   );
 }
 
 function mount(presetId: string): { engine: Engine; topology: Topology } {
   const preset = PRESETS.find((p) => p.id === presetId);
   if (!preset) throw new Error(`${presetId} preset missing`);
-  const engine = new Engine(preset.topology);
+  const topology: Topology =
+    presetId === 'autoscaling-service'
+      ? {
+          nodes: [
+            { ...makeNode('autoscaler', 0, 0), id: 'scaler' },
+            { ...makeNode('service', 240, 0), id: 'api' },
+            { ...makeNode('db', 480, 0), id: 'db' },
+          ],
+          edges: [
+            { id: 'scaler->api', from: 'scaler', to: 'api', weight: 1, control: true },
+            { id: 'api->db', from: 'api', to: 'db', weight: 1 },
+          ],
+        }
+      : preset.topology;
+  const engine = new Engine(topology);
   for (let i = 0; i < 20; i++) engine.advance(100);
-  act(() => root.render(<Harness engine={engine} topology={preset.topology} />));
-  return { engine, topology: preset.topology };
+  act(() => root.render(<Harness engine={engine} topology={topology} />));
+  return { engine, topology };
 }
 
-function hit(id: string): Element {
-  const el = container.querySelector(`[data-hit="edge"][data-id="${id}"]`);
-  if (!el) throw new Error(`no edge hit for ${id}`);
-  return el;
+function selectTarget(id: string): void {
+  const select = container.querySelector<HTMLSelectElement>(
+    'select[aria-label="Manual fault target"]',
+  )!;
+  act(() => {
+    select.value = `edge:${id}`;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(select.value).toBe(`edge:${id}`);
 }
 
 function button(name: string): HTMLButtonElement | undefined {
-  return [...container.querySelectorAll<HTMLButtonElement>('.ins button')].find(
-    (b) => b.textContent?.trim() === name,
-  );
+  return [
+    ...container.querySelectorAll<HTMLButtonElement>('.chaos-workbench button'),
+  ].find((b) => b.textContent?.trim() === name);
 }
 
 function statuses(): string[] {
@@ -156,7 +164,7 @@ describe('requests delivered twice, on a selected cable', () => {
   it('Duplicate records the chosen share, says so, and Deliver once stops it', () => {
     entries.length = 0;
     const { engine } = mount('circuit-breaker');
-    press(hit('breaker->payments'));
+    selectTarget('api->payments');
     const select = container.querySelector<HTMLSelectElement>('select[id$="-dup"]');
     if (!select) throw new Error('no share select');
     expect(Number(select.value)).toBe(DEFAULT_DUP_RATE);
@@ -177,7 +185,7 @@ describe('requests delivered twice, on a selected cable', () => {
     if (!dup) throw new Error('no Duplicate button');
     press(dup);
     expect(engine.faultSchedule()).toEqual([
-      { atMs: now, action: 'duplicate', edgeId: 'breaker->payments', rate: 0.25 },
+      { atMs: now, action: 'duplicate', edgeId: 'api->payments', rate: 0.25 },
     ]);
     expect(statuses()[1]).toBe(
       'Delivering 25% of requests twice since 2.0s, 0 requests so far. The second copy does the work again, and nobody hears its answer.',
@@ -194,7 +202,7 @@ describe('requests delivered twice, on a selected cable', () => {
     expect(engine.faultSchedule().at(-1)).toEqual({
       atMs: now,
       action: 'undup',
-      edgeId: 'breaker->payments',
+      edgeId: 'api->payments',
     });
     expect(engine.activeDuplicates()).toEqual([]);
     expect(statuses()).toHaveLength(1);
@@ -209,10 +217,10 @@ describe('requests delivered twice, on a selected cable', () => {
 
   it('is not offered on a controller cable, which carries no requests', () => {
     mount('autoscaling-service');
-    press(hit('scaler->api'));
+    selectTarget('scaler->api');
     expect(button('Cut connection')).toBeDefined();
     expect(button('Duplicate')).toBeUndefined();
-    press(hit('api->db'));
+    selectTarget('api->db');
     expect(button('Duplicate')).toBeDefined();
   });
 });

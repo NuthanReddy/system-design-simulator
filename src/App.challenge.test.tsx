@@ -8,7 +8,7 @@ import { CHALLENGES_KEY } from './challengeWorkspace';
 import { saveDesign } from './savedDesigns';
 import { buildDesignFile } from './designFile';
 import { encodeTopology } from './share';
-import { challengeById } from './sim/challenges';
+import { CHALLENGES, challengeById } from './sim/challenges';
 import { PRESETS, makeNode } from './sim/presets';
 import type { Topology } from './sim/types';
 
@@ -86,7 +86,7 @@ function press(el: Element): void {
 
 function byName(name: string, root: ParentNode = document): HTMLElement | null {
   return (
-    [...root.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find(
+    [...root.querySelectorAll<HTMLElement>('button, a, [role="menuitem"]')].find(
       (b) =>
         b.getAttribute('aria-label') === name ||
         b.textContent?.trim() === name ||
@@ -102,14 +102,27 @@ function must(name: string): HTMLElement {
 }
 
 function openMenu(item: string): void {
+  if (['Examples', 'Your designs', 'Practice'].includes(item)) {
+    press(must(item));
+    return;
+  }
+  if (item === 'Challenges') {
+    press(must('Practice'));
+    return;
+  }
   press(must('Menu'));
   press(must(item));
 }
 
+function admitLegacyChallenge(name: string): void {
+  const brief = CHALLENGES.find((brief) => brief.name === name)!;
+  act(() => {
+    window.history.pushState(null, '', `/?challenge=${brief.id}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+}
 function startChallenge(name: string): void {
-  openMenu('Challenges');
-  press(must(name));
-  // The dialog's exit.
+  admitLegacyChallenge(name);
   advance(400);
 }
 
@@ -283,13 +296,23 @@ describe('leaving a challenge', () => {
     const other = PRESETS.find((p) => p.id !== hold.presetId)!;
     press(must(other.name));
     advance(400);
+    expect(panel()).not.toBeNull();
+    expect(canvasIds()).toEqual(holdPreset.topology.nodes.map((n) => n.id));
+    press(must('Start in Simulator'));
+    advance(400);
     expect(panel()).toBeNull();
     expect(canvasIds()).toEqual(other.topology.nodes.map((n) => n.id));
+    expect(
+      document.querySelector('[data-chrome="task"], [data-chrome="tour"]'),
+    ).toBeNull();
     press(must('Undo'));
     expect(canvasIds()).toEqual(['mine-client', 'mine-svc']);
+    advance(1000);
     openMenu('Challenges');
-    const card = must(hold.name);
-    expect(card.textContent).toContain('In progress');
+    const card = document.querySelector(
+      '[data-practice-item="challenge:hold-the-line"]',
+    );
+    expect(card?.textContent).toContain('Saved primary attempt');
   });
 
   it('brings back newer work another tab saved, not the copy set aside', () => {
@@ -492,8 +515,7 @@ describe('a brief started from a share link', () => {
   }
 
   async function start(): Promise<void> {
-    openMenu('Challenges');
-    press(must(hold.name));
+    admitLegacyChallenge(hold.name);
     await wait(450);
     expect(panel()?.textContent).toContain(hold.name);
   }
@@ -578,8 +600,13 @@ describe('the check', () => {
     expect(document.querySelector('.chal-chip')?.textContent).toBe('Passed');
 
     press(must('Back to my design'));
+    advance(1000);
     openMenu('Challenges');
-    expect(must(hold.name).textContent).toContain('Passed');
+    expect(
+      document.querySelector(
+        '[data-practice-item="challenge:hold-the-line"]',
+      )?.textContent,
+    ).toContain('Passed current brief');
   });
 
   it('on a phone, takes the inspector sheet down so the pass can be seen', () => {

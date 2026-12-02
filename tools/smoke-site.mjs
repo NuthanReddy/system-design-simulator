@@ -220,7 +220,7 @@ try {
   for (const path of [
     'glossary/',
     'privacy/',
-    'learning/guides/two-week-system-design-plan/',
+    'learning/p/url-shortener/',
   ]) {
     const response = await page.goto(`${base}${path}`);
     assert.equal(response.status(), 200);
@@ -228,7 +228,7 @@ try {
   }
   const readingContext = await browser.newContext({ javaScriptEnabled: false });
   const reading = await readingContext.newPage();
-  await reading.goto(`${base}learning/guides/two-week-system-design-plan/`);
+  await reading.goto(`${base}learning/p/url-shortener/`);
   assert.equal(await reading.locator('.sd-gated[hidden]').count(), 0);
   assert.equal(await reading.getByLabel('Email address', { exact: true }).count(), 0);
   assert.ok((await reading.locator('main').innerText()).length > 2500);

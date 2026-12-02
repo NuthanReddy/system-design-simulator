@@ -3,17 +3,17 @@
  *
  * The engine steps in simulated time and only ever sees advance(dt). At 1x a
  * frame hands it the frame's wall time. Faster speeds hand it the SAME frame
- * size several times over, never one bigger step: the autoscaler and pool
+ * size several times over within the frame budget, never one bigger step: the autoscaler and pool
  * ticks fire at advance boundaries, so a 2x frame of two 16ms advances
  * behaves exactly like two 1x frames of 16ms, where one 32ms advance would
  * not. Slower than 1x is one half-size advance, which is what a 1x run on a
  * machine drawing frames twice as often would do.
  *
  * Checks, replays and share links run headless with fixed steps and never
- * pass through here, so speed changes no verdict and no link.
+ * pass through here. Playback speed is not an offered-load multiplier.
  */
 
-export const SPEEDS = [0.5, 1, 2, 4] as const;
+export const SPEEDS = [0.5, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024] as const;
 export type Speed = (typeof SPEEDS)[number];
 
 /**
@@ -37,19 +37,20 @@ export function cycleSpeed(speed: Speed): Speed {
 /** "0.5×", "2×", or a measured "2.6×". */
 export function formatSpeed(x: number): string {
   const r = Math.round(x * 10) / 10;
+  if (x > 0 && r === 0) return '<0.1×';
   return `${Number.isInteger(r) ? r.toFixed(0) : r.toFixed(1)}×`;
 }
 
 /**
  * Advance one frame at `speed`. `frameMs` is the frame's 1x size, already
  * clamped by the caller. Returns the simulated ms actually advanced, which is
- * less than speed x frameMs only when the budget ran out.
+ * less than speed x frameMs when CPU/event budgets or a run boundary limit progress.
  *
  * At 1x this is one advance(frameMs) and reads no clock, so a 1x run does
  * exactly what it did before speed existed.
  */
 export function advanceAtSpeed(
-  advance: (dt: number) => void,
+  advance: (dt: number) => void | { advancedMs: number },
   frameMs: number,
   speed: Speed,
   now: () => number,
@@ -57,26 +58,26 @@ export function advanceAtSpeed(
 ): number {
   if (speed <= 1) {
     const dt = frameMs * speed;
-    advance(dt);
-    return dt;
+    const result = advance(dt);
+    return result?.advancedMs ?? dt;
   }
   const start = now();
   let done = 0;
   for (let i = 0; i < speed; i += 1) {
-    advance(frameMs);
-    done += frameMs;
+    const result = advance(frameMs);
+    const actual = result?.advancedMs ?? frameMs;
+    done += actual;
+    if (result && actual === 0) break;
     if (now() - start > budgetMs) break;
   }
   return done;
 }
 
 /**
- * The speed this machine is really managing, as simulated time over the time
- * a 1x run would have advanced in the same frames. Counting against 1x rather
- * than the wall clock keeps a backgrounded tab, whose single long frame is
- * clamped, from reading as a slow machine.
+ * Actual simulated progress divided by elapsed wall time while running.
+ * Clamped or CPU-limited frames do not receive credit for unsimulated time.
  *
- * Reports once per `windowMs` of 1x time and returns null in between.
+ * Reports once per `windowMs` of wall time and returns null in between.
  */
 export class SpeedMeter {
   private sim = 0;
@@ -109,6 +110,6 @@ export class SpeedMeter {
  * watching, and a number that flickers between the two says nothing.
  */
 export function shortfall(chosen: Speed, measured: number | null): number | null {
-  if (measured === null || chosen <= 1 || !Number.isFinite(measured)) return null;
+  if (measured === null || !Number.isFinite(measured)) return null;
   return measured < chosen * 0.9 ? measured : null;
 }

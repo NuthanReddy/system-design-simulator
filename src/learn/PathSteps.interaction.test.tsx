@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../App';
+import { getUnifiedCatalog } from './unified-catalog';
 import { challengeById } from '../sim/challenges';
 import { INCIDENTS, incidentById } from '../sim/incidents';
 import { makeNode } from '../sim/presets';
@@ -76,8 +77,10 @@ function press(el: Element, pointerType = 'mouse'): void {
 
 function find(name: string, scope: ParentNode = document): HTMLElement | null {
   return (
-    [...scope.querySelectorAll<HTMLElement>('button')].find(
-      (b) => b.getAttribute('aria-label') === name || b.textContent?.trim() === name,
+    [...scope.querySelectorAll<HTMLElement>('button, a')].find(
+      (b) =>
+        !b.closest('.app[aria-hidden="true"]') &&
+        (b.getAttribute('aria-label') === name || b.textContent?.trim() === name),
     ) ?? null
   );
 }
@@ -89,15 +92,22 @@ function must(name: string, scope: ParentNode = document): HTMLElement {
 }
 
 const dialog = () =>
-  document.querySelector<HTMLElement>('[aria-labelledby="lp-title"]');
+  document.querySelector<HTMLElement>('.root-learn[data-collection="paths"]');
 
 /** Open the path and press a step's own button, named as its label says. */
 function fromPath(label: string): void {
-  press(must('Menu'));
-  press(must('Learning path'));
-  const d = dialog();
-  if (!d) throw new Error('no learning path dialog');
-  press(must(label, d));
+  press(must('Learn'));
+  press(must('Learning paths'));
+  const title = label.split(', ').slice(1).join(', ');
+  const track = getUnifiedCatalog().find((item) =>
+    item.steps?.some((step) => step.title === title),
+  )!;
+  press(document.querySelector<HTMLElement>(`[data-lesson="${track.id}"]`)!);
+  const step = [
+    ...document.querySelectorAll<HTMLElement>('.root-learn-outline button'),
+  ].find((button) => button.textContent?.endsWith(`: ${title}`));
+  if (!step) throw new Error(`no path step ${title}`);
+  press(step);
   // The dialog's exit.
   advance(400);
 }
@@ -268,10 +278,10 @@ describe('a real outage step', () => {
     expect(must('Watch again').classList.contains('btn-primary')).toBe(false);
     expect(must('Fix it').classList.contains('btn-primary')).toBe(true);
 
-    // Its row continues the open story rather than starting it over.
-    press(must('Menu'));
-    press(must('Learning path'));
-    press(must(`Continue step 43, ${s3.name}`, dialog()!));
+    // Returning keeps the selected path; its explicit action reopens the story.
+    press(must('Back to path'));
+    advance(400);
+    press(must(`Open walkthrough: ${s3.name}`, dialog()!));
     advance(400);
     expect(story()?.querySelector('.chal-name')?.textContent).toBe(s3.name);
 
@@ -280,22 +290,28 @@ describe('a real outage step', () => {
     expect(brief()?.querySelector('.chal-name')?.textContent).toBe(s3.brief.name);
   });
 
-  it('opens from inside a brief, putting the reader design back first', () => {
+  it('opens from inside a brief without replacing the reader design', () => {
     mount();
     fromPath(`Start step 3, ${hold.name}`);
     expect(brief()).not.toBeNull();
     fromPath(`Start step 43, ${s3.name}`);
     expect(brief()).toBeNull();
     expect(story()?.querySelector('.chal-name')?.textContent).toBe(s3.name);
-    const ids = () =>
-      [...document.querySelectorAll('[data-hit="node"]')].map((n) =>
+    const ids = (scope: ParentNode) =>
+      [...scope.querySelectorAll('[data-hit="node"]')].map((n) =>
         n.getAttribute('data-id'),
       );
-    // The story opens its scene over the reader's design, not the brief's,
-    // so one undo gives the reader's own design back.
-    expect(ids()).toEqual(s3.scene.nodes.map((n) => n.id));
-    press(must('Undo'));
-    expect(ids()).toEqual(['mine-client', 'mine-svc']);
+    expect(ids(document.querySelector('.learn-runtime-host')!)).toEqual(
+      s3.scene.nodes.map((n) => n.id),
+    );
+    expect(JSON.parse(localStorage.getItem(SESSION_KEY)!).topology).toEqual(
+      ownDesign(),
+    );
+    press(must('Back to path'));
+    advance(400);
+    press(must('Close', dialog()!.closest('[role="dialog"]')!));
+    advance(400);
+    expect(ids(document)).toEqual(['mine-client', 'mine-svc']);
   });
 
   it('counts as done when its brief passes, with the lesson and Next to the outage after it', () => {
@@ -310,12 +326,13 @@ describe('a real outage step', () => {
     // Chronological, so Coinbase 2021 comes after it.
     expect(must(`Next: ${coinbase21.name}`)).toBeTruthy();
 
-    press(must('Menu'));
-    press(must('Learning path'));
+    press(must('Back to path'));
+    advance(400);
     const d = dialog()!;
-    expect(d.querySelector('.lp-progress')?.textContent).toBe('1 of 51 done');
-    const row = find(`Continue step 45, ${aws.name}`, d);
-    // On the canvas, so it continues; its badge says it is the one open.
-    expect(row).not.toBeNull();
+    const row = [...d.querySelectorAll('.root-learn-outline li')].find(
+      (row) => row.querySelector('strong')?.textContent === aws.name,
+    );
+    expect(row?.querySelector('small')?.textContent).toBe('Complete');
+    expect(must(`Open walkthrough: ${aws.name}`, d)).toBeTruthy();
   });
 });

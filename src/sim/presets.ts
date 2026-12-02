@@ -1,5 +1,10 @@
 import type { NodeConfig, NodeKind, SimEdge, SimNode, Topology } from './types';
 import type { Note, Section } from './annotations';
+import {
+  defaultHostControls,
+  type HostControlKey,
+  type HostControls,
+} from './host-controls';
 
 export interface Preset {
   id: string;
@@ -49,6 +54,8 @@ const EXTRA_DEFAULTS = {
 
 /** Sensible starting knobs for a freshly dropped node of each kind. */
 export function defaultConfig(kind: NodeKind): NodeConfig {
+  if (kind === 'anycast')
+    return { ...EXTRA_DEFAULTS, ...baseConfig(kind), instances: 6 };
   return { ...EXTRA_DEFAULTS, ...baseConfig(kind) };
 }
 
@@ -73,6 +80,20 @@ function baseConfig(kind: NodeKind): Omit<NodeConfig, keyof typeof EXTRA_DEFAULT
         serviceMs: 0.5,
         serviceCv: 0.2,
         queueLimit: 1024,
+        hitRate: 0,
+        errorRate: 0,
+        timeoutMs: 0,
+        retries: 0,
+        rps: 0,
+      };
+    case 'anycast':
+      return {
+        capacity: 512,
+        serviceMs: 1.5,
+        serviceCv: 0,
+        queueLimit: 2048,
+        failoverMs: 3000,
+        ddosMitigation: true,
         hitRate: 0,
         errorRate: 0,
         timeoutMs: 0,
@@ -620,6 +641,7 @@ function baseConfig(kind: NodeKind): Omit<NodeConfig, keyof typeof EXTRA_DEFAULT
 const DEFAULT_LABEL: Record<NodeKind, string> = {
   client: 'Client',
   lb: 'Load Balancer',
+  anycast: 'Anycast',
   service: 'Service',
   cache: 'Cache',
   db: 'Database',
@@ -711,6 +733,101 @@ function node(
   };
 }
 
+/** Builtins use real hosts; makeNode/defaultConfig still support legacy playback. */
+function ownedHost(
+  id: string,
+  provision: HostControlKey,
+  label: string,
+  x: number,
+  y: number,
+  overrides: Partial<NodeConfig> = {},
+): SimNode {
+  const defaults = defaultHostControls();
+  const setting = defaults[provision]!;
+  const config = { ...setting.config } as Record<string, number | string>;
+  for (const field of Object.keys(config)) {
+    const value = overrides[field as keyof NodeConfig];
+    if (typeof value === 'number' || typeof value === 'string') config[field] = value;
+  }
+  if (provision === 'apiGateway' || provision === 'sidecar')
+    config.overheadMs = overrides.serviceMs ?? Number(config.overheadMs);
+  // Admission and isolation gates had no processing pool. A dedicated caller
+  // keeps an isolated branch without tripping unrelated dependency groups.
+  return node(id, 'service', label, x, y, {
+    capacity: 512,
+    queueLimit: 512,
+    serviceMs: 0,
+    serviceCv: 0,
+    ...overrides,
+    ...(provision === 'apiGateway'
+      ? { capacity: Math.max(512, overrides.capacity ?? 0) }
+      : {}),
+    ...(provision === 'apiGateway' || provision === 'sidecar' ? { serviceMs: 0 } : {}),
+    hostControls: {
+      version: 1,
+      [provision]: { enabled: true, config },
+    } as HostControls,
+  });
+}
+
+function currentBuiltin(topology: Topology): Topology {
+  let nodes = [...topology.nodes];
+  let edges = [...topology.edges];
+  // Inbound-only guards belong on the API they admit into, not on an
+  // additional pretend application server. Isolation callers below remain
+  // separate because their controls apply to every outgoing dependency group.
+  for (const admission of topology.nodes) {
+    const key = admission.config.hostControls?.rateLimiter?.enabled
+      ? 'rateLimiter'
+      : admission.config.hostControls?.loadShedder?.enabled
+        ? 'loadShedder'
+        : null;
+    if (!key) continue;
+    const routes = edges.filter((e) => e.from === admission.id && !e.control);
+    const target =
+      routes.length === 1 ? nodes.find((n) => n.id === routes[0].to) : undefined;
+    if (!target || target.kind !== 'service' || target.config.hostControls?.[key])
+      continue;
+    const owned = {
+      version: 1 as const,
+      ...target.config.hostControls,
+      [key]: admission.config.hostControls![key],
+    };
+    nodes = nodes
+      .filter((n) => n.id !== admission.id)
+      .map((n) =>
+        n.id === target.id ? { ...n, config: { ...n.config, hostControls: owned } } : n,
+      );
+    edges = edges
+      .filter((e) => e.from !== admission.id)
+      .map((e) => (e.to === admission.id ? { ...e, to: target.id } : e));
+  }
+  // A Service fans out, whereas the former gateway selected one weighted
+  // route. Keep that selection explicit in a real load balancer after admission.
+  for (const host of topology.nodes) {
+    if (!host.config.hostControls?.apiGateway?.enabled) continue;
+    const routes = edges.filter((e) => e.from === host.id && !e.control);
+    if (routes.length < 2) continue;
+    const id = `${host.id}-routes`;
+    const routeX =
+      Math.max(
+        ...topology.nodes.map((n) => n.x + 184),
+        ...(topology.annotations ?? []).map((a) => a.x + a.width),
+      ) + 64;
+    nodes.push(
+      node(id, 'lb', 'API Route Balancer', routeX, host.y, {
+        capacity: 512,
+        queueLimit: 512,
+        serviceMs: 0,
+        serviceCv: 0,
+      }),
+    );
+    edges = edges.filter((e) => !routes.includes(e));
+    edges.push(edge(host.id, id), ...routes.map((e) => ({ ...e, from: id })));
+  }
+  return { ...topology, nodes, edges };
+}
+
 function edge(from: string, to: string, weight = 1): SimEdge {
   return { id: `${from}->${to}`, from, to, weight };
 }
@@ -721,10 +838,6 @@ function edge(from: string, to: string, weight = 1): SimEdge {
  * supervisory relationship is stated in the topology rather than inferred
  * from a wire that looks exactly like a traffic path.
  */
-function control(from: string, to: string): SimEdge {
-  return { id: `${from}->${to}`, from, to, weight: 1, control: true };
-}
-
 /* ------------------------------------------------------------------ *
  * 1. Single Server
  *    service: 64 slots / 25ms -> 2560 rps of its own work. Each slot is
@@ -756,7 +869,7 @@ const singleServer: Topology = {
       'ss-note-db',
       40,
       320,
-      'One server, one database. The database is the smaller of the two: 6 requests at a time at 30ms each, so it runs out near 200 a second. Drag the load past 200 a second and the wait builds there first, not at the API.',
+      'One server, one database. The database is the smaller of the two: 6 requests at a time at 30ms each, so it runs out near 200 a second. Raise Offered load past 200 a second and the wait builds there first, not at the API.',
       340,
     ),
   ],
@@ -1090,7 +1203,11 @@ const NODE_H = 88;
 
 const cdnOrigin: Topology = {
   nodes: [
-    node('client', 'client', 'Client', COL(0), ROW(1), { rps: 400, timeoutMs: 2000 }),
+    node('client', 'client', 'Client', COL(0), ROW(1), {
+      rps: 400,
+      timeoutMs: 2000,
+      keySkew: 0,
+    }),
     node('cdn', 'cdn', 'CDN Edge', COL(1), ROW(1), {
       capacity: 256,
       serviceMs: 2,
@@ -1151,15 +1268,15 @@ const cdnOrigin: Topology = {
 const rateLimitedApi: Topology = {
   nodes: [
     node('client', 'client', 'Client', COL(0), ROW(1), { rps: 150, timeoutMs: 2000 }),
-    node('limiter', 'ratelimiter', 'Rate Limiter', COL(1), ROW(1), {
-      rateLimitRps: 200,
-      burst: 200,
-    }),
     node('api', 'service', 'API Server', COL(2), ROW(1), {
       capacity: 9,
       serviceMs: 25,
       serviceCv: 0.5,
       queueLimit: 48,
+      hostControls: {
+        version: 1,
+        rateLimiter: { enabled: true, config: { rateLimitRps: 200, burst: 200 } },
+      },
     }),
     node('db', 'db', 'Database', COL(3), ROW(1), {
       capacity: 12,
@@ -1168,7 +1285,7 @@ const rateLimitedApi: Topology = {
       queueLimit: 96,
     }),
   ],
-  edges: [edge('client', 'limiter'), edge('limiter', 'api'), edge('api', 'db')],
+  edges: [edge('client', 'api'), edge('api', 'db')],
   annotations: [
     note(
       'rl-note-trade',
@@ -1201,12 +1318,18 @@ const circuitBreaker: Topology = {
       serviceCv: 0.4,
       queueLimit: 128,
       timeoutMs: 600,
-    }),
-    node('breaker', 'breaker', 'Circuit Breaker', COL(2), ROW(1), {
-      errorThreshold: 0.5,
-      windowMs: 4000,
-      openMs: 3000,
-      halfOpenProbes: 3,
+      hostControls: {
+        version: 1,
+        circuitBreaker: {
+          enabled: true,
+          config: {
+            errorThreshold: 0.5,
+            windowMs: 4000,
+            openMs: 3000,
+            halfOpenProbes: 3,
+          },
+        },
+      },
     }),
     node('payments', 'service', 'Payments API', COL(3), ROW(1), {
       capacity: 4,
@@ -1215,13 +1338,13 @@ const circuitBreaker: Topology = {
       queueLimit: 32,
     }),
   ],
-  edges: [edge('client', 'api'), edge('api', 'breaker'), edge('breaker', 'payments')],
+  edges: [edge('client', 'api'), edge('api', 'payments')],
   annotations: [
     note(
       'cb-note-trip',
       40,
       320,
-      'Select the payments API and press Crash in the inspector. Once half the calls in a four second window fail, the breaker opens and the rest fail in microseconds instead of waiting out a timeout. After three seconds it lets a few test calls through, and closes again only if they succeed.',
+      'Select API Server to inspect its Circuit breaker control. In Chaos lab, crash Payments API. Once half the calls in a four second window fail, API Server opens its circuit and refuses dependency calls. Fix Payments API in Chaos lab; after three seconds the circuit permits probes and closes again only if they succeed.',
       340,
     ),
   ],
@@ -1292,7 +1415,9 @@ const shardedDatabase: Topology = {
       serviceCv: 0.4,
       queueLimit: 256,
     }),
-    node('shards', 'shard', 'Sharded Store', COL(2), ROW(1), {
+    node('shards', 'db', 'Sharded Database', COL(2), ROW(1), {
+      databaseSharding: 1,
+      lockMs: 0,
       serviceMs: 25,
       serviceCv: 0.6,
       queueLimit: 32,
@@ -1307,7 +1432,7 @@ const shardedDatabase: Topology = {
       'sd-note-hot',
       40,
       320,
-      'Four shards carry 160 a second each. Push the hot key share to 0.8 and one shard alone is offered 320 against its own 160, so it pins and sheds while the utilisation meter, an average across all four, still looks comfortable.',
+      'Four Database partitions carry 160 a second each. Select Client and raise Key spread to 2: the hottest key gets about 60% of requests, all on one partition. That partition fills while the average still looks comfortable. Key skew belongs to the caller, not the Database.',
       340,
     ),
   ],
@@ -1356,6 +1481,20 @@ const autoscalingService: Topology = {
       serviceMs: 23,
       serviceCv: 0.5,
       queueLimit: 256,
+      hostControls: {
+        version: 1,
+        autoscaler: {
+          enabled: true,
+          config: {
+            targetUtil: 0.7,
+            minCapacity: 2,
+            maxCapacity: 5,
+            cooldownMs: 3000,
+            scaleStepPct: 0.5,
+            warmupMs: 4000,
+          },
+        },
+      },
     }),
     node('db', 'db', 'Database', COL(2), ROW(1), {
       capacity: 24,
@@ -1363,22 +1502,8 @@ const autoscalingService: Topology = {
       serviceCv: 0.6,
       queueLimit: 128,
     }),
-    // The controller sits below the node it scales, joined to it by a CONTROL
-    // edge. That edge names its target and carries no requests -- the engine
-    // keeps control edges out of routing entirely, so this is a supervisory
-    // relationship the topology states outright rather than something a
-    // student has to infer from a wire that looks like every other wire.
-    node('scaler', 'autoscaler', 'Autoscaler', COL(1), ROW(2), {
-      targetUtil: 0.7,
-      // In INSTANCES: never fewer than 2 machines, never more than 5.
-      minCapacity: 2,
-      maxCapacity: 5,
-      cooldownMs: 3000,
-      scaleStepPct: 0.5,
-      warmupMs: 4000,
-    }),
   ],
-  edges: [edge('client', 'api'), edge('api', 'db'), control('scaler', 'api')],
+  edges: [edge('client', 'api'), edge('api', 'db')],
   annotations: [
     note(
       'as-note-lag',
@@ -1521,7 +1646,9 @@ const fullStack: Topology = {
       hitRate: 0.6,
       queueLimit: 512,
     }),
-    node('shards', 'shard', 'Sharded Store', COL(5), ROW(0), {
+    node('shards', 'db', 'Sharded Database', COL(5), ROW(0), {
+      databaseSharding: 1,
+      lockMs: 0,
       serviceMs: 25,
       serviceCv: 0.6,
       queueLimit: 32,
@@ -1728,8 +1855,8 @@ const specialisedStores: Topology = {
  *                  expires ~35-40/s)
  *       group B -> billing  (4 slots / 12ms -> ~330/s; never behind)
  *     pub/sub topic -> push, audit, metrics (1 publish = 3 deliveries;
- *       audit is deliberately slow (2 slots / 40ms = 50/s) so at ~44 rps it
- *       runs 87% busy, and at 2x drops ~40/s, without touching the other
+ *       audit is deliberately slow (3 slots / 40ms = 75/s) so at ~44 rps it
+ *       runs about 60% busy, and at 2x drops excess work, without touching the other
  *       subscribers)
  *   chat client 30 conn/s -> websocket gateway (400 connection slots,
  *       8s sessions -> ~240 held, 60% full at 1x; 4x offers 120 conn/s =
@@ -1744,7 +1871,7 @@ const specialisedStores: Topology = {
 const eventDriven: Topology = {
   nodes: [
     node('client', 'client', 'API Clients', 40, 140, { rps: 60, timeoutMs: 2500 }),
-    node('gw', 'apigateway', 'API Gateway', 250, 140, {
+    ownedHost('gw', 'apiGateway', 'Gateway API Server', 250, 140, {
       capacity: 64,
       serviceMs: 2,
       // 60 rps of interactive traffic fits comfortably; at 4x the door is
@@ -1784,7 +1911,7 @@ const eventDriven: Topology = {
       queueLimit: 32,
     }),
     node('audit', 'service', 'Audit Log', 930, 350, {
-      capacity: 2,
+      capacity: 3,
       serviceMs: 40,
       serviceCv: 0.6,
       queueLimit: 24,
@@ -1801,7 +1928,7 @@ const eventDriven: Topology = {
       serviceMs: 5,
       connectionMs: 8000,
     }),
-    node('mesh', 'sidecar', 'Chat Sidecar', 470, 420, {
+    ownedHost('mesh', 'sidecar', 'Chat Caller', 470, 420, {
       capacity: 32,
       serviceMs: 2,
       timeoutMs: 500,
@@ -1919,8 +2046,12 @@ const eventDriven: Topology = {
 
 const resilientDelivery: Topology = {
   nodes: [
-    node('client', 'client', 'Client', COL(0), ROW(1), { rps: 240, timeoutMs: 2500 }),
-    node('shedder', 'loadshedder', 'Load Shedder', COL(1), ROW(1), {
+    node('client', 'client', 'Client', COL(0), ROW(1), {
+      rps: 240,
+      timeoutMs: 2500,
+      readFraction: 0,
+    }),
+    ownedHost('shedder', 'loadShedder', 'Admission API Server', COL(1), ROW(1), {
       rateLimitRps: 700,
       burst: 700,
       lowPriorityShare: 0.3,
@@ -1932,7 +2063,7 @@ const resilientDelivery: Topology = {
       serviceCv: 0.4,
       queueLimit: 128,
     }),
-    node('bulkhead', 'bulkhead', 'Recs Bulkhead', COL(3), ROW(0), {
+    ownedHost('bulkhead', 'bulkhead', 'Recommendations Caller', COL(3), ROW(0), {
       bulkheadMax: 12,
     }),
     node('recs', 'service', 'Recommendations', COL(4), ROW(0), {
@@ -1941,7 +2072,11 @@ const resilientDelivery: Topology = {
       serviceCv: 0.5,
       queueLimit: 32,
     }),
-    node('writebuf', 'writebehind', 'Write-Behind Cache', COL(3), ROW(1), {
+    node('writebuf', 'cache', 'Write-Back Cache', COL(3), ROW(1), {
+      cacheReadPolicy: 'read-through',
+      cacheWritePolicy: 'write-back',
+      cacheTtlMs: 60000,
+      readFraction: 0,
       capacity: 256,
       serviceMs: 1,
       serviceCv: 0.3,
@@ -1953,8 +2088,10 @@ const resilientDelivery: Topology = {
       serviceMs: 15,
       serviceCv: 0.6,
       queueLimit: 96,
+      lockMs: 0,
     }),
-    node('retryq', 'retryqueue', 'Notify Queue', COL(3), ROW(2), {
+    node('retryq', 'queue', 'Notify Queue', COL(3), ROW(2), {
+      deliveryRetry: { version: 1, enabled: true, config: { retries: 2 } },
       capacity: 8,
       serviceMs: 3,
       serviceCv: 0.3,
@@ -1978,7 +2115,7 @@ const resilientDelivery: Topology = {
       serviceCv: 0.2,
       queueLimit: 5000,
     }),
-    node('transcoder', 'transcoder', 'Transcoder Farm', COL(2), LROW(3, 1), {
+    node('transcoder', 'worker', 'VM Encode Workers', COL(2), LROW(3, 1), {
       instances: 2,
       capacity: 2,
       serviceMs: 1200,
@@ -2017,21 +2154,21 @@ const resilientDelivery: Topology = {
       'rd-note-bulkhead',
       1320,
       40,
-      "Select recommendations and press Slow in the inspector. The bulkhead in front fills within one round trip, and after that the extra calls fail in microseconds instead of queueing. One slow feature stops being everyone else's problem.",
+      "In Chaos lab, slow Recommendations. Select Recommendations Caller to inspect its owned Bulkheads pool: once full, extra dependency groups are refused. The isolated caller protects the other branches, not the parent API's entire fan-out.",
       300,
     ),
     note(
       'rd-note-writebuf',
       1320,
       264,
-      'The write cache acks in about a millisecond and flushes 200ms later, so roughly 50 rows are always acknowledged but not yet stored. Crash it and exactly that many writes are gone.',
+      'The managed cache acknowledges writes before its 200ms background flush. About 50 acknowledged writes are still buffered at this load. Crash the cache in Chaos lab to lose those writes; inspect Dirty buffered writes and Failed flushes, not only client errors. The engine reuses 64 versioned keys, not real independent application rows.',
       300,
     ),
     note(
       'rd-note-batch',
       800,
       496,
-      'The transcoders drain about 3.3 jobs a second against 3 arriving, so they are already 90 percent busy at rest. Turn the load up and the backlog grows about 9 jobs every second and never drains on its own. Raise the number of instances to fix it.',
+      'Two VM-backed Workers, each with two slots, pull Encode Queue at about 3.3 jobs a second against 3 arriving. Raise the load and the backlog grows. Raise Worker instances to drain faster. Each request represents one encode job; quality ladders, GPU allocation and multi-rendition amplification are not modelled.',
       300,
     ),
   ],
@@ -2177,7 +2314,7 @@ const discord: Topology = {
       rps: 80,
       timeoutMs: 2500,
     }),
-    node('limiter', 'ratelimiter', 'API Rate Limit', COL(1), ROW(2), {
+    ownedHost('limiter', 'rateLimiter', 'Admission API Server', COL(1), ROW(2), {
       rateLimitRps: 200,
       burst: 200,
     }),
@@ -2207,7 +2344,9 @@ const discord: Topology = {
       queueLimit: 32,
     }),
     // Messages are partitioned by channel; a shard here IS a channel range.
-    node('scylla', 'shard', 'Message Store', COL(3), ROW(2), {
+    node('scylla', 'db', 'Message Database', COL(3), ROW(2), {
+      databaseSharding: 1,
+      lockMs: 0,
       serviceMs: 40,
       serviceCv: 0.6,
       queueLimit: 32,
@@ -2316,7 +2455,7 @@ const discord: Topology = {
       'dc-note-hot',
       792,
       760,
-      'Messages are split across six channel shards. Give the message store a hot key and one busy channel takes far more than its share, so that shard melts while the average still looks healthy.',
+      'Messages are split across six Database partitions. Raise Message Senders’ Key spread and one busy channel takes far more than its share: one partition fills while the average looks healthy.',
       300,
     ),
     note(
@@ -2394,7 +2533,7 @@ const uber: Topology = {
       rps: 30,
       timeoutMs: 3000,
     }),
-    node('gw', 'apigateway', 'Edge Gateway', COL(1), ROW(1), {
+    ownedHost('gw', 'apiGateway', 'Edge API Server', COL(1), ROW(1), {
       capacity: 32,
       serviceMs: 2,
       rateLimitRps: 200,
@@ -2449,7 +2588,7 @@ const uber: Topology = {
       replicationLagMs: 50,
       readFraction: 0.7,
     }),
-    node('pay-brk', 'breaker', 'Payment Breaker', COL(3), LROW(3, 1), {
+    ownedHost('pay-brk', 'circuitBreaker', 'Payment Caller', COL(3), LROW(3, 1), {
       errorThreshold: 0.5,
       windowMs: 4000,
       openMs: 3000,
@@ -2487,7 +2626,9 @@ const uber: Topology = {
       queueLimit: 64,
     }),
     // Sharded by region cell: one shard is one slice of the city.
-    node('geo', 'shard', 'Geo Index (H3)', COL(4), LROW(4, 2), {
+    node('geo', 'db', 'Geo Database (H3)', COL(4), LROW(4, 2), {
+      databaseSharding: 1,
+      lockMs: 0,
       serviceMs: 10,
       serviceCv: 0.5,
       queueLimit: 32,
@@ -2565,7 +2706,7 @@ const uber: Topology = {
       'ub-note-geo',
       1320,
       696,
-      'The location index is split by map cell. Give it a hot key and the whole city crowds into one cell, so that one shard saturates while the rest sit idle.',
+      'The location Database is partitioned by map cell. Raise Driver Pings’ Key spread and one partition takes most updates while the rest remain quieter. Placement is illustrative, not a real H3 geographic index.',
       300,
     ),
     note(
@@ -2659,7 +2800,7 @@ const netflix: Topology = {
       serviceCv: 0.2,
       queueLimit: 5000,
     }),
-    node('ves', 'transcoder', 'VES Encode Farm', COL(2), ROW(1), {
+    node('ves', 'worker', 'VES VM Encode Workers', COL(2), ROW(1), {
       instances: 2,
       capacity: 2,
       serviceMs: 1500,
@@ -2679,7 +2820,7 @@ const netflix: Topology = {
       rps: 240,
       timeoutMs: 2500,
     }),
-    node('zuul', 'apigateway', 'Zuul 2 Gateway', COL(1), LROW(3, 1), {
+    ownedHost('zuul', 'apiGateway', 'Zuul API Server', COL(1), LROW(3, 1), {
       capacity: 96,
       serviceMs: 2,
       serviceCv: 0.3,
@@ -2695,7 +2836,7 @@ const netflix: Topology = {
       queueLimit: 128,
       timeoutMs: 600,
     }),
-    node('hystrix', 'breaker', 'Hystrix Breaker', COL(3), LROW(2, 1), {
+    ownedHost('hystrix', 'circuitBreaker', 'License Caller', COL(3), LROW(2, 1), {
       errorThreshold: 0.4,
       windowMs: 4000,
       openMs: 4000,
@@ -2715,7 +2856,9 @@ const netflix: Topology = {
       hitRate: 0.9,
       queueLimit: 512,
     }),
-    node('cassandra', 'shard', 'Cassandra Ring', COL(4), LROW(3, 1), {
+    node('cassandra', 'db', 'Cassandra Database', COL(4), LROW(3, 1), {
+      databaseSharding: 1,
+      lockMs: 0,
       serviceMs: 35,
       serviceCv: 0.6,
       queueLimit: 32,
@@ -2740,7 +2883,7 @@ const netflix: Topology = {
       serviceCv: 0.5,
       queueLimit: 96,
     }),
-    node('recsbh', 'bulkhead', 'Recs Bulkhead', COL(3), LROW(5, 2), {
+    ownedHost('recsbh', 'bulkhead', 'Recommendations Caller', COL(3), LROW(5, 2), {
       bulkheadMax: 10,
     }),
     node('recs', 'service', 'Personalisation', COL(4), LROW(5, 2), {
@@ -2821,14 +2964,14 @@ const netflix: Topology = {
       'nf-note-breaker',
       40,
       648,
-      'The breaker in front of it is what stops one slow service from holding every request open. Trip it and playback fails fast instead of hanging.',
+      'License Caller owns a Circuit breaker around licensing alone. Crash the license service in Chaos lab: playback fails fast while unrelated dependencies stay outside that circuit.',
       440,
     ),
     note(
       'nf-note-recs',
       40,
       840,
-      'Recommendations sit behind a bulkhead, so if they get slow the play path is untouched. Browsing breaking is survivable; playback breaking is not.',
+      'Recommendations Caller owns a Bulkheads pool for personalisation alone. Slow that dependency in Chaos lab: the play path stays outside the pool. Browsing breaking is survivable; playback breaking is not.',
       440,
     ),
   ],
@@ -2917,7 +3060,7 @@ const spotify: Topology = {
       rps: 220,
       timeoutMs: 2500,
     }),
-    node('gw', 'apigateway', 'API Gateway', COL(1), LROW(2, 1), {
+    ownedHost('gw', 'apiGateway', 'Gateway API Server', COL(1), LROW(2, 1), {
       capacity: 96,
       serviceMs: 2,
       serviceCv: 0.3,
@@ -3167,7 +3310,7 @@ const twitter: Topology = {
       rps: 300,
       timeoutMs: 2000,
     }),
-    node('gw', 'apigateway', 'API Gateway', COL(1), ROW(1), {
+    ownedHost('gw', 'apiGateway', 'Gateway API Server', COL(1), ROW(1), {
       capacity: 64,
       serviceMs: 1.5,
       serviceCv: 0.3,
@@ -3191,7 +3334,9 @@ const twitter: Topology = {
     // A miss rebuilds the timeline the slow way: fetch the follow graph
     // and the tweets, join both. This is also the shape of the hybrid
     // celebrity merge, so it stands in for that too.
-    node('tweetstore', 'shard', 'Tweet Store (sharded)', COL(4), ROW(1), {
+    node('tweetstore', 'db', 'Tweet Database (sharded)', COL(4), ROW(1), {
+      databaseSharding: 1,
+      lockMs: 0,
       shardCount: 4,
       shardCapacity: 4,
       serviceMs: 12,
@@ -3228,7 +3373,7 @@ const twitter: Topology = {
       rps: 30,
       timeoutMs: 2500,
     }),
-    node('wlimit', 'ratelimiter', 'Write Rate Limit', COL(1), LROW(3, 1), {
+    ownedHost('wlimit', 'rateLimiter', 'Write Admission API', COL(1), LROW(3, 1), {
       rateLimitRps: 90,
       burst: 120,
     }),
@@ -3382,7 +3527,7 @@ const stripe: Topology = {
     }),
     // The front door from the rate-limiter post: a token bucket that
     // sheds excess API traffic before it can queue behind the money.
-    node('gw', 'apigateway', 'API Gateway', COL(1), ROW(1), {
+    ownedHost('gw', 'apiGateway', 'Gateway API Server', COL(1), ROW(1), {
       capacity: 64,
       serviceMs: 2,
       serviceCv: 0.3,
@@ -3414,7 +3559,7 @@ const stripe: Topology = {
       timeoutMs: 1500,
       queueLimit: 64,
     }),
-    node('breaker', 'breaker', 'Network Breaker', COL(5), ROW(0), {
+    ownedHost('breaker', 'circuitBreaker', 'Card Network Caller', COL(5), ROW(0), {
       errorThreshold: 0.5,
       windowMs: 5000,
       openMs: 4000,
@@ -3442,7 +3587,8 @@ const stripe: Topology = {
     }),
     // Webhooks, per the docs: redeliver with backoff, then give up
     // onto a shelf you can inspect, because merchant endpoints fail.
-    node('webhookq', 'retryqueue', 'Webhook Delivery', COL(5), ROW(3), {
+    node('webhookq', 'queue', 'Webhook Delivery', COL(5), ROW(3), {
+      deliveryRetry: { version: 1, enabled: true, config: { retries: 2 } },
       capacity: 8,
       serviceMs: 3,
       serviceCv: 0.3,
@@ -3480,7 +3626,7 @@ const stripe: Topology = {
       rps: 120,
       timeoutMs: 2000,
     }),
-    node('dlimit', 'ratelimiter', 'Reporting Limiter', COL(1), LROW(4, 1), {
+    ownedHost('dlimit', 'rateLimiter', 'Reporting Admission API', COL(1), LROW(4, 1), {
       rateLimitRps: 150,
       burst: 200,
     }),
@@ -3537,7 +3683,7 @@ const stripe: Topology = {
       'sr-note-breaker',
       1840,
       40,
-      'Select the card networks and press Glitch in the inspector. The breaker beside them opens, and charges start failing immediately instead of hanging. A payment that fails cleanly can be retried; one left in the air while a slow network times out is the one nobody can account for.',
+      'Glitch Card Networks in Chaos lab. Card Network Caller’s Circuit breaker opens and charges fail fast. It watches only the card-network branch, not ledger or reporting calls. A payment that fails cleanly can be retried; a timed-out charge needs reconciliation.',
       300,
     ),
     note(
@@ -3749,7 +3895,7 @@ const whatsapp: Topology = {
   ],
 };
 
-export const PRESETS: Preset[] = [
+const BUILTIN_PRESETS: Preset[] = [
   {
     id: 'single-server',
     name: 'Single server',
@@ -3956,7 +4102,7 @@ export const PRESETS: Preset[] = [
     name: 'Rate limited API',
     tagline: 'Turning excess away before it queues',
     description:
-      'A limiter refuses excess traffic at the door. It serves slightly less, but what it does serve stays fast instead of queueing.',
+      'API Server owns inbound Rate limiting: excess is refused before occupying its slots. It serves slightly less, but admitted requests stay fast.',
     topology: rateLimitedApi,
   },
   {
@@ -3964,7 +4110,7 @@ export const PRESETS: Preset[] = [
     name: 'Circuit breaker',
     tagline: 'Giving a failing dependency room to recover',
     description:
-      'A breaker watches a failing dependency and stops calling it. Break the payments API and watch the circuit trip, then recover.',
+      'API Server owns a Circuit breaker for Payments API. Crash Payments in Chaos lab, inspect the API circuit and refusals, then fix Payments to observe recovery.',
     topology: circuitBreaker,
   },
   {
@@ -3996,7 +4142,7 @@ export const PRESETS: Preset[] = [
     name: 'Multi-region failover',
     tagline: 'What a failover actually costs you',
     description:
-      'Two regions, one serving. Crash the active one and every request fails until failover lands.',
+      'Two regions, one serving. Crash the active one in Chaos lab and requests fail until cutover. Deliberate legacy Region Router exception: host placement alone cannot reproduce failover.',
     topology: multiRegion,
   },
   {
@@ -4096,3 +4242,8 @@ export const PRESETS: Preset[] = [
     topology: whatsapp,
   },
 ];
+
+export const PRESETS: Preset[] = BUILTIN_PRESETS.map((preset) => ({
+  ...preset,
+  topology: currentBuiltin(preset.topology),
+}));

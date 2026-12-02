@@ -7,8 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { problems } from '../content/problems/index.js';
 import { lessons } from '../content/lessons/index.js';
 import { createCatalog } from '../sim/catalog.js';
-import { makeGuides } from '../tools/site-guides.mjs';
-import { themeHead } from '../tools/site-template.mjs';
+import { themeHead, SITE } from '../tools/site-template.mjs';
 import { trafficDay } from '../tools/site-content.mjs';
 
 const root = path.resolve(process.argv[2] || '.');
@@ -32,9 +31,6 @@ const payroll = problems.find(p => p.id === 'payroll-run');
 const unfiltered = { ...payroll, events: [{ id: 'viral-spike', at: '02:00', params: { types: undefined, factor: 4 } }] };
 assert.match(trafficDay(unfiltered, catalog), /Traffic reaches 4 times/);
 assert.doesNotMatch(trafficDay(unfiltered, catalog), /Other request types/);
-const changedLessons = lessons.map(l=>l.id!=='caching' ? l : {...l,steps:l.steps.map(s=>s.kind!=='demo'?s:{...s,goal:{...s.goal,maxTtlSec:123}})});
-const changedGuide = makeGuides({problems,lessons:changedLessons,catalog,accountLive:true}).find(g=>g.id==='caching-load-balancing-queues');
-assert.ok(changedGuide.body.includes('at most 123 seconds old'), 'guide freshness follows lesson content');
 for (const p of problems) assert.ok(exists(`p/${p.id}/index.html`), p.id);
 for (const l of lessons) assert.ok(exists(`learn/${l.id}/index.html`), l.id);
 if (root === process.cwd()) execFileSync(process.execPath, ['tools/gen-site-pages.mjs', '--check'], { stdio: 'inherit' });
@@ -43,17 +39,22 @@ const locations = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1]);
 assert.equal(new Set(locations).size, locations.length, 'unique sitemap locations');
 assert.equal([...sitemap.matchAll(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g)].length, locations.length);
 const toFile = url => {
-  const p = decodeURIComponent(new URL(url).pathname).replace(/^\//, '');
+  const pathname = decodeURIComponent(new URL(url).pathname);
+  const sitePath = new URL(SITE).pathname;
+  const primaryPath = new URL('../', SITE).pathname;
+  if (pathname === primaryPath || pathname === primaryPath + 'index.html') return '../index.html';
+  assert.ok(pathname.startsWith(sitePath), `site path: ${url}`);
+  const p = pathname.slice(sitePath.length);
   if (p === 'privacy') return 'privacy.html';
   return p.endsWith('/') || !p ? p + 'index.html' : p;
 };
 const titles = new Set();
 const urls = new Set(locations);
-for (const f of ['index.html', 'about/index.html', 'problems/index.html', 'learn/index.html', 'guides/index.html', ...problems.map(p=>`p/${p.id}/index.html`), ...lessons.map(l=>`learn/${l.id}/index.html`)]) {
-  assert.ok(urls.has('https://systemdesigner.io/' + f.replace(/index\.html$/, '')), `missing from sitemap: ${f}`);
+for (const f of ['index.html', 'about/index.html', 'problems/index.html', 'learn/index.html', ...problems.map(p=>`p/${p.id}/index.html`), ...lessons.map(l=>`learn/${l.id}/index.html`)]) {
+  assert.ok(urls.has(SITE + f.replace(/index\.html$/, '')), `missing from sitemap: ${f}`);
 }
 for (const url of locations) {
-  assert.ok(url.startsWith('https://systemdesigner.io/'));
+  assert.ok(url.startsWith(SITE));
   const file = toFile(url);
   assert.ok(exists(file), `sitemap page exists: ${file}`);
   const html = read(file);
@@ -68,10 +69,8 @@ for (const url of locations) {
   });
   assert.ok(data.some(d=>d['@type']==='BreadcrumbList'), `breadcrumb: ${file}`);
   if (/^(p|learn)\/[^/]+\//.test(file)) assert.ok(data.some(d=>d['@type']==='LearningResource'), file);
-  if (/^guides\/[^/]+\//.test(file)) {
-    assert.ok(data.some(d=>d['@type']==='Article' && d.author['@type']==='Person' && d.author.name==='Aditya Reddy'), `guide author: ${file}`);
-    assert.match(html, /<p class="site-byline">By <a href="\.\.\/\.\.\/about\/">Aditya Reddy<\/a>/, `guide byline: ${file}`);
-  }
+  assert.ok(!file.startsWith('guides/'), 'retired Guides are absent from the sitemap');
+  assert.doesNotMatch(html, /(?:href|src)="[^"]*guides\//, `no retired guide links: ${file}`);
   if (file === 'about/index.html') {
     const about = data.find(d=>d['@type']==='AboutPage');
     assert.equal(about?.about?.creator?.name, 'Aditya Reddy', 'about page names the maker');
@@ -82,12 +81,12 @@ for (const url of locations) {
   }
   if (html.includes('class="site-footer"')) {
     const about = /<a href="([^"]+)">About<\/a>/.exec(html.split('class="site-footer"')[1])?.[1];
-    assert.equal(about && new URL(about, url).href, 'https://systemdesigner.io/about/', `footer links About: ${file}`);
+    assert.equal(about && new URL(about, url).href, SITE + 'about/', `footer links About: ${file}`);
   }
   assert.doesNotMatch(html, /\u2014/, `no em dash: ${file}`);
   for (const m of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
     const target = new URL(m[1].replace(/&amp;/g, '&'), url);
-    if (target.origin !== 'https://systemdesigner.io') continue;
+    if (target.origin !== new URL(SITE).origin) continue;
     assert.ok(exists(toFile(target)), `${file} -> ${m[1]}`);
     if (target.hash && !target.hash.startsWith('#/')) {
       assert.ok(read(toFile(target)).includes(`id="${decodeURIComponent(target.hash.slice(1))}"`), `${file} -> ${m[1]} anchor`);
@@ -112,8 +111,9 @@ for (const url of locations) {
     }
   }
 }
-assert.ok(read('llms.txt').includes('(https://systemdesigner.io/about/)'), 'llms.txt lists About');
-for (const m of read('llms.txt').matchAll(/\]\((https:\/\/systemdesigner\.io\/[^)]*)\)/g)) assert.ok(exists(toFile(m[1])), `llms link: ${m[1]}`);
-assert.ok(read('llms-full.txt').includes('How to practise system design'));
+assert.ok(read('llms.txt').includes('(' + SITE + 'about/)'), 'llms.txt lists About');
+for (const m of read('llms.txt').matchAll(/\]\((https?:\/\/[^)]*)\)/g)) if (m[1].startsWith(SITE)) assert.ok(exists(toFile(m[1])), `llms link: ${m[1]}`);
+assert.ok(read('llms-full.txt').includes('Problem catalogue'));
+assert.doesNotMatch(read('llms.txt') + read('llms-full.txt'), /\/guides\/|## (?:Full )?[Gg]uides/);
 assert.match(read('robots.txt'), /User-agent: GPTBot\s+Allow: \//);
 console.log(`PASS readable site: ${locations.length} pages, ${problems.length} problems, ${lessons.length} lessons; metadata, links, drift and beat forwards`);

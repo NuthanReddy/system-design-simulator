@@ -23,7 +23,7 @@ export function createReqCard(host, { catalog, problem, advice = true }) {
   if (problem.like) body.append(h('p', { class: 'pl-req-like', text: 'Think of ' + problem.like }));
   body.append(h('p', { class: 'pl-req-brief', text: problem.brief || '' }));
 
-  const row = (iconId, label, val) => h('div', { class: 'pl-req-row' },
+  const row = (iconId, label, val) => h('div', { class: 'pl-req-row', 'data-field': label.toLowerCase() },
     iconEl(iconId, 16), h('span', { class: 'pl-req-k', text: label }), h('span', { class: 'pl-req-v' }, val));
   const rows = h('div', { class: 'pl-req-rows' });
   rows.append(row('ui.users', 'Users', r.users || '–'));

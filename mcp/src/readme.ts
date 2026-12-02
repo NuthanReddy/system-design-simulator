@@ -28,8 +28,41 @@ const COMMON = new Set([
   'rps',
 ]);
 
+/** Optional settings whose declarations do not yet have individual doc comments. */
+const OPTIONAL_FIELD_DOCS: Readonly<Record<string, string>> = {
+  lbIpFilter:
+    'L4 load-balancer bad-IP admission filter; optional boolean, off when omitted.',
+  lbDdosMitigation:
+    'Optional load-balancer DDoS filtering: rejects bad-IP traffic at L4 admission or after L7 inspection; off when omitted.',
+  lbHeaderFilter:
+    'Optional L7 bad-header filter; inspection costs 0.6ms together with WAF/DDoS inspection, not once per enabled filter.',
+  lbWafEnabled:
+    'Optional L7 WAF model: rejects bad-header traffic after inspection; off when omitted. This is not a real rule engine.',
+  lbRateLimitEnabled:
+    'Enables load-balancer token-bucket throttling using rateLimitRps and burst at L4 admission or after L7 inspection; off when omitted.',
+  lbRoutingMode:
+    'Optional weighted, least-loaded, or affinity routing for load balancers and Anycast. Affinity is stable by request key; omission preserves legacy routing.',
+  badHeaderFraction:
+    'Client share of bad-header traffic, 0 to 1, default 0. Together with badIpFraction it must not exceed 1.',
+  memoryMb:
+    'Opt-in Service/Worker memory budget per live instance in MiB, 64 to 1048576. Omit to keep the legacy memory-unbounded model.',
+  baseMemoryMb:
+    'Service/Worker baseline MiB per live instance, 0 to 1048576 and below memoryMb. Defaults to 128 for Service or 256 for Worker, capped at 90% of the budget.',
+  memoryWorkingSetMultiplier:
+    'Service/Worker expanded request-and-response working-set multiplier, 0.5 to 32, default 2; codec scratch and per-request overhead are additional.',
+  memoryPerReqKb:
+    'Service/Worker fixed memory overhead per in-flight request in KiB, 0 to 1048576, default 64; added to the expanded payload working set.',
+  maxDecompressedPayloadMb:
+    'Opt-in Service/Worker expanded-payload guard in MiB, 1 to 1024, checked before allocation even without memoryMb. Omitted means no expanded-payload guard.',
+  metric:
+    'Autoscaler signal: cpu (default), memory, or cpu-or-memory. Memory scaling needs the watched Service/Worker memory budget enabled.',
+  targetMemoryUtil:
+    'Autoscaler memory-utilization target, 0.01 to 1, default 0.75; used by memory and cpu-or-memory modes.',
+};
+
 /**
- * The first sentence of each NodeConfig field's doc comment, keyed by field.
+ * The first sentence of each NodeConfig field's doc comment, keyed by field,
+ * supplemented by explicit documentation for uncommented optional settings.
  * Takes the source text rather than reading it, so the caller decides how
  * the file arrives (inlined by the bundler, or read in a test).
  */
@@ -38,6 +71,10 @@ export function extractFieldDocs(typesSource: string): Record<string, string> {
   const end = typesSource.indexOf('\n}', start);
   if (start < 0 || end < 0) return {};
   const docs: Record<string, string> = {};
+  for (const [field, doc] of Object.entries(OPTIONAL_FIELD_DOCS)) {
+    if (new RegExp(`\\b${field}\\??:`).test(typesSource.slice(start, end)))
+      docs[field] = doc;
+  }
   for (const m of typesSource
     .slice(start, end)
     .matchAll(/\/\*\*([\s\S]*?)\*\/\s*(\w+)\??:/g)) {

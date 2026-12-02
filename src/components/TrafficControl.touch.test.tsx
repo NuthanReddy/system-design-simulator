@@ -122,36 +122,82 @@ afterEach(() => {
 });
 
 describe('load control on a touch screen', () => {
-  it('steps along a ladder of round numbers', () => {
+  it('names the exact current load without confusing a configured rate with the profile target', () => {
+    stubPointer(true);
+    show(1000000, vi.fn());
+    const summary = () =>
+      container.querySelector('summary')?.getAttribute('aria-label');
+    expect(summary()).toBe('Edit offered load: 1,000,000 requests per second');
+    act(() =>
+      root.render(
+        <TrafficControl
+          rps={50}
+          onRpsChange={() => {}}
+          running
+          onToggleRun={() => {}}
+          onStep={() => {}}
+          onReset={() => {}}
+          system={SYSTEM}
+          lost={0}
+          empty={false}
+          noTrafficSource={false}
+          profileTargetRps={1000000}
+        />,
+      ),
+    );
+    expect(summary()).toBe(
+      'Edit configured client rate: 50 requests per second. Profile target: 1,000,000 requests per second',
+    );
+  });
+  it('commits valid exact Enter, closes and returns focus; invalid Enter stays open without committing', () => {
     stubPointer(true);
     const change = vi.fn();
     show(50, change);
-    press(button('More load'));
-    expect(change).toHaveBeenLastCalledWith(70);
-    press(button('Less load'));
-    expect(change).toHaveBeenLastCalledWith(30);
-    // Off the ladder, a press goes to the next rung that way.
-    show(260, change);
-    press(button('More load'));
-    expect(change).toHaveBeenLastCalledWith(300);
+    const picker = container.querySelector<HTMLDetailsElement>('.toolbar-load-picker')!;
+    const input = picker.querySelector<HTMLInputElement>('input')!;
+    act(() => {
+      picker.open = true;
+      picker.dispatchEvent(new Event('toggle'));
+      input.focus();
+    });
+    const edit = (value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    const enter = () =>
+      act(() =>
+        input.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        ),
+      );
+    edit('1000001');
+    act(() => picker.dispatchEvent(new Event('toggle')));
+    enter();
+    expect(change).not.toHaveBeenCalled();
+    expect(picker.open).toBe(true);
+    expect(picker.querySelector('[role=alert]')?.textContent).toContain('1,000,000');
+    edit('1000000');
+    enter();
+    expect(change).toHaveBeenLastCalledWith(1000000);
+    expect(picker.open).toBe(false);
+    expect(document.activeElement).toBe(picker.querySelector('summary'));
   });
 
-  it('cannot step past either end', () => {
+  it('has exact numeric entry without a slider, scale or coarse nudge buttons', () => {
     stubPointer(true);
-    show(5000, vi.fn());
-    expect(button('More load')?.disabled).toBe(true);
-    show(1, vi.fn());
-    expect(button('Less load')?.disabled).toBe(true);
-  });
-
-  it('sets the load from a tapped scale mark', () => {
-    stubPointer(true);
-    const change = vi.fn();
-    show(50, change);
-    press(button('1k'));
-    expect(change).toHaveBeenLastCalledWith(1000);
-    // Out of the tab order: the slider already reaches every value.
-    expect(button('1k')?.tabIndex).toBe(-1);
+    show(1000000, vi.fn());
+    press(container.querySelector('summary'));
+    expect(container.querySelector('input[type=range]')).toBeNull();
+    expect(container.querySelector('.traffic-load-track')).toBeNull();
+    expect(button('More load')).toBeNull();
+    expect(button('Less load')).toBeNull();
+    expect(container.querySelector<HTMLInputElement>('input[type=number]')?.max).toBe(
+      '1000000',
+    );
   });
 
   it('adds nothing for a mouse', () => {

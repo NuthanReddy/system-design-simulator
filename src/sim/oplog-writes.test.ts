@@ -247,9 +247,21 @@ describe('verify: lostAckedWrites', () => {
     const p = PRESETS.find((x) => x.id === 'resilient-delivery');
     if (!p) throw new Error('no resilient-delivery preset');
     const t = structuredClone(p.topology);
-    const v = verify(t, GOAL);
+    const v = verify(t, GOAL, {
+      protect: [
+        ...t.nodes.filter((n) => n.id !== 'writebuf').map((n) => n.id),
+        ...t.edges.map((e) => e.id),
+      ],
+    });
     if (v.status !== 'broken') throw new Error(`expected broken, got ${v.status}`);
     expect(v.schedule).toEqual([crash('writebuf')]);
-    expect(v.measured.actual).toBe(58);
+    expect(v.measured.actual).toBe(32);
+    expect(v.first).toMatchObject({
+      check: 'lostAckedWrite',
+      copy: 'cache',
+      nodeId: 'writebuf',
+      lostAt: 'writebuf',
+      reason: 'crashed',
+    });
   });
 });

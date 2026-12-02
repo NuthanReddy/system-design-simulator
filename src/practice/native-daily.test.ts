@@ -1,0 +1,31 @@
+// @vitest-environment jsdom
+import { beforeEach, expect, it } from 'vitest';
+import { nativeDailyFor, loadNativeDailyScenario, readNativeDailyAttempt, applyVariant } from './native-daily';
+import { createNativePracticeSession } from './native-practice-session';
+import { createSim } from '../../learning/sim/engine.js';
+const cases = import.meta.glob<Record<string, unknown>>('../../learning/content/data/p/*.json', { import: 'default' });
+beforeEach(() => localStorage.clear());
+it('runs the exact authored date variant in challenge mode, not canonical Practice, and preserves old practice and daily records', async () => {
+  const date = '2026-11-20', daily = nativeDailyFor(date);
+  const details = await loadNativeDailyScenario(date);
+  expect(details.seed).toBe(`daily-${date}`);
+  const session = await createNativePracticeSession(daily.problemId, undefined, { dailyDate: date, yield: () => Promise.resolve() });
+  expect(localStorage.length).toBe(0);
+  const raw = await cases[`../../learning/content/data/p/${daily.problemId}.json`]();
+  const baseline = createSim({ catalog: session.catalog, problem: applyVariant(raw, daily.variant, session.catalog), mode: 'challenge', seed: daily.seed });
+  baseline.start(); baseline.advance(86400000);
+  session.begin(); await session.runDay();
+  expect(session.outcome?.result.slo).toEqual((baseline.result() as { slo: unknown }).slo);
+  expect(session.outcome?.result.mode).toBe('challenge');
+  expect(session.outcome?.result.seed).toBe(daily.seed);
+  expect(JSON.parse(localStorage.getItem('hotpath.v1.native.assessments.v1')!)[`challenge:${daily.problemId}:${daily.seed}`].attempts).toBe(1);
+  const old = localStorage.getItem('hotpath.v1.' + session.attemptId);
+  expect(readNativeDailyAttempt(date)?.attemptId).toBe(session.attemptId);
+  const restored = await createNativePracticeSession(daily.problemId, session.attemptId, { dailyDate: date });
+  restored.begin(); expect(restored.clockMs).toBe(0);
+  expect(localStorage.getItem('hotpath.v1.' + session.attemptId)).toBe(old);
+  expect(readNativeDailyAttempt('2026-11-21', session.attemptId)).toBeNull();
+  expect(localStorage.getItem('hotpath.v1.progress')).toBeNull();
+  expect(localStorage.getItem('hotpath.v1.bests')).toBeNull();
+  session.dispose(); restored.dispose();
+});

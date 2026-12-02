@@ -125,7 +125,7 @@ afterEach(() => {
 });
 
 describe('command palette', () => {
-  it('Ctrl+K opens it with focus in the box; typing "netf" and Enter opens Netflix', () => {
+  it('Ctrl+K previews Netflix without replacing work until Start in Simulator', () => {
     mount();
     const opener = document.querySelector<HTMLButtonElement>('.app-menu-btn');
     opener?.focus();
@@ -143,6 +143,13 @@ describe('command palette', () => {
       vi.advanceTimersByTime(400);
     });
     expect(dialog()).toBeNull();
+    expect(nodeLabels()).toContain('mine-client');
+    expect(document.querySelector('.ex-selection')?.textContent).toContain('Netflix');
+    const start = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent === 'Start in Simulator',
+    )!;
+    press(start);
+    act(() => vi.advanceTimersByTime(400));
     expect(nodeLabels()).not.toContain('mine-client');
     expect(nodeLabels().length).toBeGreaterThan(10);
     // Focus goes back where it was.

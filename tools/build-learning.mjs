@@ -14,6 +14,7 @@ execFileSync(process.execPath, ['tools/release.mjs'], {
   env: { ...process.env, ESBUILD_DIR: root, SKIP_PREVIEW_IMAGES: '1' },
   stdio: 'inherit',
 });
+rmSync(resolve(root, 'dist/learning/guides'), { recursive: true, force: true });
 cpSync(resolve(root, 'learning/dist'), resolve(root, 'dist/learning'), {
   recursive: true,
 });
@@ -29,16 +30,12 @@ function adaptPages(directory) {
       const html = readFileSync(file, 'utf8')
         .replace(
           /System Designer(?=,? (?:home|·)|<\/title>|<\/span>)/g,
-          'System Design Lab',
+          'System Design Simulator',
         )
         .replace(/https:\/\/systemdesigner\.io\//g, hosted.siteUrl)
         .replace(
           /https:\/\/github\.com\/adityareddy-dev\/system-designer/g,
           'https://github.com/NuthanReddy/system-design-simulator',
-        )
-        .replace(
-          /<nav class="sh-nav" aria-label="Sections">/g,
-          `<nav class="sh-nav" aria-label="Sections"><a class="sh-tab" href="${new URL('../', hosted.siteUrl).pathname}">Simulator</a>`,
         )
         .replace(/<a class="sd-signin"[^>]*>Sign in<\/a>/g, (link) =>
           hosted.enabled ? link : '',
@@ -62,12 +59,14 @@ for (const file of [
   'assets/analytics.js',
   'assets/analytics.css',
   'assets/email-capture.js',
+  'assets/share/guides.png',
+  'media/articles/2026-11/url-shortener-clarifying-answers.png',
 ]) {
   rmSync(resolve(root, 'dist/learning', file), { force: true });
 }
 writeFileSync(
   resolve(root, 'dist/learning/privacy.html'),
-  '<!doctype html><html lang="en"><meta charset="UTF-8"><title>Privacy | System Design Lab</title>' +
+  '<!doctype html><html lang="en"><meta charset="UTF-8"><title>Privacy | System Design Simulator</title>' +
     '<h1>Privacy</h1><p>Read the policy below for local storage, sharing and any configured optional services.</p>' +
     '<p><a href="../privacy/">Read the privacy and hosting policy for both workbenches</a>.</p></html>',
 );

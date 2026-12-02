@@ -22,6 +22,7 @@ export interface CommandPaletteProps {
   recent: readonly string[];
   /** Runs after the palette has closed and focus has gone back. */
   onRun: (cmd: Command) => void;
+  returnFocus?: HTMLElement | null;
 }
 
 export function CommandPalette(props: CommandPaletteProps) {
@@ -43,10 +44,12 @@ function PaletteCard({
   onRun,
   closing,
   unmount,
+  returnFocus,
 }: CommandPaletteProps & { closing: boolean; unmount: () => void }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const base = useId();
 
@@ -64,14 +67,16 @@ function PaletteCard({
      contract every dialog here keeps. */
   useEffect(() => {
     const opener =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      returnFocus ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    openerRef.current = opener;
     const input = inputRef.current;
     input?.focus();
     return () => {
       const a = document.activeElement;
       if (!a || a === document.body || a === input) opener?.focus();
     };
-  }, []);
+  }, [returnFocus]);
 
   /* Keep the active row in view. By hand rather than scrollIntoView, which
      also scrolls every scrollable ancestor and once shifted the whole app. */
@@ -90,6 +95,7 @@ function PaletteCard({
   const run = (cmd: Command | undefined) => {
     if (!cmd || cmd.disabled) return;
     onClose();
+    openerRef.current?.focus({ preventScroll: true });
     onRun(cmd);
   };
 

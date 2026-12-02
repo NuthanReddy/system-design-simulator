@@ -199,7 +199,7 @@ describe('during a challenge', () => {
     expect(container.querySelector('.ins-suggestion')).toBeNull();
   });
 
-  it('holds the load slider still and says why', () => {
+  it('locks exact load editing in a challenge without rendering a slider', () => {
     act(() =>
       root.render(
         <TrafficControl
@@ -227,9 +227,9 @@ describe('during a challenge', () => {
         />,
       ),
     );
-    const slider = container.querySelector<HTMLInputElement>('input[type="range"]')!;
-    expect(slider.disabled).toBe(true);
-    const note = document.getElementById(slider.getAttribute('aria-describedby')!);
-    expect(note?.textContent).toBe('Set by the challenge you are in.');
+    expect(container.querySelector('input[type="range"]')).toBeNull();
+    expect(
+      container.querySelector<HTMLInputElement>('input[type="number"]')!.disabled,
+    ).toBe(true);
   });
 });

@@ -44,7 +44,7 @@ try {
     await pg.setViewport({width,height:844,deviceScaleFactor:1});
     await pg.emulateMediaFeatures([{name:'prefers-color-scheme',value:theme}]);
     await pg.setJavaScriptEnabled(false);
-    for (const route of ['', 'problems/','learn/','guides/','p/url-shortener/','d/2026-11-07/','learn/caching/','guides/two-week-system-design-plan/']) {
+    for (const route of ['', 'problems/','learn/','about/','p/url-shortener/','d/2026-11-07/','learn/caching/','interview/design-a-url-shortener/']) {
       const response=await pg.goto(BASE+route,{waitUntil:'load'});assert.equal(response.status(),200);
       const state=await pg.evaluate(()=>({text:document.body.innerText,width:document.documentElement.scrollWidth,h1:document.querySelector('h1')?.innerText}));
       assert.ok(state.text.length>400&&state.h1,route);assert.ok(state.width<=width,route+' overflows');

@@ -124,7 +124,10 @@ export function renderChallenge(host, ctx, route0) {
       immersive = true;
       const wrap = h('div', { class: 'sh-problem' }, playBar({ backHref: buildHash('challenge/' + date), backLabel: 'Challenge', title: problem.title, sub: `Daily challenge, ${prettyDate(date)}`, right: diffBadge(problem.difficulty) }));
       host.append(wrap);
-      play = mountPlayHost(wrap, ctx, { mode: 'challenge', problem: variantProblem, seed: daily.seed });
+      const saved = ctx.store.get(`native.attempt.challenge.${problem.id}.${daily.seed}`, null);
+      const attempt = saved?.version === 1 && saved.mode === 'challenge' && saved.caseId === problem.id && saved.seed === daily.seed ? saved : null;
+      play = mountPlayHost(wrap, ctx, { mode: 'challenge', problem: variantProblem, seed: daily.seed, attempt,
+        workspaceQuery: route.query, fixedScenario: true, assessmentPolicy: 'native-goals-v1' });
       return;
     }
     immersive = false;
@@ -221,6 +224,10 @@ export function renderChallenge(host, ctx, route0) {
 
   draw(route0);
   // A sign-in on this page merges the account's scores into this browser: redraw so the card, history and streak show them.
+  function beforeUnload(event) {
+    if (play?.controller?.saveAttempt() === false) { event.preventDefault(); event.returnValue = ''; }
+  }
+  window.addEventListener('beforeunload', beforeUnload);
   let redrawTimer = 0;
   if (ctx.bus?.on) {
     offProgress = ctx.bus.on('progress:updated', () => {
@@ -230,10 +237,14 @@ export function renderChallenge(host, ctx, route0) {
     });
   }
   return {
-    get immersive() { return immersive; },
-    title: 'Challenge',
+    get immersive() { return play?.isGuidedWorkspace ? play.immersive : immersive; },
+    nav: true,
+    get keepForExperiment() { return !!play; },
+    beforeLeave: () => play?.controller?.saveAttempt() !== false,
+    pauseForLeave: () => { play?.controller?.pause(); play?.controller?.saveAttempt(); },
+    title: 'Simulator · Daily guided challenge',
     update: draw,
-    destroy() { clearTimeout(redrawTimer); if (offProgress) { offProgress(); offProgress = null; } teardown(); },
+    destroy() { window.removeEventListener('beforeunload', beforeUnload); clearTimeout(redrawTimer); if (offProgress) { offProgress(); offProgress = null; } teardown(); },
     get play() { return play; },
   };
 }
@@ -332,7 +343,7 @@ export function renderBeat(host, ctx, route0) {
       const wrap = h('div', { class: 'sh-problem' }, playBar({ backHref: buildHash('beat/' + route.parts.slice(1).join('/')), backLabel: 'Back', title: problem.title, sub: (s.edited ? `Beat ${who}, target ${s.score} (link edited)` : `Beat ${who}, target ${s.score}`), chip: `${who} ${s.score}`, right: diffBadge(problem.difficulty) }));
       host.append(wrap);
       play = mountPlayHost(wrap, ctx, {
-        mode: 'beat', problem, seed: s.seed,
+        mode: 'beat', problem, seed: s.seed, workspaceQuery: route.query, fixedScenario: true, assessmentPolicy: 'native-goals-v1',
         overlay: { graph: ghost ? s.graph : null, score: s.score, name: named && !trusted ? who + ' (name unchecked)' : who, share: raw, availability: s.availability, p99: s.p99, cost: s.cost },
       });
       offDay = ctx.bus.on('play:day-end', (e) => {
@@ -370,16 +381,17 @@ export function renderBeat(host, ctx, route0) {
         h('span', { class: 'sh-row-text' }, h('span', { class: 'sh-row-title', text: 'Show their design as a faint ghost' }), h('span', { class: 'sh-row-desc', text: s.graph ? 'A peek at how they built it. Off by default so you can try your own idea first.' : 'Their design is not included in this link.' })),
         h('span', { class: 'sh-switch' }, ghostBox, h('span', { class: 'sh-switch-track', 'aria-hidden': 'true' }, h('span', { class: 'sh-switch-thumb' })))),
       h('div', { class: 'sh-btn-row' },
-        h('button', { type: 'button', class: 'sh-btn sh-btn--primary sh-btn--lg', onclick: () => ctx.router.go(buildHash('beat/' + route.parts.slice(1).join('/'), { go: 1, ghost: ghostBox.checked ? 1 : undefined })) }, ico('ui.play', 20), 'Beat it'),
+        h('button', { type: 'button', class: 'sh-btn sh-btn--primary sh-btn--lg', onclick: () => ctx.router.go(buildHash('beat/' + route.parts.slice(1).join('/'), { go: 1, ghost: ghostBox.checked ? 1 : undefined })) }, ico('ui.play', 20), 'Try this scenario'),
         h('a', { class: 'sh-btn sh-btn--lg', href: '#/practice/' + problem.id }, 'Practice it first')),
-      h('p', { class: 'sh-fine', text: 'Same problem, same seed, same traffic. The score is replayed in your browser. The design stays inside the link.' }));
+      h('p', { class: 'sh-fine', text: 'The saved legacy score is replayed unchanged. New runs use native-goals-v1 and are not comparable to that old 1,000-point target. The design stays inside the link.' }));
     host.append(h('div', { class: 'sh-page sh-page--narrow' }, card));
   }
 
   draw(route0);
   return {
-    get immersive() { return immersive; },
-    title: 'Beat my design',
+    get immersive() { return play?.isGuidedWorkspace ? play.immersive : immersive; },
+    nav: true,
+    title: 'Simulator · Shared-score challenge',
     update: (r) => draw(r),
     destroy() { dead = true; teardown(); },
     get play() { return play; },

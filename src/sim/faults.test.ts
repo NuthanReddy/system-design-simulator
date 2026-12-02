@@ -103,14 +103,17 @@ describe('fault schedule: no faults', () => {
    * database got faster and its API's own work 2ms shorter, so a slot held
    * across the database call still turns over in about 25ms. All five are
    * the x86-64 hashes, the bytes Linux and Windows CI produce.
+   * circuit-breaker and autoscaling-service now own their controls on API
+   * Server; event-driven uses service-owned gateway and sidecar controls
+   * with an explicit route balancer. Those three baselines were re-recorded.
    */
   const GOLDEN: Record<string, string> = {
     'single-server': '9491f136831920eeee5f4f461174c811b3d5972d4aa5088c2318079bed1f6277',
     'circuit-breaker':
-      '4f855031bfce6b6cb6830abd15c00302b0018f5f30751e376eac5605834217d4',
+      'b43b63ca12441cb458399bc28430e5c9e734a5be5171b5364f28fc0a44b96018',
     'autoscaling-service':
-      '278c25c15e0dcd3ff0af8be2a3aa4747759bbc3265f3e4590af74a0d615210c6',
-    'event-driven': '88a07c5a2eefdc7ee7de4ef759fd9fd56575a1dcac94ec3fcc445d79bd51d875',
+      'd42835869225da0cee168a24c1127721137cf930564f7743572be8f5e20d8ba4',
+    'event-driven': '9e35e64859703ef9a39b09a5e06f4c382febd0047f7d7361f3c5806b09c9a928',
     'multi-region': 'cbfeda1fec110f5cc12c00f2417ddc356f9d7e0aaffc1951d65c61e20d19601c',
   };
 
@@ -222,19 +225,19 @@ describe('fault schedule: each action', () => {
 
   it('cut severs one edge without faulting either end, restore reconnects it', () => {
     const t = withFaults(preset('circuit-breaker'), [
-      { atMs: 1000, action: 'cut', edgeId: 'breaker->payments' },
-      { atMs: 3000, action: 'restore', edgeId: 'breaker->payments' },
+      { atMs: 1000, action: 'cut', edgeId: 'api->payments' },
+      { atMs: 3000, action: 'restore', edgeId: 'api->payments' },
     ]);
     const { engine, snap: cut } = at(t, 2500);
-    expect(cut.edgeState['breaker->payments']).toBe('cut');
+    expect(cut.edgeState['api->payments']).toBe('cut');
     expect(cut.activeFailures).toEqual([]);
-    expect(engine.activeCuts()).toEqual(['breaker->payments']);
+    expect(engine.activeCuts()).toEqual(['api->payments']);
     expect(cut.failuresByReason.partitioned).toBeGreaterThan(0);
 
     const restored = at(t, 9000);
-    expect(restored.snap.edgeState['breaker->payments']).not.toBe('cut');
+    expect(restored.snap.edgeState['api->payments']).not.toBe('cut');
     expect(restored.engine.activeCuts()).toEqual([]);
-    expect(restored.snap.edgeFlow['breaker->payments']).toBeGreaterThan(0);
+    expect(restored.snap.edgeFlow['api->payments']).toBeGreaterThan(0);
   });
 
   it('a cut leaves a fault on the same node in place, unlike a partition', () => {
@@ -636,7 +639,7 @@ describe('sanitizeFaults', () => {
 
   it('keeps valid entries in order and strips fields they do not use', () => {
     const input = [
-      { atMs: 5, action: 'cut', edgeId: 'api->breaker', nodeId: 'api', extra: 1 },
+      { atMs: 5, action: 'cut', edgeId: 'api->payments', nodeId: 'api', extra: 1 },
       {
         atMs: 0,
         action: 'inject',
@@ -647,7 +650,7 @@ describe('sanitizeFaults', () => {
       { atMs: 1, action: 'clear', nodeId: 'api', kind: 'crash' },
     ];
     expect(sanitizeFaults(input, t)).toEqual([
-      { atMs: 5, action: 'cut', edgeId: 'api->breaker' },
+      { atMs: 5, action: 'cut', edgeId: 'api->payments' },
       { atMs: 0, action: 'inject', nodeId: 'api', kind: 'slow', opts: { factor: 2 } },
       { atMs: 1, action: 'clear', nodeId: 'api' },
     ]);
@@ -673,7 +676,7 @@ describe('sanitizeFaults', () => {
         action: 'inject',
         nodeId: 'api',
         kind: 'partition',
-        opts: { edgeIds: ['api->breaker', 'ghost'] },
+        opts: { edgeIds: ['api->payments', 'ghost'] },
       },
     ];
     const dropped: string[] = [];

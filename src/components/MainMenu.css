@@ -70,6 +70,7 @@
 }
 
 .mn-item {
+  text-decoration: none;
   display: flex;
   align-items: center;
   gap: var(--sp-3);
@@ -84,6 +85,14 @@
   font-size: var(--fs-base);
   text-align: left;
   cursor: pointer;
+}
+.mn-item[aria-current]::after {
+  content: '✓';
+  margin-left: auto;
+}
+.mn-item[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .mn-item:hover {

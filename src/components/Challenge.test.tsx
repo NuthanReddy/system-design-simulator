@@ -243,6 +243,8 @@ describe('the check', () => {
       `Not yet. The slowest 1 in 100 requests took ${p99Goal.max + 1}ms, and the goal is ${p99Goal.max}ms or less.`,
     );
     expect(container.querySelector('.chal-chip')?.textContent).toBe('Not yet');
+    expect(text().match(/The slowest 1 in 100 requests took/g)).toHaveLength(1);
+    expect(container.querySelector('.chal-announcement')).toBeNull();
   });
 
   it('gives one reason line from the run counts', () => {
@@ -381,8 +383,8 @@ describe('what a student sees first', () => {
     render({ check: { status: 'verdict', verdict: missed } });
     expect(container.querySelectorAll('.chal-body > .chal-goals').length).toBe(1);
     expect(goalStates()).toEqual([
-      [`${p99Goal.max + 1}ms`, 'Not met'],
-      ['0.2%', 'Met'],
+      [`3-run check: ${p99Goal.max + 1}ms`, 'Not met'],
+      ['3-run check: 0.2%', 'Met'],
     ]);
     expect(text()).toContain(`Goal: ${p99Goal.max}ms or less`);
   });
@@ -582,8 +584,8 @@ describe('the check beside the bar', () => {
       ...container.querySelectorAll('.chal-body > .chal-goals .chal-goal-now'),
     ];
     expect(now.map((n) => n.textContent)).toEqual([
-      'Right now 127ms',
-      'Right now 0.4%',
+      'Live now: 127ms',
+      'Live now: 0.4%',
     ]);
   });
 
@@ -607,9 +609,28 @@ describe('the check beside the bar', () => {
       live: liveAt(p99Goal.max + 80, 0),
       liveMs: 45_000,
     });
-    expect(text()).toContain('Live numbers move with the run on screen.');
+    expect(text()).toContain('Live now reflects only the last few seconds on screen.');
     render({ check: { status: 'verdict', verdict: passed }, live: liveAt(100, 0) });
     expect(text()).not.toContain('Live numbers');
+  });
+
+  it('explains a missed check beside a live zero before warm-up and after the test window', () => {
+    render({
+      check: { status: 'verdict', verdict: missed },
+      live: liveAllMet,
+      liveMs: 4000,
+    });
+    expect(text()).toContain('3-run check:');
+    expect(text()).toContain('Live now (at 4s):');
+    expect(text()).toContain('has not reached the');
+    expect(text()).toContain('Watch run');
+    render({
+      check: { status: 'verdict', verdict: missed },
+      live: liveAllMet,
+      liveMs: 70000,
+    });
+    expect(text()).toContain('last few seconds');
+    expect(text()).toContain('decide pass/fail');
   });
 });
 

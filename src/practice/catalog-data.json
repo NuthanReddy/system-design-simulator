@@ -1,0 +1,2380 @@
+[
+  {
+    "id": "url-shortener",
+    "title": "URL shortener",
+    "difficulty": "Easy",
+    "topics": [
+      "caching",
+      "back-of-envelope",
+      "consistent-hashing",
+      "simplest-design",
+      "lead-interview"
+    ],
+    "groupId": "core",
+    "groupTitle": "Core building blocks",
+    "prompt": "People paste a long web address and get back a short one. Millions of other people then tap that short link, so reading is almost everything. Keep every tap fast, and never lose a link.",
+    "workload": [
+      "5,000 peak req/s",
+      "99% redirects",
+      "1% link creations"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 200 ms",
+      "99.9% success",
+      "No acknowledged-write loss"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 200 ms · 99.9% success · No acknowledged-write loss"
+  },
+  {
+    "id": "rate-limiter-service",
+    "title": "Rate limiter for a public API",
+    "difficulty": "Medium",
+    "topics": [
+      "rate-limiting",
+      "hot-keys",
+      "multi-tenancy",
+      "leader-consensus"
+    ],
+    "groupId": "core",
+    "groupTitle": "Core building blocks",
+    "prompt": "Developers call your public API from scripts and apps. A few misbehaving or malicious clients can crowd out everyone else. Build limits that are fair, fast and cheap, and that survive a retry storm.",
+    "workload": [
+      "20,000 peak req/s",
+      "85% Read",
+      "15% Write"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 250 ms",
+      "99.9% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 250 ms · 99.9% success"
+  },
+  {
+    "id": "search-autocomplete",
+    "title": "Search autocomplete",
+    "difficulty": "Medium",
+    "topics": [
+      "caching",
+      "search-indexing"
+    ],
+    "groupId": "core",
+    "groupTitle": "Core building blocks",
+    "prompt": "As people type, they expect suggestions after every letter, in the blink of an eye. Most people type the same popular beginnings. When news breaks, one phrase suddenly dominates.",
+    "workload": [
+      "60,000 peak req/s",
+      "96% Search",
+      "4% Analytics event"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "99.9% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · 99.9% success"
+  },
+  {
+    "id": "notification-service",
+    "title": "Notification service",
+    "difficulty": "Medium",
+    "topics": [
+      "queues-backpressure",
+      "idempotency-retries",
+      "work-across-services",
+      "slos-error-budgets",
+      "team-boundaries"
+    ],
+    "groupId": "core",
+    "groupTitle": "Core building blocks",
+    "prompt": "Every other team asks you to send messages: order shipped, new login, a sale starting. You send them by push, email and text through outside providers who have their own limits. Send each message once, and never block the team that asked.",
+    "workload": [
+      "8,000 peak req/s",
+      "70% Notification",
+      "20% Analytics event",
+      "10% Write"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 30000 ms · Notification",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Required proof: consent"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 30000 ms · Notification · 99.9% success · No acknowledged-write loss · Required proof: consent"
+  },
+  {
+    "id": "login-sso",
+    "title": "Login and single sign-on",
+    "difficulty": "Medium",
+    "topics": [
+      "rate-limiting",
+      "security-compliance"
+    ],
+    "groupId": "core",
+    "groupTitle": "Core building blocks",
+    "prompt": "Employees and customers sign in to many apps through one account. Most of the day is quiet, then 9 am arrives and everyone signs in at once. Attackers also hammer the login with stolen passwords. Let real people in quickly and keep the rest out.",
+    "workload": [
+      "6,000 peak req/s",
+      "70% Read",
+      "30% Sign-in"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 1000 ms · Sign-in",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: audit-log"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 1000 ms · Sign-in · 99.9% success · No acknowledged-write loss · Read your writes · Required proof: audit-log"
+  },
+  {
+    "id": "job-scheduler",
+    "title": "Scheduled job service",
+    "difficulty": "Hard",
+    "topics": [
+      "queues-backpressure",
+      "idempotency-retries",
+      "leader-consensus",
+      "work-across-services",
+      "ordering-time"
+    ],
+    "groupId": "core",
+    "groupTitle": "Core building blocks",
+    "prompt": "Customers register jobs: \"call my web address every night at 02:00\" or \"every hour on the hour\". Aim to fire within 5 seconds; work still waiting after 60 seconds counts as failed. Retry safely after a crash. One external effect requires the customer endpoint to honor a stable job occurrence key. Half the world picks the top of the hour, so a huge crowd of jobs comes due in the same second.",
+    "workload": [
+      "1,200 peak req/s",
+      "70% Webhook",
+      "15% Write",
+      "15% Read"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 1500 ms",
+      "Successful-request p99 ≤ 5000 ms · Webhook",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 1500 ms · Successful-request p99 ≤ 5000 ms · Webhook · 99.9% success · No acknowledged-write loss · Read your writes"
+  },
+  {
+    "id": "object-storage",
+    "title": "Object storage service",
+    "difficulty": "Hard",
+    "topics": [
+      "storage-tiers",
+      "sharding",
+      "consistent-hashing",
+      "copies-quorums",
+      "storage-engine"
+    ],
+    "groupId": "core",
+    "groupTitle": "Core building blocks",
+    "prompt": "Customers store billions of files, from tiny pictures to huge videos, and fetch them by name. The service must never lose a file, scale without a limit and stay cheap. Most files are written once and rarely read again.",
+    "workload": [
+      "12,000 peak req/s",
+      "75% Read",
+      "15% Upload",
+      "10% Write"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 4000 ms · Upload",
+      "99.95% success",
+      "No acknowledged-write loss",
+      "Required proof: encryption"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 4000 ms · Upload · 99.95% success · No acknowledged-write loss · Required proof: encryption"
+  },
+  {
+    "id": "photo-sharing",
+    "title": "Photo sharing",
+    "difficulty": "Easy",
+    "topics": [
+      "cdn",
+      "storage-tiers"
+    ],
+    "groupId": "media",
+    "groupTitle": "Media and streaming",
+    "prompt": "You are building a photo app. People post pictures and everyone else scrolls through them. Almost all the traffic is people looking at photos, and the photos take up far more room than anything else you store.",
+    "workload": [
+      "6,000 peak req/s",
+      "94% Read",
+      "5% Write",
+      "1% Upload"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 450 ms",
+      "Successful-request p99 ≤ 4000 ms · Upload",
+      "99.9% success",
+      "No acknowledged-write loss"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 450 ms · Successful-request p99 ≤ 4000 ms · Upload · 99.9% success · No acknowledged-write loss"
+  },
+  {
+    "id": "podcast-hosting",
+    "title": "Podcast hosting",
+    "difficulty": "Easy",
+    "topics": [
+      "cdn",
+      "cost"
+    ],
+    "groupId": "media",
+    "groupTitle": "Media and streaming",
+    "prompt": "You host shows for creators. Listeners press play and download big audio files, and creators upload a new episode now and then. The audio is the bill: every episode downloaded costs bandwidth.",
+    "workload": [
+      "40 peak req/s",
+      "80% Stream chunk",
+      "17% Read",
+      "2% Write",
+      "1% Upload"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 1500 ms · Stream chunk",
+      "Successful-request p99 ≤ 8000 ms · Upload",
+      "99.9% success",
+      "No acknowledged-write loss"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 1500 ms · Stream chunk · Successful-request p99 ≤ 8000 ms · Upload · 99.9% success · No acknowledged-write loss"
+  },
+  {
+    "id": "news-site",
+    "title": "News site",
+    "difficulty": "Easy",
+    "topics": [
+      "caching",
+      "cdn"
+    ],
+    "groupId": "media",
+    "groupTitle": "Media and streaming",
+    "prompt": "You run a news site. Millions read the same few stories, and when something big happens almost everyone opens the same page in the same minute. Editors publish all day, and readers expect fresh headlines.",
+    "workload": [
+      "8,000 peak req/s",
+      "95% Read",
+      "3% Search",
+      "1% Analytics event",
+      "0.5% Write",
+      "0.5% Sign-in"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 350 ms",
+      "Successful-request p99 ≤ 500 ms · Search",
+      "99.9% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 350 ms · Successful-request p99 ≤ 500 ms · Search · 99.9% success"
+  },
+  {
+    "id": "music-streaming",
+    "title": "Music streaming",
+    "difficulty": "Medium",
+    "topics": [
+      "cdn",
+      "caching",
+      "search-indexing"
+    ],
+    "groupId": "media",
+    "groupTitle": "Media and streaming",
+    "prompt": "People search for songs, build playlists and press play. The audio is the heavy part, and a hit song is played by millions at once. Playback must not stutter, even when part of your system fails.",
+    "workload": [
+      "500 peak req/s",
+      "50% Stream chunk",
+      "20% Search",
+      "20% Read",
+      "6% Analytics event",
+      "2% Write",
+      "2% Sign-in"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 350 ms",
+      "Successful-request p99 ≤ 1000 ms · Stream chunk",
+      "Successful-request p99 ≤ 400 ms · Search",
+      "99.5% success",
+      "Read your writes"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 350 ms · Successful-request p99 ≤ 1000 ms · Stream chunk · Successful-request p99 ≤ 400 ms · Search · 99.5% success · Read your writes"
+  },
+  {
+    "id": "video-on-demand",
+    "title": "Video streaming",
+    "difficulty": "Medium",
+    "topics": [
+      "cdn",
+      "cost",
+      "storage-tiers"
+    ],
+    "groupId": "media",
+    "groupTitle": "Media and streaming",
+    "prompt": "You run a movie and series service for a growing audience. Each viewer pulls a few seconds of video at a time for two hours straight. Bandwidth is the largest cost by far, and everyone wants to start watching in the evening.",
+    "workload": [
+      "600 peak req/s",
+      "80% Stream chunk",
+      "10% Read",
+      "4% Search",
+      "2% Sign-in",
+      "4% Analytics event"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 1000 ms · Stream chunk",
+      "Successful-request p99 ≤ 400 ms · Search",
+      "99.9% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 1000 ms · Stream chunk · Successful-request p99 ≤ 400 ms · Search · 99.9% success"
+  },
+  {
+    "id": "short-video-feed",
+    "title": "Short-video feed",
+    "difficulty": "Medium",
+    "topics": [
+      "cdn",
+      "caching",
+      "hot-keys"
+    ],
+    "groupId": "media",
+    "groupTitle": "Media and streaming",
+    "prompt": "People swipe through an endless feed of clips of 10 to 30 seconds. The next clip must already be on the phone before the swipe. One clip can suddenly get millions of views, and every view is a signal that picks what to show next.",
+    "workload": [
+      "1,500 peak req/s",
+      "55% Stream chunk",
+      "25% Read",
+      "12% Analytics event",
+      "4% Search",
+      "3% Write",
+      "1% Upload"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 450 ms",
+      "Successful-request p99 ≤ 1000 ms · Stream chunk",
+      "Successful-request p99 ≤ 6000 ms · Upload",
+      "99.8% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 450 ms · Successful-request p99 ≤ 1000 ms · Stream chunk · Successful-request p99 ≤ 6000 ms · Upload · 99.8% success"
+  },
+  {
+    "id": "video-upload-pipeline",
+    "title": "Video upload pipeline",
+    "difficulty": "Hard",
+    "topics": [
+      "queues-backpressure",
+      "idempotency-retries"
+    ],
+    "groupId": "media",
+    "groupTitle": "Media and streaming",
+    "prompt": "Creators upload videos that must be converted into several qualities before anyone can watch. Conversion is slow, costs real money per video, and the converter sometimes fails on a broken file. Nothing a creator uploads can be lost.",
+    "workload": [
+      "150 peak req/s",
+      "60% Read",
+      "30% Stream chunk",
+      "7.8% Analytics event",
+      "2% Write",
+      "0.2% Upload"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 450 ms",
+      "Successful-request p99 ≤ 1000 ms · Stream chunk",
+      "Successful-request p99 ≤ 5000 ms · Upload",
+      "Successful-request p99 ≤ 500 ms · Write",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 450 ms · Successful-request p99 ≤ 1000 ms · Stream chunk · Successful-request p99 ≤ 5000 ms · Upload · Successful-request p99 ≤ 500 ms · Write · 99.9% success · No acknowledged-write loss · Read your writes"
+  },
+  {
+    "id": "live-streaming",
+    "title": "Live streaming",
+    "difficulty": "Hard",
+    "topics": [
+      "cdn",
+      "realtime-connections",
+      "fanout"
+    ],
+    "groupId": "media",
+    "groupTitle": "Media and streaming",
+    "prompt": "Streamers broadcast live and thousands watch together, with a chat on the side. Everyone wants the same piece of video at the same second, so nothing can be saved for later. When a big streamer goes live, the whole audience arrives at once.",
+    "workload": [
+      "3,200 peak req/s",
+      "70% Live segment",
+      "20% Message",
+      "6% Read",
+      "2% Sign-in",
+      "2% Write"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 1500 ms · Live segment",
+      "Successful-request p99 ≤ 600 ms · Message",
+      "99.8% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 1500 ms · Live segment · Successful-request p99 ≤ 600 ms · Message · 99.8% success"
+  },
+  {
+    "id": "comments-and-likes",
+    "title": "Comments and likes",
+    "difficulty": "Easy",
+    "topics": [
+      "hot-keys",
+      "caching"
+    ],
+    "groupId": "social",
+    "groupTitle": "Social and messaging",
+    "prompt": "Under every post sits a like counter and a comment list. Millions tap the heart on the same famous post at the same moment. Showing the exact number is not essential, but showing the person their own like is.",
+    "workload": [
+      "30,000 peak req/s",
+      "80% Read",
+      "18% Write",
+      "2% Analytics event"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 450 ms",
+      "Successful-request p99 ≤ 500 ms · Write",
+      "99.9% success",
+      "Read your writes"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 450 ms · Successful-request p99 ≤ 500 ms · Write · 99.9% success · Read your writes"
+  },
+  {
+    "id": "chat-app",
+    "title": "One-to-one chat",
+    "difficulty": "Medium",
+    "topics": [
+      "realtime-connections",
+      "idempotency-retries",
+      "ordering-time",
+      "consistency-models",
+      "device-sync"
+    ],
+    "groupId": "social",
+    "groupTitle": "Social and messaging",
+    "prompt": "People send short messages to each other from their phones. A message must arrive once, in order, even when the phone is on a bad connection and sends it again. If the other person is offline, the message waits and a notification goes out.",
+    "workload": [
+      "20,000 peak req/s",
+      "55% Message",
+      "15% Sync change",
+      "10% Read",
+      "10% Analytics event",
+      "2% Sign-in",
+      "8% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 300 ms · Message",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 300 ms · Message · 99.9% success · No acknowledged-write loss · Read your writes"
+  },
+  {
+    "id": "stories",
+    "title": "Disappearing stories",
+    "difficulty": "Medium",
+    "topics": [
+      "storage-tiers",
+      "cdn"
+    ],
+    "groupId": "social",
+    "groupTitle": "Social and messaging",
+    "prompt": "People post photos and short clips that vanish after 24 hours. Followers tap through a tray of stories every day, and the poster sees who looked. Deleting on time matters: storage must not grow forever.",
+    "workload": [
+      "3,000 peak req/s",
+      "67% Read",
+      "10% Stream chunk",
+      "2% Upload",
+      "3% Write",
+      "18% Analytics event"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 450 ms",
+      "Successful-request p99 ≤ 1000 ms · Stream chunk",
+      "Successful-request p99 ≤ 5000 ms · Upload",
+      "99.8% success",
+      "Read your writes"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 450 ms · Successful-request p99 ≤ 1000 ms · Stream chunk · Successful-request p99 ≤ 5000 ms · Upload · 99.8% success · Read your writes"
+  },
+  {
+    "id": "social-feed",
+    "title": "Social feed",
+    "difficulty": "Hard",
+    "topics": [
+      "fanout",
+      "caching",
+      "hot-keys"
+    ],
+    "groupId": "social",
+    "groupTitle": "Social and messaging",
+    "prompt": "Every person opens the app and sees a feed of posts from the people they follow. Most people have a few hundred followers, but a few have millions, and when they post, millions of feeds must change. The feed must be fast and your own post must show up at once.",
+    "workload": [
+      "60,000 peak req/s",
+      "80% Read",
+      "12% Analytics event",
+      "3% Notification",
+      "2% Write",
+      "2% Search",
+      "1% Sign-in"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 350 ms",
+      "Successful-request p99 ≤ 500 ms · Search",
+      "99.9% success",
+      "Read your writes"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 350 ms · Successful-request p99 ≤ 500 ms · Search · 99.9% success · Read your writes"
+  },
+  {
+    "id": "group-chat-presence",
+    "title": "Group chat and presence",
+    "difficulty": "Hard",
+    "topics": [
+      "realtime-connections",
+      "fanout",
+      "consistency"
+    ],
+    "groupId": "social",
+    "groupTitle": "Social and messaging",
+    "prompt": "Teams talk in channels with many people. Everyone sees messages in the same order, sees who is online and who is typing, and gets notified when mentioned. At nine every morning thousands of workplaces start at once, and one announcement can reach a channel of tens of thousands.",
+    "workload": [
+      "25,000 peak req/s",
+      "45% Message",
+      "20% Analytics event",
+      "15% Read",
+      "5% Write",
+      "5% Sync change",
+      "5% Notification",
+      "3% Search",
+      "2% Sign-in"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 300 ms · Message",
+      "Successful-request p99 ≤ 700 ms · Search",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: audit-log",
+      "Required proof: encryption"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 300 ms · Message · Successful-request p99 ≤ 700 ms · Search · 99.9% success · No acknowledged-write loss · Read your writes · Required proof: audit-log · Required proof: encryption"
+  },
+  {
+    "id": "invoicing-billing",
+    "title": "Invoicing and billing",
+    "difficulty": "Easy",
+    "topics": [
+      "queues-backpressure",
+      "idempotency-retries"
+    ],
+    "groupId": "fintech",
+    "groupTitle": "Finance and payments",
+    "prompt": "Small businesses create invoices, email them to customers and take card payments online. On the last working day of the month everyone sends and chases invoices at once. Nobody may get the same invoice email twice, and no invoice may vanish.",
+    "workload": [
+      "800 peak req/s",
+      "59% Read",
+      "20% Write",
+      "10% Report",
+      "10% Payment",
+      "1% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 3000 ms · Report",
+      "99.5% success",
+      "No acknowledged-write loss"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 3000 ms · Report · 99.5% success · No acknowledged-write loss"
+  },
+  {
+    "id": "payroll-run",
+    "title": "Payroll run",
+    "difficulty": "Easy",
+    "topics": [
+      "idempotency-retries",
+      "queues-backpressure"
+    ],
+    "groupId": "fintech",
+    "groupTitle": "Finance and payments",
+    "prompt": "On pay day your system tells the payment rail to move salaries for two million employees, then publishes a payslip for each one. Employees open the app at breakfast to see if they were paid. Paying anyone twice is the one thing you must never do.",
+    "workload": [
+      "2,400 peak req/s",
+      "30% Read",
+      "10% Sign-in",
+      "5% Write",
+      "10% Batch task",
+      "30% Payment",
+      "15% Report"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 500 ms",
+      "Successful-request p99 ≤ 4000 ms · Report",
+      "Successful-request p99 ≤ 60000 ms · Batch task",
+      "99.5% success",
+      "No acknowledged-write loss",
+      "Required proof: encryption"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 500 ms · Successful-request p99 ≤ 4000 ms · Report · Successful-request p99 ≤ 60000 ms · Batch task · 99.5% success · No acknowledged-write loss · Required proof: encryption"
+  },
+  {
+    "id": "payments-checkout",
+    "title": "Checkout payments",
+    "difficulty": "Medium",
+    "topics": [
+      "idempotency-retries",
+      "circuit-breakers",
+      "work-across-services",
+      "consistency-models"
+    ],
+    "groupId": "fintech",
+    "groupTitle": "Finance and payments",
+    "prompt": "Online shops send you their customers at the moment they pay. You call a card processor, record the order and answer in a couple of seconds. When the processor is slow or down, shoppers refresh and tap Pay again.",
+    "workload": [
+      "2,000 peak req/s",
+      "50% Read",
+      "15% Write",
+      "20% Payment",
+      "15% Sign-in"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 3500 ms · Payment",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Required proof: encryption",
+      "Required proof: audit-log"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 3500 ms · Payment · 99.9% success · No acknowledged-write loss · Required proof: encryption · Required proof: audit-log"
+  },
+  {
+    "id": "digital-wallet",
+    "title": "Peer-to-peer wallet",
+    "difficulty": "Medium",
+    "topics": [
+      "consistency",
+      "idempotency-retries",
+      "security-compliance"
+    ],
+    "groupId": "fintech",
+    "groupTitle": "Finance and payments",
+    "prompt": "People split dinner by sending each other money from their phones. A transfer takes money from one balance and adds it to another, and the sender must see the new balance right away. A flaky mobile connection often makes the app send the same transfer twice.",
+    "workload": [
+      "2,500 peak req/s",
+      "50% Read",
+      "20% Payment",
+      "10% Sign-in",
+      "10% Write",
+      "10% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 700 ms",
+      "Successful-request p99 ≤ 800 ms · Payment",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: audit-log",
+      "Required proof: encryption",
+      "Required proof: access-control"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 700 ms · Successful-request p99 ≤ 800 ms · Payment · 99.9% success · No acknowledged-write loss · Read your writes · Required proof: audit-log · Required proof: encryption · Required proof: access-control"
+  },
+  {
+    "id": "insurance-claims",
+    "title": "Insurance claims",
+    "difficulty": "Medium",
+    "topics": [
+      "queues-backpressure",
+      "security-compliance"
+    ],
+    "groupId": "fintech",
+    "groupTitle": "Finance and payments",
+    "prompt": "After a hailstorm, thousands of drivers file claims online, each with a handful of photos. The storm offer ends at 5 pm, so everyone files at the last minute. Every claim must be saved safely, and every customer gets a confirmation email.",
+    "workload": [
+      "400 peak req/s",
+      "53% Read",
+      "15% Sign-in",
+      "10% Write",
+      "10% Upload",
+      "10% Report",
+      "2% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 4000 ms · Upload",
+      "Successful-request p99 ≤ 3000 ms · Report",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Required proof: audit-log",
+      "Required proof: encryption",
+      "Required proof: pii-vault",
+      "Required proof: retention"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 4000 ms · Upload · Successful-request p99 ≤ 3000 ms · Report · 99.9% success · No acknowledged-write loss · Required proof: audit-log · Required proof: encryption · Required proof: pii-vault · Required proof: retention"
+  },
+  {
+    "id": "bnpl-credit",
+    "title": "Buy now, pay later",
+    "difficulty": "Medium",
+    "topics": [
+      "circuit-breakers",
+      "queues-backpressure",
+      "idempotency-retries"
+    ],
+    "groupId": "fintech",
+    "groupTitle": "Finance and payments",
+    "prompt": "At checkout a shopper picks \"pay in four\". You score the shopper in a few seconds, then charge the first quarter on their card. The card network sometimes asks you to slow down, and when apps retry, the retries make it worse.",
+    "workload": [
+      "3,000 peak req/s",
+      "40% Read",
+      "15% Sign-in",
+      "20% Payment",
+      "10% Write",
+      "15% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 5000 ms · Payment",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Required proof: audit-log",
+      "Required proof: encryption",
+      "Required proof: consent"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 5000 ms · Payment · 99.9% success · No acknowledged-write loss · Required proof: audit-log · Required proof: encryption · Required proof: consent"
+  },
+  {
+    "id": "bank-ledger",
+    "title": "Bank ledger",
+    "difficulty": "Hard",
+    "topics": [
+      "consistency",
+      "security-compliance",
+      "multi-region",
+      "copies-quorums",
+      "consistency-models",
+      "storage-engine"
+    ],
+    "groupId": "fintech",
+    "groupTitle": "Finance and payments",
+    "prompt": "You run the system of record for a regional bank: every deposit, withdrawal and card settlement is a posting that must be exact and permanent. Customers in two continents read balances all day, and regulators can ask for proof at any time. A bad day for you is a loss of even one posting.",
+    "workload": [
+      "6,000 peak req/s",
+      "50% Read",
+      "30% Payment",
+      "10% Sign-in",
+      "5% Write",
+      "5% Report"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 700 ms",
+      "Successful-request p99 ≤ 500 ms · Payment",
+      "Successful-request p99 ≤ 6000 ms · Report",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: audit-log",
+      "Required proof: encryption",
+      "Required proof: backups",
+      "Required proof: access-control",
+      "Required proof: retention"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 700 ms · Successful-request p99 ≤ 500 ms · Payment · Successful-request p99 ≤ 6000 ms · Report · 99.9% success · No acknowledged-write loss · Read your writes · Required proof: audit-log · Required proof: encryption · Required proof: backups · Required proof: access-control · Required proof: retention"
+  },
+  {
+    "id": "stock-order-matching",
+    "title": "Stock order matching",
+    "difficulty": "Hard",
+    "topics": [
+      "consistency",
+      "queues-backpressure"
+    ],
+    "groupId": "fintech",
+    "groupTitle": "Finance and payments",
+    "prompt": "Brokers and traders send buy and sell orders, and you pair them fairly: the earliest order at the best price goes first. At the market open a rush of orders arrives in seconds. Every accepted order must be in one agreed sequence, and no trade may be lost or invented.",
+    "workload": [
+      "10,000 peak req/s",
+      "45% Write",
+      "50% Read",
+      "5% Sign-in"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 250 ms · Write",
+      "99.95% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: audit-log",
+      "Required proof: access-control",
+      "Required proof: backups"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 250 ms · Write · 99.95% success · No acknowledged-write loss · Read your writes · Required proof: audit-log · Required proof: access-control · Required proof: backups"
+  },
+  {
+    "id": "fraud-detection",
+    "title": "Real-time fraud detection",
+    "difficulty": "Hard",
+    "topics": [
+      "ai-serving",
+      "circuit-breakers"
+    ],
+    "groupId": "fintech",
+    "groupTitle": "Finance and payments",
+    "prompt": "Every card payment asks your system \"is this fraud?\" and wants the answer within about 150 milliseconds. Each check looks up the cardholder's recent habits and runs a model. The holiday shopping rush doubles the volume, and a bad model update can start declining honest customers.",
+    "workload": [
+      "5,000 peak req/s",
+      "80% Payment",
+      "10% Analytics event",
+      "5% Read",
+      "5% Report"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 150 ms · Payment",
+      "99.95% success",
+      "Required proof: audit-log",
+      "Required proof: encryption"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 150 ms · Payment · 99.95% success · Required proof: audit-log · Required proof: encryption"
+  },
+  {
+    "id": "crypto-exchange",
+    "title": "Crypto exchange",
+    "difficulty": "Hard",
+    "topics": [
+      "rate-limiting",
+      "consistency",
+      "security-compliance"
+    ],
+    "groupId": "fintech",
+    "groupTitle": "Finance and payments",
+    "prompt": "People trade coins, check prices and withdraw funds around the clock from every continent. A sudden price crash makes everyone log in and trade at once, attackers flood you hoping to knock the site over, and a leaked key could empty a wallet. Balances must never be wrong.",
+    "workload": [
+      "6,000 peak req/s",
+      "50% Read",
+      "25% Write",
+      "5% Payment",
+      "15% Sign-in",
+      "5% Report"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 700 ms",
+      "Successful-request p99 ≤ 1500 ms · Payment",
+      "Successful-request p99 ≤ 5000 ms · Report",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: audit-log",
+      "Required proof: encryption",
+      "Required proof: access-control"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 700 ms · Successful-request p99 ≤ 1500 ms · Payment · Successful-request p99 ≤ 5000 ms · Report · 99.9% success · No acknowledged-write loss · Read your writes · Required proof: audit-log · Required proof: encryption · Required proof: access-control"
+  },
+  {
+    "id": "appointment-booking",
+    "title": "Clinic appointment booking",
+    "difficulty": "Easy",
+    "topics": [
+      "consistency",
+      "queues-backpressure"
+    ],
+    "groupId": "health",
+    "groupTitle": "Healthcare",
+    "prompt": "A group of 60 clinics lets patients find a free slot, book it and get a text reminder. Slots open at 8 am, and the phone lines used to melt. Two people must never get the same slot, and reminders must go out even when the text-message company has a bad hour.",
+    "workload": [
+      "300 peak req/s",
+      "52.9% Read",
+      "25% Search",
+      "10% Write",
+      "12% Sign-in",
+      "0.1% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 700 ms",
+      "Successful-request p99 ≤ 400 ms · Search",
+      "Successful-request p99 ≤ 30000 ms · Notification",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: access-control",
+      "Required proof: backups"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 700 ms · Successful-request p99 ≤ 400 ms · Search · Successful-request p99 ≤ 30000 ms · Notification · 99.9% success · No acknowledged-write loss · Read your writes · Required proof: access-control · Required proof: backups"
+  },
+  {
+    "id": "lab-results",
+    "title": "Lab results portal",
+    "difficulty": "Easy",
+    "topics": [
+      "caching",
+      "queues-backpressure",
+      "idempotency-retries",
+      "privacy-design",
+      "work-across-services"
+    ],
+    "groupId": "health",
+    "groupTitle": "Healthcare",
+    "prompt": "Labs send results to a portal, patients get a notice that a result is ready and open it. When the notice goes to thousands of people at the same minute, they all open the portal at once. Nobody should get the same notice twice.",
+    "workload": [
+      "700 peak req/s",
+      "58% Read",
+      "15% Sign-in",
+      "12% Write",
+      "12% Notification",
+      "3% Report"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 700 ms",
+      "Successful-request p99 ≤ 10000 ms · Report",
+      "Successful-request p99 ≤ 30000 ms · Notification",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Required proof: access-control",
+      "Required proof: backups",
+      "Required proof: encryption",
+      "Required proof: audit-log"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 700 ms · Successful-request p99 ≤ 10000 ms · Report · Successful-request p99 ≤ 30000 ms · Notification · 99.9% success · No acknowledged-write loss · Required proof: access-control · Required proof: backups · Required proof: encryption · Required proof: audit-log"
+  },
+  {
+    "id": "health-records",
+    "title": "Patient health records",
+    "difficulty": "Medium",
+    "topics": [
+      "security-compliance",
+      "multi-region",
+      "privacy-design",
+      "running-migrations",
+      "team-boundaries"
+    ],
+    "groupId": "health",
+    "groupTitle": "Healthcare",
+    "prompt": "A hospital network keeps patient charts, orders, notes and scanned documents for 40 hospitals. Doctors need a chart in under a second, no saved note may be lost when a server or a building fails (in a whole-region disaster, at most the last minute of edits may need re-entering from the ward), and an auditor can walk in any day and ask you to prove who looked at what.",
+    "workload": [
+      "3,000 peak req/s",
+      "66% Read",
+      "10% Search",
+      "13% Write",
+      "6% Sign-in",
+      "3% Upload",
+      "2% Report"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 500 ms · Search",
+      "Successful-request p99 ≤ 3000 ms · Upload",
+      "Successful-request p99 ≤ 10000 ms · Report",
+      "99.9% success",
+      "Read your writes",
+      "Required proof: audit-log",
+      "Required proof: encryption",
+      "Required proof: pii-vault",
+      "Required proof: backups",
+      "Required proof: access-control",
+      "Required proof: retention"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 500 ms · Search · Successful-request p99 ≤ 3000 ms · Upload · Successful-request p99 ≤ 10000 ms · Report · 99.9% success · Read your writes · Required proof: audit-log · Required proof: encryption · Required proof: pii-vault · Required proof: backups · Required proof: access-control · Required proof: retention"
+  },
+  {
+    "id": "telehealth-video",
+    "title": "Telehealth video visits",
+    "difficulty": "Medium",
+    "topics": [
+      "realtime-connections",
+      "multi-region"
+    ],
+    "groupId": "health",
+    "groupTitle": "Healthcare",
+    "prompt": "Patients join a video visit with a doctor from their phone. Most calls go straight between the two people, but the platform runs the waiting room, chat, sign-in, the join link and a relay for the calls that cannot connect directly. A bad minute here means a patient staring at a spinner.",
+    "workload": [
+      "3,000 peak req/s",
+      "38% Message",
+      "25% Read",
+      "12% Sign-in",
+      "8% Write",
+      "6% Notification",
+      "5% Upload",
+      "4% Search",
+      "2% Live segment"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 700 ms",
+      "Successful-request p99 ≤ 800 ms · Live segment",
+      "Successful-request p99 ≤ 3000 ms · Upload",
+      "Successful-request p99 ≤ 30000 ms · Notification",
+      "Successful-request p99 ≤ 500 ms · Search",
+      "99.8% success",
+      "Required proof: access-control",
+      "Required proof: encryption"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 700 ms · Successful-request p99 ≤ 800 ms · Live segment · Successful-request p99 ≤ 3000 ms · Upload · Successful-request p99 ≤ 30000 ms · Notification · Successful-request p99 ≤ 500 ms · Search · 99.8% success · Required proof: access-control · Required proof: encryption"
+  },
+  {
+    "id": "pharmacy-stock",
+    "title": "Pharmacy stock and refills",
+    "difficulty": "Medium",
+    "topics": [
+      "replication-lag",
+      "search-indexing"
+    ],
+    "groupId": "health",
+    "groupTitle": "Healthcare",
+    "prompt": "A pharmacy chain with 4,000 stores tracks how many boxes of each medicine every store has, takes refill requests, and shows patients which nearby store has their medicine today. If the system says a store has a box that is gone, a patient makes a wasted trip.",
+    "workload": [
+      "2,500 peak req/s",
+      "33% Read",
+      "25% Search",
+      "20% Write",
+      "10% Analytics event",
+      "5% Notification",
+      "4% Sign-in",
+      "3% Report"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 400 ms · Search",
+      "Successful-request p99 ≤ 10000 ms · Report",
+      "Successful-request p99 ≤ 30000 ms · Notification",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: audit-log",
+      "Required proof: access-control",
+      "Required proof: encryption"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 400 ms · Search · Successful-request p99 ≤ 10000 ms · Report · Successful-request p99 ≤ 30000 ms · Notification · 99.9% success · No acknowledged-write loss · Read your writes · Required proof: audit-log · Required proof: access-control · Required proof: encryption"
+  },
+  {
+    "id": "vaccine-signup-surge",
+    "title": "Vaccine sign-up surge",
+    "difficulty": "Hard",
+    "topics": [
+      "rate-limiting",
+      "queues-backpressure"
+    ],
+    "groupId": "health",
+    "groupTitle": "Healthcare",
+    "prompt": "A county opens 80,000 vaccine appointments at 8 am. Within seconds, thousands of people reload and bots try to grab slots. The site must stay up, never sell the same slot twice, and be fair to people on a phone with a poor signal.",
+    "workload": [
+      "3,000 peak req/s",
+      "55.7% Read",
+      "15% Search",
+      "10% Write",
+      "15% Sign-in",
+      "0.3% Notification",
+      "4% Analytics event"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 700 ms",
+      "Successful-request p99 ≤ 600 ms · Search",
+      "Successful-request p99 ≤ 60000 ms · Notification",
+      "99.5% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: access-control",
+      "Required proof: backups",
+      "Required proof: audit-log"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 700 ms · Successful-request p99 ≤ 600 ms · Search · Successful-request p99 ≤ 60000 ms · Notification · 99.5% success · No acknowledged-write loss · Read your writes · Required proof: access-control · Required proof: backups · Required proof: audit-log"
+  },
+  {
+    "id": "wearable-health",
+    "title": "Health readings from a wearable",
+    "difficulty": "Hard",
+    "topics": [
+      "privacy-design",
+      "device-sync",
+      "storage-engine",
+      "ordering-time",
+      "slos-error-budgets"
+    ],
+    "groupId": "health",
+    "groupTitle": "Healthcare",
+    "prompt": "A wearable records health readings even when its phone or cloud service is unavailable. Keep raw readings on the device when possible and upload only consented summaries in sparse batches. The system must not lose locally saved readings during a supported outage, and deleting an account must have a verifiable end-to-end workflow.",
+    "workload": [
+      "500 peak req/s",
+      "90% Telemetry batch",
+      "8% Read",
+      "2% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 1500 ms",
+      "Successful-request p99 ≤ 1500 ms · Telemetry batch",
+      "Successful-request p99 ≤ 5000 ms · Notification",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Required proof: encryption",
+      "Required proof: audit-log"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 1500 ms · Successful-request p99 ≤ 1500 ms · Telemetry batch · Successful-request p99 ≤ 5000 ms · Notification · 99.9% success · No acknowledged-write loss · Required proof: encryption · Required proof: audit-log"
+  },
+  {
+    "id": "benefits-portal",
+    "title": "Benefits application portal",
+    "difficulty": "Easy",
+    "topics": [
+      "queues-backpressure",
+      "security-compliance"
+    ],
+    "groupId": "civic",
+    "groupTitle": "Government and education",
+    "prompt": "People apply for food, health or housing help on a state site. Forms are long, people save drafts and upload documents, and a caseworker team reviews each one. The last week of the month is busy, and an auditor checks the privacy and access controls once a year.",
+    "workload": [
+      "300 peak req/s",
+      "54% Read",
+      "20% Write",
+      "15% Sign-in",
+      "4% Upload",
+      "5% Notification",
+      "2% Report"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 700 ms",
+      "Successful-request p99 ≤ 5000 ms · Upload",
+      "Successful-request p99 ≤ 10000 ms · Report",
+      "Successful-request p99 ≤ 60000 ms · Notification",
+      "99.5% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: access-control",
+      "Required proof: backups",
+      "Required proof: audit-log",
+      "Required proof: encryption",
+      "Required proof: retention"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 700 ms · Successful-request p99 ≤ 5000 ms · Upload · Successful-request p99 ≤ 10000 ms · Report · Successful-request p99 ≤ 60000 ms · Notification · 99.5% success · No acknowledged-write loss · Read your writes · Required proof: access-control · Required proof: backups · Required proof: audit-log · Required proof: encryption · Required proof: retention"
+  },
+  {
+    "id": "course-enrollment-day",
+    "title": "Course enrollment day",
+    "difficulty": "Medium",
+    "topics": [
+      "hot-keys",
+      "rate-limiting"
+    ],
+    "groupId": "civic",
+    "groupTitle": "Government and education",
+    "prompt": "Registration opens at 9 am for 40,000 students, and a handful of popular courses have only 30 seats each. Everyone clicks \"enroll\" at the same moment, and when the page is slow they click again. A seat must go to exactly one student.",
+    "workload": [
+      "4,000 peak req/s",
+      "52% Read",
+      "20% Search",
+      "12% Write",
+      "15% Sign-in",
+      "1% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 650 ms",
+      "Successful-request p99 ≤ 500 ms · Search",
+      "Successful-request p99 ≤ 60000 ms · Notification",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Required proof: access-control",
+      "Required proof: backups"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 650 ms · Successful-request p99 ≤ 500 ms · Search · Successful-request p99 ≤ 60000 ms · Notification · 99.9% success · No acknowledged-write loss · Required proof: access-control · Required proof: backups"
+  },
+  {
+    "id": "online-exam",
+    "title": "Online exam",
+    "difficulty": "Medium",
+    "topics": [
+      "realtime-connections",
+      "multi-region"
+    ],
+    "groupId": "civic",
+    "groupTitle": "Government and education",
+    "prompt": "A national board runs a two-hour online exam for 200,000 students in three regions at the same time. Answers save automatically every half minute, a live heartbeat shows the student is still there, and proctoring marks suspicious events. Every saved answer matters. A minute of outage at the wrong time is a national story.",
+    "workload": [
+      "25,000 peak req/s",
+      "40% Message",
+      "25% Write",
+      "17% Read",
+      "10% Sign-in",
+      "8% Analytics event"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 1500 ms · Sign-in",
+      "99.95% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: access-control",
+      "Required proof: backups",
+      "Required proof: audit-log"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 1500 ms · Sign-in · 99.95% success · No acknowledged-write loss · Read your writes · Required proof: access-control · Required proof: backups · Required proof: audit-log"
+  },
+  {
+    "id": "tax-deadline-surge",
+    "title": "Tax filing deadline",
+    "difficulty": "Hard",
+    "topics": [
+      "queues-backpressure",
+      "autoscaling",
+      "security-compliance"
+    ],
+    "groupId": "civic",
+    "groupTitle": "Government and education",
+    "prompt": "A national tax site lets 30 million people file online. Most wait until deadline day, and traffic climbs all evening to a final-hour rush. People upload forms, check what they owe and pay. A mistake in a payment or a leak of tax data is a national story.",
+    "workload": [
+      "8,000 peak req/s",
+      "49% Read",
+      "22% Write",
+      "15% Sign-in",
+      "1% Notification",
+      "6% Upload",
+      "4% Payment",
+      "3% Report"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 700 ms",
+      "Successful-request p99 ≤ 4000 ms · Upload",
+      "Successful-request p99 ≤ 10000 ms · Report",
+      "Successful-request p99 ≤ 3000 ms · Payment",
+      "Successful-request p99 ≤ 60000 ms · Notification",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: audit-log",
+      "Required proof: encryption",
+      "Required proof: pii-vault",
+      "Required proof: backups",
+      "Required proof: access-control",
+      "Required proof: retention"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 700 ms · Successful-request p99 ≤ 4000 ms · Upload · Successful-request p99 ≤ 10000 ms · Report · Successful-request p99 ≤ 3000 ms · Payment · Successful-request p99 ≤ 60000 ms · Notification · 99.9% success · No acknowledged-write loss · Read your writes · Required proof: audit-log · Required proof: encryption · Required proof: pii-vault · Required proof: backups · Required proof: access-control · Required proof: retention"
+  },
+  {
+    "id": "package-tracking",
+    "title": "Package tracking",
+    "difficulty": "Easy",
+    "topics": [
+      "caching",
+      "queues-backpressure"
+    ],
+    "groupId": "mobility",
+    "groupTitle": "Mobility and logistics",
+    "prompt": "You run the tracking page for a parcel company. People refresh it again and again while they wait for a delivery, and depots send a scan every time a parcel moves. Keep the page fast, lose at most the last minute of scans in a failure (scanners keep a copy and can resend), and make sure a broken text-message service cannot slow anything down.",
+    "workload": [
+      "3,000 peak req/s",
+      "90% Read",
+      "7% Write",
+      "3% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 800 ms",
+      "Successful-request p99 ≤ 1100 ms · Write",
+      "99.9% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 800 ms · Successful-request p99 ≤ 1100 ms · Write · 99.9% success"
+  },
+  {
+    "id": "fleet-telemetry",
+    "title": "Fleet telemetry",
+    "difficulty": "Medium",
+    "topics": [
+      "queues-backpressure",
+      "storage-tiers",
+      "observability",
+      "metrics-systems",
+      "storage-engine"
+    ],
+    "groupId": "mobility",
+    "groupTitle": "Mobility and logistics",
+    "prompt": "A freight company has 150,000 trucks that each send a batch of sensor readings every 30 seconds. Dispatchers watch live maps and analysts run reports. You must take in every batch, keep a month of detail cheaply, and survive the moments when thousands of trucks come back online at once.",
+    "workload": [
+      "6,000 peak req/s",
+      "93% Telemetry batch",
+      "3% Report",
+      "4% Read"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 5000 ms · Report",
+      "99.9% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 5000 ms · Report · 99.9% success"
+  },
+  {
+    "id": "food-delivery",
+    "title": "Food delivery",
+    "difficulty": "Medium",
+    "topics": [
+      "realtime-connections",
+      "idempotency-retries",
+      "circuit-breakers"
+    ],
+    "groupId": "mobility",
+    "groupTitle": "Mobility and logistics",
+    "prompt": "You run food delivery in a few big cities. People browse menus, pay for an order, and watch a courier move on a map. Dinner time is brutal, and the payment company sometimes slows down. Nobody may be charged twice, and no paid order may vanish.",
+    "workload": [
+      "5,000 peak req/s",
+      "50% Read",
+      "15% Search",
+      "4% Payment",
+      "3% Write",
+      "26% Location ping",
+      "2% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 2500 ms · Payment",
+      "99.5% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: encryption",
+      "Required proof: audit-log"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 2500 ms · Payment · 99.5% success · No acknowledged-write loss · Read your writes · Required proof: encryption · Required proof: audit-log"
+  },
+  {
+    "id": "ride-hailing-dispatch",
+    "title": "Ride-hailing dispatch",
+    "difficulty": "Hard",
+    "topics": [
+      "realtime-connections",
+      "hot-keys",
+      "sharding"
+    ],
+    "groupId": "mobility",
+    "groupTitle": "Mobility and logistics",
+    "prompt": "You run dispatch for a big metro area. About 100,000 drivers send a position every 4 seconds, and riders ask for cars near them. When a stadium empties, thousands of riders ask for a car from the same few blocks at the same moment. Match riders to drivers fast, and never charge a trip twice.",
+    "workload": [
+      "30,000 peak req/s",
+      "80% Location ping",
+      "12% Read",
+      "4% Write",
+      "0.5% Payment",
+      "3.5% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 3000 ms · Payment",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: encryption",
+      "Required proof: pii-vault"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 3000 ms · Payment · 99.9% success · No acknowledged-write loss · Read your writes · Required proof: encryption · Required proof: pii-vault"
+  },
+  {
+    "id": "maps-routing",
+    "title": "Maps and routing",
+    "difficulty": "Hard",
+    "topics": [
+      "cdn",
+      "caching",
+      "multi-region"
+    ],
+    "groupId": "mobility",
+    "groupTitle": "Mobility and logistics",
+    "prompt": "You run a maps app with places, routes and live traffic. Map pictures never change much, but route lookups, place search and traffic from moving phones do. Soon a whole new continent will start using it. Keep maps fast everywhere without paying to serve the same picture twice.",
+    "workload": [
+      "12,000 peak req/s",
+      "65% Read",
+      "13% Search",
+      "20% Location ping",
+      "2% Write"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 350 ms",
+      "Successful-request p99 ≤ 500 ms · Search",
+      "99.9% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 350 ms · Successful-request p99 ≤ 500 ms · Search · 99.9% success"
+  },
+  {
+    "id": "restaurant-reservations",
+    "title": "Restaurant reservations",
+    "difficulty": "Easy",
+    "topics": [
+      "consistency",
+      "caching"
+    ],
+    "groupId": "travel",
+    "groupTitle": "Travel and events",
+    "prompt": "Diners look up restaurants, check which tables are free tonight and book one. Looking is easy to speed up. Booking is not: two people must never get the same table. Friday at 5 pm is the busy moment.",
+    "workload": [
+      "1,500 peak req/s",
+      "80% Read",
+      "15% Write",
+      "5% Sign-in"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 500 ms",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 500 ms · 99.9% success · No acknowledged-write loss · Read your writes"
+  },
+  {
+    "id": "hotel-booking",
+    "title": "Hotel booking",
+    "difficulty": "Medium",
+    "topics": [
+      "search-indexing",
+      "consistency",
+      "rate-limiting"
+    ],
+    "groupId": "travel",
+    "groupTitle": "Travel and events",
+    "prompt": "You run a hotel booking site. People search for rooms, open hotel pages and book. Search can be a little behind, but you must never sell the last room twice. Bots copy your prices all day, and sometimes the payment company slows down.",
+    "workload": [
+      "8,000 peak req/s",
+      "45% Search",
+      "40% Read",
+      "8% Write",
+      "2% Payment",
+      "5% Sign-in"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 300 ms · Search",
+      "Successful-request p99 ≤ 3000 ms · Payment",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: encryption",
+      "Required proof: audit-log"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 300 ms · Search · Successful-request p99 ≤ 3000 ms · Payment · 99.9% success · No acknowledged-write loss · Read your writes · Required proof: encryption · Required proof: audit-log"
+  },
+  {
+    "id": "airline-booking",
+    "title": "Airline booking",
+    "difficulty": "Hard",
+    "topics": [
+      "consistency",
+      "circuit-breakers",
+      "security-compliance"
+    ],
+    "groupId": "travel",
+    "groupTitle": "Travel and events",
+    "prompt": "You run the booking system for an airline. Fare searches are heavy, seats are limited, and every flight needs the right number of tickets, no more and no fewer. You depend on a partner system for fares from other airlines, and it has strict limits. A fare sale and a slow partner will both happen on the same day.",
+    "workload": [
+      "6,000 peak req/s",
+      "58% Search",
+      "25% Read",
+      "6% Write",
+      "2% Payment",
+      "6% Sign-in",
+      "3% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 750 ms",
+      "Successful-request p99 ≤ 1500 ms · Search",
+      "Successful-request p99 ≤ 4000 ms · Payment",
+      "Successful-request p99 ≤ 1500 ms · Sign-in",
+      "Successful-request p99 ≤ 1800 ms · Write",
+      "99.95% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: encryption",
+      "Required proof: audit-log",
+      "Required proof: pii-vault",
+      "Required proof: backups"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 750 ms · Successful-request p99 ≤ 1500 ms · Search · Successful-request p99 ≤ 4000 ms · Payment · Successful-request p99 ≤ 1500 ms · Sign-in · Successful-request p99 ≤ 1800 ms · Write · 99.95% success · No acknowledged-write loss · Read your writes · Required proof: encryption · Required proof: audit-log · Required proof: pii-vault · Required proof: backups"
+  },
+  {
+    "id": "concert-ticket-drop",
+    "title": "Concert ticket drop",
+    "difficulty": "Hard",
+    "topics": [
+      "queues-backpressure",
+      "rate-limiting",
+      "idempotency-retries",
+      "leader-consensus",
+      "consistency-models"
+    ],
+    "groupId": "travel",
+    "groupTitle": "Travel and events",
+    "prompt": "Tickets for a huge tour go on sale at 10:00 sharp. Hundreds of thousands of fans arrive in the same minute, bots arrive earlier, and everyone refreshes when the page stalls. There are 40,000 seats. Sell each one once, charge each buyer once, and keep the site standing.",
+    "workload": [
+      "6,000 peak req/s",
+      "57% Read",
+      "10% Sign-in",
+      "24% Write",
+      "5% Payment",
+      "4% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 500 ms",
+      "Successful-request p99 ≤ 4000 ms · Payment",
+      "Successful-request p99 ≤ 1500 ms · Sign-in",
+      "99% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: encryption",
+      "Required proof: audit-log"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 500 ms · Successful-request p99 ≤ 4000 ms · Payment · Successful-request p99 ≤ 1500 ms · Sign-in · 99% success · No acknowledged-write loss · Read your writes · Required proof: encryption · Required proof: audit-log"
+  },
+  {
+    "id": "ev-charging-network",
+    "title": "EV charging network",
+    "difficulty": "Easy",
+    "topics": [
+      "idempotency-retries",
+      "queues-backpressure"
+    ],
+    "groupId": "iot",
+    "groupTitle": "IoT and devices",
+    "prompt": "Thousands of chargers report their status every few seconds and send a record when a session ends. Drivers open an app to find a free charger. A session record must never be lost or counted twice, because it becomes a bill.",
+    "workload": [
+      "1,800 peak req/s",
+      "65% Telemetry batch",
+      "22% Read",
+      "6% Analytics event",
+      "5% Write",
+      "2% Sign-in"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 600 ms",
+      "99.9% success",
+      "No acknowledged-write loss"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 600 ms · 99.9% success · No acknowledged-write loss"
+  },
+  {
+    "id": "smart-home-hub",
+    "title": "Smart home",
+    "difficulty": "Medium",
+    "topics": [
+      "realtime-connections",
+      "multi-region",
+      "queues-backpressure",
+      "device-sync",
+      "privacy-design"
+    ],
+    "groupId": "iot",
+    "groupTitle": "IoT and devices",
+    "prompt": "One million homes have a hub that keeps a live connection to your cloud. The hub reports its devices every few minutes, and the phone app sends commands like \"lock the door\". Commands must feel instant and must not be repeated. Once in a while a power cut ends and every hub reconnects together.",
+    "workload": [
+      "5,000 peak req/s",
+      "50% Telemetry batch",
+      "12% Message",
+      "14% Read",
+      "14% Analytics event",
+      "10% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "99.8% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · 99.8% success"
+  },
+  {
+    "id": "smart-power-grid",
+    "title": "Smart power grid",
+    "difficulty": "Medium",
+    "topics": [
+      "storage-tiers",
+      "queues-backpressure",
+      "security-compliance"
+    ],
+    "groupId": "iot",
+    "groupTitle": "IoT and devices",
+    "prompt": "A power company has 5 million smart meters. Each reports usage every 15 minutes, and they all try on the quarter hour. Customers see their usage, billing needs exact totals for seven years, and a regulator checks that records are kept safely. Control commands to home batteries and thermostats must never run twice.",
+    "workload": [
+      "7,000 peak req/s",
+      "78% Telemetry batch",
+      "8% Analytics event",
+      "6% Read",
+      "3% Report",
+      "2% Write",
+      "3% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 500 ms",
+      "Successful-request p99 ≤ 8000 ms · Report",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Required proof: encryption",
+      "Required proof: audit-log",
+      "Required proof: backups",
+      "Required proof: retention"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 500 ms · Successful-request p99 ≤ 8000 ms · Report · 99.9% success · No acknowledged-write loss · Required proof: encryption · Required proof: audit-log · Required proof: backups · Required proof: retention"
+  },
+  {
+    "id": "industrial-sensors",
+    "title": "Factory sensors",
+    "difficulty": "Medium",
+    "topics": [
+      "storage-tiers",
+      "observability",
+      "storage-engine",
+      "ordering-time",
+      "metrics-systems"
+    ],
+    "groupId": "iot",
+    "groupTitle": "IoT and devices",
+    "prompt": "A factory has thousands of machines, each sending readings many times a second. Engineers open charts of the last hour and last month, and an alarm must fire within seconds when a reading goes out of range. The data grows without end.",
+    "workload": [
+      "3,000 peak req/s",
+      "90% Telemetry batch",
+      "6% Read",
+      "2% Report",
+      "2% Analytics event"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 800 ms",
+      "Successful-request p99 ≤ 10000 ms · Report",
+      "Successful-request p99 ≤ 5000 ms · Analytics event",
+      "99.9% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 800 ms · Successful-request p99 ≤ 10000 ms · Report · Successful-request p99 ≤ 5000 ms · Analytics event · 99.9% success"
+  },
+  {
+    "id": "firmware-rollout",
+    "title": "Firmware rollout",
+    "difficulty": "Hard",
+    "topics": [
+      "cdn",
+      "rate-limiting"
+    ],
+    "groupId": "iot",
+    "groupTitle": "IoT and devices",
+    "prompt": "A new firmware goes out to a million smart devices at 03:00 when they are idle. Every device asks \"is there an update?\", then downloads the same file in pieces, then reports back. If they all wake together, they can flatten your service, and a device that fails to update must not be left broken.",
+    "workload": [
+      "6,000 peak req/s",
+      "55% Read",
+      "30% Telemetry batch",
+      "10% Analytics event",
+      "5% Write"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 800 ms",
+      "99.5% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 800 ms · 99.5% success"
+  },
+  {
+    "id": "semantic-search",
+    "title": "Semantic search",
+    "difficulty": "Easy",
+    "topics": [
+      "ai-serving",
+      "search-indexing"
+    ],
+    "groupId": "ai",
+    "groupTitle": "AI, ads and search",
+    "prompt": "A help center lets people type a question in plain words and finds the right articles even when the words differ. Each question is turned into a list of numbers (a vector) and matched to similar articles. Many people ask the same few questions.",
+    "workload": [
+      "400 peak req/s",
+      "85% Search",
+      "12% Read",
+      "3% Write"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 800 ms",
+      "Successful-request p99 ≤ 1000 ms · Search",
+      "99.9% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 800 ms · Successful-request p99 ≤ 1000 ms · Search · 99.9% success"
+  },
+  {
+    "id": "recommendations",
+    "title": "Recommendations",
+    "difficulty": "Medium",
+    "topics": [
+      "caching",
+      "ai-serving"
+    ],
+    "groupId": "ai",
+    "groupTitle": "AI, ads and search",
+    "prompt": "Every page shows a row of things the visitor might like. A ranking model builds each row, but the model is slow and costly. The row must appear instantly, even when the model is having a bad day.",
+    "workload": [
+      "15,000 peak req/s",
+      "93% Read",
+      "7% Analytics event"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 350 ms",
+      "99.5% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 350 ms · 99.5% success"
+  },
+  {
+    "id": "ad-serving",
+    "title": "Ad serving",
+    "difficulty": "Hard",
+    "topics": [
+      "caching",
+      "cost",
+      "ai-serving"
+    ],
+    "groupId": "ai",
+    "groupTitle": "AI, ads and search",
+    "prompt": "Each page view asks you to pick the best ad in about a quarter of a second: check who is allowed to see what, score the candidates with a model, run a quick auction and answer. Every impression and click must be counted exactly because money depends on it.",
+    "workload": [
+      "50,000 peak req/s",
+      "85.95% Read",
+      "14% Analytics event",
+      "0.05% Report"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 250 ms",
+      "Successful-request p99 ≤ 18000 ms · Report",
+      "99.9% success",
+      "Required proof: consent"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 250 ms · Successful-request p99 ≤ 18000 ms · Report · 99.9% success · Required proof: consent"
+  },
+  {
+    "id": "ai-chatbot-serving",
+    "title": "AI chatbot serving",
+    "difficulty": "Hard",
+    "topics": [
+      "ai-serving",
+      "cost",
+      "rate-limiting"
+    ],
+    "groupId": "ai",
+    "groupTitle": "AI, ads and search",
+    "prompt": "Millions of people ask your assistant questions. Each reply takes a GPU several seconds, and GPUs are expensive and sometimes simply unavailable. Keep replies flowing, protect your wallet from abuse, and have a plan for when the GPUs run out.",
+    "workload": [
+      "800 peak req/s",
+      "15% AI request",
+      "70% Read",
+      "15% Write"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 14000 ms · AI request",
+      "99.5% success",
+      "Read your writes",
+      "Required proof: encryption",
+      "Required proof: retention"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 14000 ms · AI request · 99.5% success · Read your writes · Required proof: encryption · Required proof: retention"
+  },
+  {
+    "id": "leaderboards",
+    "title": "Leaderboards",
+    "difficulty": "Easy",
+    "topics": [
+      "hot-keys",
+      "caching"
+    ],
+    "groupId": "games",
+    "groupTitle": "Games",
+    "prompt": "Players send their score at the end of every match and open the top-100 table all day. Everyone looks at the same top 100, which makes that one answer extremely popular. A tournament final will make it much worse.",
+    "workload": [
+      "6,000 peak req/s",
+      "85% Read",
+      "15% Write"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "99.9% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · 99.9% success"
+  },
+  {
+    "id": "matchmaking",
+    "title": "Multiplayer matchmaking",
+    "difficulty": "Medium",
+    "topics": [
+      "queues-backpressure",
+      "multi-region"
+    ],
+    "groupId": "games",
+    "groupTitle": "Games",
+    "prompt": "Players press Play and wait. You must put them in a match with others nearby, with similar skill, in a few seconds. Players in a far-away region will have a bad time, so you must keep each region close.",
+    "workload": [
+      "12,000 peak req/s",
+      "55% Read",
+      "25% Write",
+      "20% Message"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 200 ms",
+      "Successful-request p99 ≤ 300 ms · Message",
+      "99.9% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 200 ms · Successful-request p99 ≤ 300 ms · Message · 99.9% success"
+  },
+  {
+    "id": "game-patch-day",
+    "title": "Patch day downloads",
+    "difficulty": "Medium",
+    "topics": [
+      "cdn",
+      "cost"
+    ],
+    "groupId": "games",
+    "groupTitle": "Games",
+    "prompt": "A popular game ships a 5 GB update at 10 am. Millions of players press Update within the same hour. The files are identical for everyone, so the work is moving huge amounts of data without a huge bill, while players still log in and play.",
+    "workload": [
+      "1,200 peak req/s",
+      "75% Stream chunk",
+      "10% Read",
+      "10% Sign-in",
+      "5% Write"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 2000 ms · Stream chunk",
+      "99.5% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 2000 ms · Stream chunk · 99.5% success"
+  },
+  {
+    "id": "battle-royale",
+    "title": "Battle royale launch",
+    "difficulty": "Hard",
+    "topics": [
+      "realtime-connections",
+      "hot-keys"
+    ],
+    "groupId": "games",
+    "groupTitle": "Games",
+    "prompt": "On launch night millions of players queue for matches of 100. Each match streams positions many times a second, the lobby shows the live player count, and one patch notes page is opened by everyone. Connections must stay open, a match server dying must preserve acknowledged progress within the stated recovery point, and a few hot items, like the daily reward, are hit by everybody.",
+    "workload": [
+      "15,000 peak req/s",
+      "65% Message",
+      "15% Read",
+      "10% Write",
+      "5% Sign-in",
+      "5% Analytics event"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 450 ms",
+      "Successful-request p99 ≤ 450 ms · Message",
+      "99.9% success",
+      "Read your writes"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 450 ms · Successful-request p99 ≤ 450 ms · Message · 99.9% success · Read your writes"
+  },
+  {
+    "id": "calendar-invites",
+    "title": "Calendar and invites",
+    "difficulty": "Easy",
+    "topics": [
+      "queues-backpressure",
+      "idempotency-retries"
+    ],
+    "groupId": "productivity",
+    "groupTitle": "Productivity",
+    "prompt": "People view their week, create meetings and invite others. Each invite sends an email or phone alert. Monday at 9 am everyone opens the calendar at once. A repeated send must never produce two invites, and a slow email partner must not slow the calendar.",
+    "workload": [
+      "1,200 peak req/s",
+      "79% Read",
+      "12% Write",
+      "3% Notification",
+      "6% Sign-in"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 60000 ms · Notification",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Read your writes"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 60000 ms · Notification · 99.9% success · No acknowledged-write loss · Read your writes"
+  },
+  {
+    "id": "file-sync",
+    "title": "File sync",
+    "difficulty": "Medium",
+    "topics": [
+      "storage-tiers",
+      "consistency",
+      "device-sync",
+      "privacy-design",
+      "consistent-hashing"
+    ],
+    "groupId": "productivity",
+    "groupTitle": "Productivity",
+    "prompt": "A folder on your laptop mirrors to the cloud and to your other devices. Small changes must arrive quickly, big files must upload reliably, and a shared folder with thousands of people must not melt the metadata service.",
+    "workload": [
+      "4,000 peak req/s",
+      "66% Sync change",
+      "25% Read",
+      "6% Upload",
+      "3% Write"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 3000 ms · Upload",
+      "99.5% success",
+      "No acknowledged-write loss",
+      "Read your writes"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 3000 ms · Upload · 99.5% success · No acknowledged-write loss · Read your writes"
+  },
+  {
+    "id": "collaborative-docs",
+    "title": "Collaborative documents",
+    "difficulty": "Hard",
+    "topics": [
+      "realtime-connections",
+      "consistency",
+      "leader-consensus",
+      "ordering-time",
+      "device-sync"
+    ],
+    "groupId": "productivity",
+    "groupTitle": "Productivity",
+    "prompt": "Many people edit the same document at the same moment and everyone must see a consistent result in a fraction of a second. Edits must never be lost, even if a server crashes in the middle of typing or two people type in the same place.",
+    "workload": [
+      "40,000 peak req/s",
+      "60% Message",
+      "20% Sync change",
+      "15% Read",
+      "5% Write"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 250 ms · Message",
+      "99.95% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: encryption"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 250 ms · Message · 99.95% success · No acknowledged-write loss · Read your writes · Required proof: encryption"
+  },
+  {
+    "id": "email-service",
+    "title": "Email service",
+    "difficulty": "Hard",
+    "topics": [
+      "search-indexing",
+      "storage-tiers",
+      "queues-backpressure",
+      "team-boundaries",
+      "storage-engine"
+    ],
+    "groupId": "productivity",
+    "groupTitle": "Productivity",
+    "prompt": "Mail arrives from the whole internet, including a lot of spam, and must land in the right inbox. People open, search, send and attach. Never lose a message, and keep search fast even over years of mail.",
+    "workload": [
+      "9,000 peak req/s",
+      "45% Read",
+      "40% Write",
+      "10% Search",
+      "5% Upload"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 3000 ms · Upload",
+      "99.95% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: encryption",
+      "Required proof: backups"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 3000 ms · Upload · 99.95% success · No acknowledged-write loss · Read your writes · Required proof: encryption · Required proof: backups"
+  },
+  {
+    "id": "device-notes",
+    "title": "Notes that sync across your devices",
+    "difficulty": "Hard",
+    "topics": [
+      "device-sync",
+      "ordering-time",
+      "privacy-design",
+      "consistency-models",
+      "work-across-services"
+    ],
+    "groupId": "productivity",
+    "groupTitle": "Productivity",
+    "prompt": "Build a notebook that works on a phone and laptop, including a month offline. Edits should reach connected foreground devices in under a second, concurrent work must not disappear, and the server should not need plaintext notes. Push wakes devices; durable sync must work when push does not.",
+    "workload": [
+      "3,000 peak req/s",
+      "60% Sync change",
+      "35% Read",
+      "5% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 900 ms",
+      "Successful-request p99 ≤ 5000 ms · Notification",
+      "99.8% success",
+      "No acknowledged-write loss",
+      "Read your writes",
+      "Required proof: encryption",
+      "Required proof: audit-log"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 900 ms · Successful-request p99 ≤ 5000 ms · Notification · 99.8% success · No acknowledged-write loss · Read your writes · Required proof: encryption · Required proof: audit-log"
+  },
+  {
+    "id": "shopping-cart",
+    "title": "Shopping cart",
+    "difficulty": "Easy",
+    "topics": [
+      "caching",
+      "consistency"
+    ],
+    "groupId": "commerce",
+    "groupTitle": "Commerce and retail",
+    "prompt": "Shoppers browse products, drop things in a cart and come back later from another phone. Browsing is most of the traffic and can be a little old. The cart itself must always show what the shopper just added.",
+    "workload": [
+      "3,000 peak req/s",
+      "75% Read",
+      "17% Write",
+      "8% Sign-in"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "99.9% success",
+      "Read your writes"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · 99.9% success · Read your writes"
+  },
+  {
+    "id": "flash-sale-inventory",
+    "title": "Flash sale inventory",
+    "difficulty": "Medium",
+    "topics": [
+      "hot-keys",
+      "queues-backpressure"
+    ],
+    "groupId": "commerce",
+    "groupTitle": "Commerce and retail",
+    "prompt": "At noon a hot item goes on sale with only a few thousand units. A huge crowd arrives in the same minute and everyone taps Buy. Stock must never go below zero, nobody should be charged for an item that is gone, and the site must not fall over.",
+    "workload": [
+      "25,000 peak req/s",
+      "65% Read",
+      "30% Write",
+      "5% Payment"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 600 ms",
+      "Successful-request p99 ≤ 4000 ms · Payment",
+      "99.9% success",
+      "No acknowledged-write loss"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 600 ms · Successful-request p99 ≤ 4000 ms · Payment · 99.9% success · No acknowledged-write loss"
+  },
+  {
+    "id": "black-friday-marketplace",
+    "title": "Black Friday marketplace",
+    "difficulty": "Hard",
+    "topics": [
+      "caching",
+      "hot-keys",
+      "idempotency-retries",
+      "multi-tenancy",
+      "work-across-services",
+      "running-migrations"
+    ],
+    "groupId": "commerce",
+    "groupTitle": "Commerce and retail",
+    "prompt": "Once a year a marketplace puts thousands of deals live at the same minute. Millions browse and search, a few doorbuster items get hammered, and a smaller crowd checks out. A payment must never be taken twice, and the day must survive the card processor having a bad hour.",
+    "workload": [
+      "20,000 peak req/s",
+      "55% Read",
+      "15% Search",
+      "15% Write",
+      "2.5% Payment",
+      "10% Sign-in",
+      "2.5% Notification"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 500 ms",
+      "Successful-request p99 ≤ 700 ms · Search",
+      "Successful-request p99 ≤ 4000 ms · Payment",
+      "Successful-request p99 ≤ 30000 ms · Notification",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Required proof: encryption",
+      "Required proof: audit-log"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 500 ms · Successful-request p99 ≤ 700 ms · Search · Successful-request p99 ≤ 4000 ms · Payment · Successful-request p99 ≤ 30000 ms · Notification · 99.9% success · No acknowledged-write loss · Required proof: encryption · Required proof: audit-log"
+  },
+  {
+    "id": "otp-sms-delivery",
+    "title": "One-time code by text",
+    "difficulty": "Easy",
+    "topics": [
+      "idempotency-retries",
+      "rate-limiting"
+    ],
+    "groupId": "telecom",
+    "groupTitle": "Telecom and messaging",
+    "prompt": "Apps ask you to send a six-digit code to a phone. The code must arrive in seconds, a person must never get it twice, and nobody may use your system to spam a number. Texts go through a carrier partner with a hard speed limit and a real price per message.",
+    "workload": [
+      "40 peak req/s",
+      "20% Notification",
+      "30% Write",
+      "50% Read"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 10000 ms · Notification",
+      "99.9% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 10000 ms · Notification · 99.9% success"
+  },
+  {
+    "id": "call-routing",
+    "title": "Voice and video call setup",
+    "difficulty": "Medium",
+    "topics": [
+      "realtime-connections",
+      "multi-region"
+    ],
+    "groupId": "telecom",
+    "groupTitle": "Telecom and messaging",
+    "prompt": "People tap a name and expect the other phone to ring in a second or two. Your job is the setup: find where the person is, ring their devices and connect the two sides. Everyone calls at the same moments, like evenings and holidays.",
+    "workload": [
+      "15,000 peak req/s",
+      "70% Message",
+      "10% Analytics event",
+      "10% Read",
+      "10% Sign-in"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 300 ms · Message",
+      "99.95% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 300 ms · Message · 99.95% success"
+  },
+  {
+    "id": "bulk-sms-campaigns",
+    "title": "Bulk text campaigns",
+    "difficulty": "Hard",
+    "topics": [
+      "queues-backpressure",
+      "rate-limiting",
+      "idempotency-retries"
+    ],
+    "groupId": "telecom",
+    "groupTitle": "Telecom and messaging",
+    "prompt": "Businesses send a coupon or an alert to hundreds of thousands of phones at once. Carriers accept texts only at a fixed speed, every text costs real money, and a person who replied STOP must never be texted again. Delivery receipts come back by the thousand and must be counted.",
+    "workload": [
+      "30 peak req/s",
+      "40% Notification",
+      "35% Analytics event",
+      "10% Write",
+      "15% Read"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 500 ms",
+      "Successful-request p99 ≤ 60000 ms · Notification",
+      "Successful-request p99 ≤ 120000 ms · Analytics event",
+      "99.9% success",
+      "No acknowledged-write loss",
+      "Required proof: audit-log"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 500 ms · Successful-request p99 ≤ 60000 ms · Notification · Successful-request p99 ≤ 120000 ms · Analytics event · 99.9% success · No acknowledged-write loss · Required proof: audit-log"
+  },
+  {
+    "id": "status-page",
+    "title": "Status page",
+    "difficulty": "Easy",
+    "topics": [
+      "multi-region",
+      "cdn",
+      "slos-error-budgets",
+      "simplest-design"
+    ],
+    "groupId": "devtools",
+    "groupTitle": "Developer platforms",
+    "prompt": "When a big service has a problem, millions of people open its status page to see what is happening. The page must stay up exactly when everything else is down, and it must not share a home with the thing it reports on. A few staff update it by hand.",
+    "workload": [
+      "800 peak req/s",
+      "99% Read",
+      "0.5% Write",
+      "0.5% Sign-in"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "99.9% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · 99.9% success"
+  },
+  {
+    "id": "ci-cd-pipeline",
+    "title": "CI/CD build system",
+    "difficulty": "Medium",
+    "topics": [
+      "queues-backpressure",
+      "cost",
+      "autoscaling",
+      "running-migrations",
+      "team-boundaries"
+    ],
+    "groupId": "devtools",
+    "groupTitle": "Developer platforms",
+    "prompt": "Every time a developer saves code to the shared repository, you build and test it. Thousands of developers do this all day, and release day brings a rush. Builds must start quickly, but idle build machines cost real money.",
+    "workload": [
+      "300 peak req/s",
+      "50% Analytics event",
+      "20% Batch task",
+      "20% Read",
+      "10% Write"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 300 ms",
+      "Successful-request p99 ≤ 600000 ms · Batch task",
+      "99.5% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 300 ms · Successful-request p99 ≤ 600000 ms · Batch task · 99.5% success"
+  },
+  {
+    "id": "feature-flag-service",
+    "title": "Feature flag service",
+    "difficulty": "Medium",
+    "topics": [
+      "realtime-connections",
+      "cdn",
+      "consistency-models",
+      "running-migrations"
+    ],
+    "groupId": "devtools",
+    "groupTitle": "Developer platforms",
+    "prompt": "Companies turn features on and off for groups of users without redeploying. Millions of apps ask \"is this on for me?\", and the answer must be instant. A wrong flag value can take down an entire customer, so changes must roll out safely and be reversible in seconds.",
+    "workload": [
+      "25,000 peak req/s",
+      "89.5% Read",
+      "10% Analytics event",
+      "0.5% Write"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 350 ms",
+      "99.99% success",
+      "No acknowledged-write loss",
+      "Read your writes"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 350 ms · 99.99% success · No acknowledged-write loss · Read your writes"
+  },
+  {
+    "id": "clickstream-analytics",
+    "title": "Clickstream analytics",
+    "difficulty": "Medium",
+    "topics": [
+      "queues-backpressure",
+      "storage-tiers"
+    ],
+    "groupId": "devtools",
+    "groupTitle": "Developer platforms",
+    "prompt": "Every tap and page view on a busy site sends a tiny event to you. Hundreds of millions pile up each day. Analysts open dashboards to ask what happened this hour. Never drop an event, and keep the storage bill under control as the pile grows.",
+    "workload": [
+      "8,000 peak req/s",
+      "99% Analytics event",
+      "1% Report"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 400 ms",
+      "Successful-request p99 ≤ 30000 ms · Report",
+      "99.9% success",
+      "No acknowledged-write loss"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 400 ms · Successful-request p99 ≤ 30000 ms · Report · 99.9% success · No acknowledged-write loss"
+  },
+  {
+    "id": "observability-platform",
+    "title": "Metrics platform",
+    "difficulty": "Hard",
+    "topics": [
+      "sharding",
+      "observability",
+      "multi-region",
+      "metrics-systems",
+      "multi-tenancy",
+      "logs-traces",
+      "slos-error-budgets"
+    ],
+    "groupId": "devtools",
+    "groupTitle": "Developer platforms",
+    "prompt": "Thousands of services send a stream of measurements: CPU, errors, latency. You store them, draw the dashboards and fire the alerts. The platform watching everyone else must never go down first, and one customer creating millions of new series can ruin the bill.",
+    "workload": [
+      "14,000 peak req/s",
+      "80% Telemetry batch",
+      "12% Report",
+      "8% Read"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 500 ms",
+      "Successful-request p99 ≤ 1000 ms · Telemetry batch",
+      "Successful-request p99 ≤ 5000 ms · Report",
+      "99.95% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 500 ms · Successful-request p99 ≤ 1000 ms · Telemetry batch · Successful-request p99 ≤ 5000 ms · Report · 99.95% success"
+  },
+  {
+    "id": "logs-platform",
+    "title": "Logs platform",
+    "difficulty": "Hard",
+    "topics": [
+      "logs-traces",
+      "consistent-hashing",
+      "storage-engine",
+      "multi-tenancy",
+      "slos-error-budgets"
+    ],
+    "groupId": "devtools",
+    "groupTitle": "Developer platforms",
+    "prompt": "Build a shared log service for 2,000 teams. Collectors send compressed chunks, and on-call engineers find logs by tenant, service and time before filtering their words. A wide search or a runaway label must not stop other teams from investigating an outage.",
+    "workload": [
+      "100 peak req/s",
+      "1% Batch task",
+      "99% Read"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 1000 ms",
+      "Successful-request p99 ≤ 5000 ms · Batch task",
+      "99.9% success",
+      "No acknowledged-write loss"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 1000 ms · Successful-request p99 ≤ 5000 ms · Batch task · 99.9% success · No acknowledged-write loss"
+  },
+  {
+    "id": "tracing-platform",
+    "title": "Tracing platform",
+    "difficulty": "Hard",
+    "topics": [
+      "logs-traces",
+      "ordering-time",
+      "consistent-hashing",
+      "storage-engine",
+      "slos-error-budgets"
+    ],
+    "groupId": "devtools",
+    "groupTitle": "Developer platforms",
+    "prompt": "Store distributed traces for 500 teams and make an exemplar link open the useful trace during an incident. Decide what to sample before storage, handle late spans, and keep query traffic from overwhelming ingestion. Keeping all errors is a policy goal with a failure boundary, not a magic property of sampling.",
+    "workload": [
+      "100 peak req/s",
+      "0.1% Batch task",
+      "99.9% Read"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 1000 ms",
+      "Successful-request p99 ≤ 5000 ms · Batch task",
+      "99.9% success",
+      "No acknowledged-write loss"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 1000 ms · Successful-request p99 ≤ 5000 ms · Batch task · 99.9% success · No acknowledged-write loss"
+  },
+  {
+    "id": "tenant-metrics",
+    "title": "Metrics for many customers",
+    "difficulty": "Hard",
+    "topics": [
+      "metrics-systems",
+      "multi-tenancy",
+      "copies-quorums",
+      "consistent-hashing",
+      "slos-error-budgets"
+    ],
+    "groupId": "devtools",
+    "groupTitle": "Developer platforms",
+    "prompt": "Build one metrics platform for 5,000 customers. A tenant can create millions of series or run a costly month-long query by mistake. Your design must preserve useful ingestion and query service for the other tenants, and show the offending customer a clear limit rather than an unexplained gap.",
+    "workload": [
+      "8,000 peak req/s",
+      "90% Telemetry batch",
+      "5% Report",
+      "5% Read"
+    ],
+    "goals": [
+      "Successful-request p99 ≤ 1000 ms",
+      "Successful-request p99 ≤ 1000 ms · Telemetry batch",
+      "Successful-request p99 ≤ 5000 ms · Report",
+      "99.9% success"
+    ],
+    "goalSummary": "Successful-request p99 ≤ 1000 ms · Successful-request p99 ≤ 1000 ms · Telemetry batch · Successful-request p99 ≤ 5000 ms · Report · 99.9% success"
+  }
+]

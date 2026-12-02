@@ -452,3 +452,278 @@ consequential finding was identified in this bounded Phase-1 scope against
 `a87a31c0516a4b9881d4a9e4672433ee72f43f10`. This permits Phase 2A, not deployment
 or approval of later model phases. Existing M-01/M-02 characterization items
 and the declared model/retail limits remain outstanding.
+
+### Hands-on product gate: user-directed addition
+
+The user subsequently requested **"review should interract with the product and
+identify issues. not just a code review"**. The Phase-1 PASS above remains a
+technical review; it is not evidence that Carbon personally drove the product.
+The coordinator is commissioning a separate Carbon hands-on pass against the
+compiled Phase-1 gallery at local commit
+`9acaf2ba28914003feb3f35d3488c02056b64b4c`. Its disposition is pending; this
+session is not duplicating that pass.
+
+Subsequent implemented user-facing gates require Carbon to personally exercise
+a compiled preview in a fresh disposable browser context, choose a realistic
+journey, edit an input, test affected behavior/failure/recovery, and explore an
+unprompted edge or misleading result. Record revision/route, actions,
+expected/actual, impact and screenshot or visible measurement. Code concerns
+are not reproduced defects. Accepted fixes remain open until Carbon repeats
+the failing interaction. Browser inability means product sign-off is
+unverified, not passed; an open product finding prevents deployment.
+The current Phase-2A schema proposal is a design-only prerequisite and cannot
+approve unimplemented product behavior.
+
+### Phase-2A design prerequisite: HOLD and correction batch
+
+Carbon reviewed the proposed contract against local HEAD
+`9acaf2ba28914003feb3f35d3488c02056b64b4c`, not implemented UI behavior.
+The verdict was **HOLD**. The roadmap now contains this bounded correction
+batch; confirmation is pending and no Phase-2 runtime code is implemented.
+
+| Finding | Verified concern                                                                                                                                        | Proposed correction / status                                                                                                                                                                            |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S2A-01  | d3 regenerates IDs; stored shares lack fragment generation prefixes; engine export/clone drops new model fields.                                        | Index-bound wire DTO, distinct d4 flags 2/3 for all byte paths, cloned export/replay preservation; custom-ID/reorder/stored-share tests required. Addressed in proposal, not verified in code.          |
+| S2A-02  | Old clipboard readers ignore markers; graph edits can leave dangling references.                                                                        | Nested v2 envelope without root nodes/edges; atomic pruning/remapping and whole-paste refusal on incompatible IDs/caps. Addressed in proposal.                                                          |
+| S2A-03  | Mandatory read/write selector pairs exclude single-class profiles; async buffers lose identity; units and managed-cache-only lease fix were incomplete. | Explicit accepted classes, complete source/class matrix, disclosed fallback, bounded async identity/revision retention, 1:1 component-request unit and managed-cache M-01 scope. Addressed in proposal. |
+| S2A-04  | Switching keys can resurrect stale sessions; split shelves/backups and MCP widget can silently drop data.                                               | Post-adoption v2 authoritative sessions, dual-key stamps/conflict recovery, 20 logical exact-name shelf cap/supersession, guarded backups, widget/WebView preservation. Addressed in proposal.          |
+| S2A-05  | Live challenge models can diverge from judged topology; null means/CV and overridden controls lack exact states.                                        | Challenge exclusion at all entry/conformance boundaries; explicit configured-base fallback and CV assumption; visible effective/overridden controls. Addressed in proposal.                             |
+
+Carbon's bounded confirmation returns **PASS, design prerequisite only** and
+resolves S2A-01..05 in the contract. No residual consequential contract
+contradiction was identified. These are code-supported design concerns, not
+browser-reproduced Phase-2 defects; confirmation does not close the later
+technical or personally hands-on product gates. No Phase-2 runtime code was
+part of this review. The original Learn UI slice is now the implementation
+priority while independent model preparation continues.
+
+### Original Learn redesign: baseline and separate gate
+
+The user requested improved design; the coordinator narrowed the first original
+interface slice to Learn entry, lesson entry/return and necessary shared chrome.
+The integrator opened the actual compiled `learning/#/learn` route: 41 lessons
+in illustrated chapter accordions/cards, no topic search. Fresh-context
+1440x960 and 390x844 before images are retained in session evidence
+`learn-redesign/before-desktop.png` and `before-mobile.png`.
+
+The coordinator additionally reproduced a misleading browsing action:
+"Explore the deeper lessons" launches Consistent hashing, while "Open track"
+exposes the 13-lesson topic. The new navigator must distinguish topic browsing
+from starting a named lesson. A focused worker is implementing the original
+workspace slice; no completed redesign or product approval is claimed yet.
+Carbon must personally find quorum without knowing its track, start a lesson,
+return/resume and investigate usability edges on the corrected compiled UI.
+The earlier technical/gallery gates do not cover this new surface. Remaining
+inherited surfaces will be identified explicitly.
+
+The subsequent merge direction extends this implementation to a single
+Simulator workspace with guided Practice and ungraded Experiment modes.
+Native and Root UI workers now have disjoint implementation ownership and
+share the original navigation/theme contract. Exact native personal-copy and
+return-to-practice behavior, legacy aliases, no-auto-run entry and mobile
+switching remain unverified until the combined compiled journey and Carbon
+personal pass. No hollow dual-app chooser or visual-only merge is acceptable.
+
+The fresh-context baseline also observed competing product identities
+("System Design Lab" in the native shell versus "System Design Simulator" on
+the Root canvas). Native navigation exposes activity tabs; Root's Menu instead
+offers a generic "Learn and practise interviews" link to the learning home.
+The Root canvas uses its custom renderer, not React Flow; an initial generic
+renderer selector timed out and was corrected to actual observed toolbar
+controls. These observations inform unification, not a claimed rendering
+defect. Session evidence is `learn-redesign/journey-before/`.
+
+### Organization scope update and immediate-event acceptance inputs
+
+Examples inside Simulator is now the sole catalog for reusable architectures
+and variants; the outgoing Use-case designs destination must be removed with
+safe legacy aliases. Learn remains distinct; guided Practice and ungraded
+experimentation share the actual Simulator workspace.
+
+The user suspended financial budgeting after the earlier challenge-budget
+request. Both UI workers were redirected to stop cap/quote/estimator/debrief
+work. Preserve research, saved metadata and historical scores; new active
+flows must not hide a cost-dependent verdict. A new explicit non-budget
+assessment must not overwrite incompatible legacy scores. There is no
+replacement budget plan or budget-specific product gate.
+
+The coordinator personally verified the deployed native Sandbox's exact
+36-event/eight-group deck, 600 read/100 write peak controls, 16 additional
+operation sliders, Evening peak and 70/30/0/0 audience split. This is
+pre-existing UI evidence, not proof that every named effect is modeled.
+Read-only native-handler and event-engine boundary audits are checking
+behavior rather than reconstructing the catalog.
+
+| Finding | Evidence and impact | Required correction / status |
+| --- | --- | --- |
+| I-01 | Coordinator clicked Database failover before Run: no visible acknowledgment; the event appeared only after starting. | Distinguish queued-for-start from fired-now; never silently auto-run/reset. Open. |
+| I-02 | During that failover the SQL-backed starter served zero of 238/s while showing "p99 0 ms." | No successful samples means unavailable latency; verify visible recovery. Open. |
+| I-03 | Coordinator reports Metrics explosion maps only to `nodeCostMul`, not telemetry usage/cardinality. | Add appropriate usage counters/effect or explicitly scope as unmodeled; no dollar-budget revival. Open, source/behavior audit pending. |
+| I-04 | Root's four scheduled instance/zone/region/partition kinds are not the immediate 36-event deck. | Preserve separate actions/runtime applicability; targetless events are not exercised. Open. |
+
+Viral spike was personally exercised during a running native sandbox: visible
+demand rose from 81 to 195/s over the observed interval with an event banner.
+That confirms this onset, not the full deck's recovery/replay or all-case
+coverage. Carbon must personally test the redesigned workload/incident flow
+and repeat actionable failing interactions after fixes. The pinned 4173
+baseline remains unchanged; no new product approval or deployment is claimed.
+
+### Primary-only scope and actual-run evidence
+
+The subsequent container/workload direction explicitly requires the primary
+canvas/discrete-event runtime. The native 36-event deck is not primary support;
+a proposed native core extension was stopped before any file changes. The
+read-only primary audit found no general immediate API: `startChaos` resets
+into a baseline/fault/recovery experiment; existing immediate node/edge fault
+primitives need owned expiry and applicability before becoming the new deck.
+Resource, telemetry, credential, DNS/TLS and operation-origin mechanisms remain
+real gaps, not renamed generic-latency coverage.
+
+The primary fleet/ASG has serving/pending instance capacity and delayed
+warm-up, but not distinct Pods/worker nodes, readiness probes or rollout
+budgets. A bounded semantic-zoom/pool UI slice may expose existing telemetry
+without Kubernetes claims. The video fixture is total 150/s with percent
+shares 60/30/7.8/2/0.2, yielding 90/45/11.7/3/0.3 per second; an audit's initial
+250/s interpretation was explicitly corrected and must not inform code.
+
+The new organizing journey is Goals → Design → measured Run → Brief, within
+one workspace. Actual input/goal snapshots, logical-user timelines, scoped
+correctness, p99 and observed recovery must drive summaries; no separate
+Learning report, invented points or counterfactual guarantees. Preserve the
+first result on edit/rerun and compare actual inputs/schedules, not seed alone.
+
+Local `data-safety.ts` and the compact readout reuse the actual operation-log
+checks, sample at five simulated seconds or explicit final/check boundaries,
+and reject changed run ownership/clock rollback. They distinguish pending,
+unmeasured/no-sample and partial coverage and use the actual eligible-read
+denominator. Repository Vitest passes 69 targeted tests (six new policy/
+epoch/actual-engine cases plus existing correctness tests); typecheck passes. Lint exits
+zero with existing-source warnings, not a warning-free claim. An initial
+`bun test` invocation produced two typed-array/NaN equality failures in legacy
+tests; the repository's supported Vitest runner passes those unchanged tests.
+App wiring and Carbon's personally observed violation/recovery/reset/end-brief
+journey are still open; these unit results are not product approval.
+
+The actual-engine safety case uses the existing seeded write-buffer crash
+schedule and checks the live recorder: loss is observed, remains after
+recovery, and reset yields no samples. Instrumented snapshots match the same
+run without logging/sampling. First captured violation records retain real
+request, node, time and reason for evidence drill-down.
+
+The new primary traffic core reports steady/daily bell targets, additive
+half-open scheduled surges, compiled seeded spikes and independent arrival
+randomness, with 382 targeted tests and byte-identical legacy preset snapshots.
+Coordinator validation combines those eight selectors with four actual-log
+safety selectors: 451 tests and typecheck pass. This is not a personally
+exercised Workload editor or complete 36-event deck.
+
+The primary Engine also applies bounded manual extra-RPS surges at its current
+clock to eligible captured sources and reports target/start/end or a rejection
+reason. Initial input stays immutable and intervention journals survive in
+the result evidence. Dynamic arrival-timer rearming cannot generally replay
+by precompiling the same interval sum; a dynamic journal loader is absent,
+so ordinary comparability is vetoed. Root UI and latest-initial-input
+persistence are now locally wired; completed results and journals remain
+in-tab, not restored after reload. Old topology shares omit profiles.
+
+The coherent isolated build `D82371B4F6FAFCCCD0E7C529E388B670B6F19CCAC8F4D0BC2B5D097754CCDDE6`
+serves both primary and Learn routes on 4191. Owner desktop/mobile interaction
+evidence covers real-pointer Tour dismissal, natural completion, paused
+400-to-700 target acknowledgement, early capture and retained first results.
+This is owner evidence, not independent Carbon approval. The pinned 4173
+compiled hash is unchanged.
+
+Source audit after that build found an overly broad continuity rule:
+`MeasuredRunRecorder.observeInputs` marked any manual traffic journal as a
+design/goal edit, suppressing goal observations for a completed legitimate
+incident run. The pending integration correction removes only that trigger;
+actual design/profile edits remain invalidating, journals remain captured,
+and manual runs remain non-comparable without dynamic replay. Four relevant
+selectors (27 tests) and typecheck pass. The running review build is unchanged;
+Carbon must personally check the corrected completed-incident interaction
+after the post-review integration batch.
+
+### Carbon hands-on D823 checkpoint: HOLD
+
+The independent `gemini-4-carbon` reviewer personally operated the pinned
+4191 build on desktop. This is a bounded initial checkpoint, not approval
+of the subsequent four-stage source changes or of a public release.
+
+Observed: Learn search/no-match/clear and lesson resume survive return and
+reload; legacy catalog links open the sole Examples surface without losing
+the saved graph; a guided personal graph copies verbatim into a free
+experiment, retains its workload edit on reuse, and returns to the intact
+official result without autorun. A primary 15-second measured run naturally
+completed with 3,741 offered, 3,738 served, zero failed, three unresolved and
+69.3 ms successful-request p99. Pause was not completion; early capture had
+no completed assessment, and the previous result remained selectable and
+unchanged. No eligible safety samples were not labeled unconditionally Safe.
+Static demand previews distinguished target integrals from sampled arrivals.
+
+Three reproduced defects are assigned to the existing surface owners:
+
+| Finding | Reproduction | Required correction |
+|---|---|---|
+| Event Examples default variant | Native Cache policies card selects Cache aside and emits `starter=cache-policies&variant=cache-aside`; other grouped cards likewise use their first variant. | Default to the variant matching the selected starter, preserving an explicit variant selection. |
+| Suspended-budget copy | Guided URL-shortener Draw requirements still mention budget and Cost points. | Remove the financial requirement from the reorganized standard entry without rewriting historical scores or metadata. |
+| Primary chrome occlusion | At 1440 x 960, opening/reloading Cache policies puts nodes at y=79-287 behind chrome extending to y=445; manual Fit is required to reach them. | Frame against the actual available canvas viewport without changing graph layout, anchors or simulation state. |
+
+The native favicon also requests `/assets/favicon.svg` without the hosted
+learning prefix; an unauthenticated GitHub metadata request returned 403.
+Screenshots are in session files `carbon-gate/`, including
+`carbon-primary-chrome-overlap-desktop.png` and
+`carbon-primary-completed-summary-desktop.png`.
+
+Still unverified: live 400-to-700-to-400 demand, manual-incident natural
+completion after the continuity correction, survivor load and real safety
+violation/recovery/reset, mobile, the new four-stage requirements entry and
+rate-limiter guide-to-scenario return. These need targeted confirmation on
+a newly compiled, separately pinned build; 4173 and 4191 stay unchanged.
+
+The coordinator additionally reproduced two distinct Learn navigation issues
+on 4191. The guide's old `../../learn/` header link returns 200 but opens the
+legacy static index; the shared template now emits `index.html#/learn`, which
+still needs regeneration and rendered confirmation. Primary-to-Learn reaches
+the correct hash route without redirects, but briefly paints the legacy
+six-item header before the new shell and Learn. Ancestor visibility was
+included in the paint probe; the old hero heading was not visibly painted in
+that observed run. Masking only `.sh-main` leaves the old chrome visible.
+The native owner must cover the whole non-home prerendered shell until the
+requested route is ready, while preserving no-JS/home and explicit boot-error
+surfaces. Cold and warm first-paint/header-to-target checks, plus Start/Back,
+are required on the new build; a final URL or fixed timeout is insufficient.
+In an additional cold-start reproduction, delaying only compiled
+`/learning/js/main.js` exposed the legacy header at 210 ms and the real Home
+headline at 6,046 ms while the URL remained `#/learn`. Releasing startup
+mounted Learn. The old fallback timer must not reveal Home on a pending
+deep route; widening the opacity selector alone does not satisfy this case.
+
+### Current review and bounded Learn correction
+
+The latest user instruction changes the current product reviewer to
+`gemini-4-neon`. Prior Carbon findings remain prior evidence, not Neon
+approval. The coordinator owns the targeted primary-canvas review; no
+duplicate reviewer was launched here.
+
+The coordinator personally confirmed the original Learn startup/navigation
+defect fixed on isolated 4193. The actual guide header uses `../../#/learn`.
+Cold guide entry and warm primary-to-Learn entry painted neither the old
+six-tab header nor the Home hero. Holding the actual compiled script beyond
+the old six-second threshold retained the neutral opening state; releasing
+it entered Learn, and aborting it displayed an explicit error. Intentional
+no-JS Home retained readable lesson access. Keyboard Start opened Copies and
+quorums; Back retained the selected preview and quorum search. The served
+Learning HTML was also verified identical on 4195.
+
+This is a bounded browser-confirmed Learn fix only. 4195 adds an isolated
+primary-session `workspace=resume` resolver, with 34 URL/resume tests and a
+compiled build passing. Gemini Neon then confirmed the actual return
+journey on 4195: TTL 5,000 to zero and the display name Policy Cache Neon
+survived Practice to generic Experiment freely, returning to the primary
+root with four nodes/four connections, 250 offered requests/s, Chaos lab
+and a paused clock. Reload preserved the edits. The node remained
+task-card-occluded, so the reviewer used the visible Select Policy Cache
+control; this is not pointer-access approval. Root layout/first-fit,
+pointer Fit, theme and Evaluate-area blockers remain open. Service host
+options, the database inspector picker, queue retry and public release are
+not approved by this Learn evidence.

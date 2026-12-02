@@ -1130,7 +1130,10 @@
      and would otherwise cover this exactly. --bar-clear is the one number
      everything that must clear them reads. */
   top: var(--bar-clear, 84px);
-  left: 50%;
+  left: calc(
+    var(--canvas-chrome-left, 0px) +
+      (100% - var(--canvas-chrome-left, 0px) - var(--canvas-chrome-right, 0px)) / 2
+  );
   transform: translateX(-50%);
   padding: var(--sp-1) var(--sp-3);
   background: var(--surface);
@@ -1207,15 +1210,25 @@
   /* Below the floating islands, same as .cv-hint above: both are centred at
      the top of the canvas, which is exactly where the load island sits. */
   top: var(--bar-clear, 84px);
-  left: 50%;
+  left: calc(
+    var(--canvas-chrome-left, 0px) +
+      (100% - var(--canvas-chrome-left, 0px) - var(--canvas-chrome-right, 0px)) / 2
+  );
   transform: translateX(-50%);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: var(--sp-4);
+  row-gap: 2px;
+  max-width: calc(
+    100% - var(--canvas-chrome-left, 0px) - var(--canvas-chrome-right, 0px) - 96px
+  );
   min-height: 32px;
   align-items: center;
   color: var(--text-faint);
   font-size: var(--fs-sm);
-  white-space: nowrap;
+  white-space: normal;
+  text-align: center;
   pointer-events: none;
 
   /* Same reasoning as the ledger below: quiet text is still unreadable with a
@@ -2220,6 +2233,11 @@
 }
 
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .app-body[data-mobile-key-obscured] .cv-key {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
   .cv-hint-idle {
     display: none;
   }
@@ -2449,12 +2467,46 @@
   .cv-key {
     left: auto;
     right: var(--sp-3);
-    bottom: var(--sp-3);
+    z-index: 12;
+    bottom: calc(
+      var(--sp-3) + env(safe-area-inset-bottom, 0px) + var(--mobile-drawer-clear, 0px) +
+        var(--task-open-h, 0px)
+    );
     align-items: flex-end;
   }
 
   .cv-key-rows {
     grid-template-columns: auto;
+  }
+  .cv-key:has(.cv-key-body) {
+    z-index: 26;
+  }
+  /* Scene insets must not lift mobile cues into the experiment controls. */
+  .stage-canvas .cv-cue-fit,
+  .stage-canvas .cv-cues {
+    bottom: calc(
+      min(
+          max(var(--cue-bottom), var(--mobile-key-clear, 0px)),
+          var(--mobile-cue-max-clear, 100dvh)
+        ) +
+        var(--sp-3)
+    );
+  }
+  .cv-key-body {
+    box-shadow: var(--shadow-md);
+    max-height: max(
+      0px,
+      calc(
+        100dvh - var(--transport-viewport-clear, var(--bar-clear)) - var(--tabbar-h) -
+          env(safe-area-inset-bottom, 0px) - var(--mobile-drawer-clear, 0px) -
+          var(--task-open-h, 0px) - 76px
+      )
+    );
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .app-body:has(.task-card[data-primary='true']) .cv-cue-fit {
+    display: none;
   }
 }
 
@@ -2595,4 +2647,29 @@
   line-height: var(--lh-prose);
   color: var(--text);
   white-space: pre-wrap;
+}
+.cv-edge.is-bandwidth-warn .cv-edge-line,
+.cv-edge.is-bandwidth-warn .cv-edge-flow {
+  stroke: var(--warn);
+}
+.cv-edge.is-bandwidth-danger .cv-edge-line,
+.cv-edge.is-bandwidth-danger .cv-edge-flow {
+  stroke: var(--danger);
+}
+.cv-edge.is-bandwidth-warn .cv-edge-arrow,
+.cv-edge.is-bandwidth-warn .cv-bandwidth-label {
+  fill: var(--warn);
+}
+.cv-edge.is-bandwidth-danger .cv-edge-arrow,
+.cv-edge.is-bandwidth-danger .cv-bandwidth-label {
+  fill: var(--danger);
+}
+.cv-bandwidth-label {
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.app-body:has(.toolbar-load-picker[open]) .cv-hint-idle {
+  display: none;
 }

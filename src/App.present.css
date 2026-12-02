@@ -78,6 +78,26 @@
   bottom: calc(var(--pb-h, 56px) + var(--sp-3) * 2);
 }
 
+@media (min-width: 721px) and (min-height: 501px),
+  (min-width: 721px) and (pointer: fine),
+  (min-width: 721px) and (pointer: none) {
+  .app.is-presenting .fp,
+  .app.is-presenting .cv-zoom {
+    bottom: calc(var(--pb-h, 56px) + var(--sp-3) * 2);
+  }
+  .app.is-presenting .fp {
+    bottom: calc(
+      var(--pb-h, 56px) + var(--sp-3) * 2 + 32px + var(--sp-1) * 2 + 2px + var(--sp-2)
+    );
+  }
+  .app.is-presenting .app-body.has-metrics .fp {
+    bottom: calc(
+      var(--strip-shown) + var(--pb-h, 56px) + var(--sp-3) * 3 + 32px + var(--sp-1) *
+        2 + 2px + var(--sp-2)
+    );
+  }
+}
+
 .app.is-presenting .app-body.has-metrics .cv-key {
   bottom: calc(var(--strip-shown) + var(--pb-h, 56px) + var(--sp-3) * 3);
 }

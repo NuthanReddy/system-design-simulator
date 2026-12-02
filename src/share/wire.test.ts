@@ -129,6 +129,28 @@ describe('protocol tables', () => {
     // The type-level check: adding a field to NodeConfig without adding
     // it here is a compile error, which is the point.
     const every: Record<keyof NodeConfig, true> = {
+      memoryMb: true,
+      baseMemoryMb: true,
+      memoryWorkingSetMultiplier: true,
+      memoryPerReqKb: true,
+      maxDecompressedPayloadMb: true,
+      metric: true,
+      targetMemoryUtil: true,
+      databaseSharding: true,
+      lbCategory: true,
+      lbIpFilter: true,
+      lbDdosMitigation: true,
+      lbHeaderFilter: true,
+      lbWafEnabled: true,
+      lbRateLimitEnabled: true,
+      lbRoutingMode: true,
+      dnsTtlMs: true,
+      ddosMitigation: true,
+      badIpFraction: true,
+      badHeaderFraction: true,
+      postgresProfile: true,
+      hostControls: true,
+      deliveryRetry: true,
       capacity: true,
       instances: true,
       serviceMs: true,
@@ -210,7 +232,12 @@ describe('protocol tables', () => {
       crossRegionMs: true,
       networkJitterMs: true,
     };
-    for (const field of Object.keys(every)) expect(WIRE_FIELDS).toContain(field);
+    // Structured host controls use their own validated versioned tail, not
+    // scalar field slots. Round-trip coverage is in host-controls.test.ts.
+    for (const field of Object.keys(every).filter(
+      (key) => key !== 'hostControls' && key !== 'deliveryRetry',
+    ))
+      expect(WIRE_FIELDS).toContain(field);
   });
 
   it('gives every kind a schema whose fields are all wire fields', () => {
@@ -310,10 +337,49 @@ describe('round trip', () => {
     const nodes = NODE_KINDS.map((kind, i) => {
       const overrides: Record<string, unknown> = {};
       for (const field of WIRE_FIELDS) {
-        if (field === 'traffic') overrides[field] = 'spike';
+        if (
+          field === 'memoryMb' ||
+          field === 'baseMemoryMb' ||
+          field === 'memoryWorkingSetMultiplier' ||
+          field === 'memoryPerReqKb' ||
+          field === 'maxDecompressedPayloadMb'
+        ) {
+          if (kind === 'service' || kind === 'worker') {
+            overrides[field] = {
+              memoryMb: 512,
+              baseMemoryMb: 128,
+              memoryWorkingSetMultiplier: 2.5,
+              memoryPerReqKb: 1024,
+              maxDecompressedPayloadMb: 128,
+            }[field];
+          }
+        } else if (field === 'metric') {
+          if (kind === 'autoscaler') overrides[field] = 'cpu-or-memory';
+        } else if (field === 'targetMemoryUtil') {
+          if (kind === 'autoscaler') overrides[field] = 0.75;
+        } else if (field === 'databaseSharding') {
+          if (kind === 'db') overrides[field] = 0;
+        } else if (field === 'postgresProfile') {
+          if (kind === 'db') overrides[field] = 2;
+        } else if (field === 'traffic') overrides[field] = 'spike';
         else if (field === 'bulkheadMode') overrides[field] = 'wait';
         else if (field === 'cacheReadPolicy') overrides[field] = 'read-through';
         else if (field === 'cacheWritePolicy') overrides[field] = 'write-back';
+        else if (field === 'lbCategory') overrides[field] = 'l7';
+        else if (field === 'lbRoutingMode') overrides[field] = 'affinity';
+        else if (
+          [
+            'lbIpFilter',
+            'lbDdosMitigation',
+            'lbHeaderFilter',
+            'lbWafEnabled',
+            'lbRateLimitEnabled',
+            'ddosMitigation',
+          ].includes(field)
+        )
+          overrides[field] = false;
+        else if (field === 'badIpFraction' || field === 'badHeaderFraction')
+          overrides[field] = 0.1;
         else if (field === 'placementRegion' || field === 'placementZone')
           overrides[field] = 7 + i;
         else overrides[field] = 7 + i + WIRE_FIELDS.indexOf(field) / 1000;
@@ -651,12 +717,52 @@ describe('determinism', () => {
  * ------------------------------------------------------------------ */
 
 describe('hostile bytes', () => {
-  const sample = PRESETS.find((p) => p.id === 'discord')?.topology as Topology;
+  const sample = PRESETS.find((p) => p.id === 'single-server')?.topology as Topology;
   const good = packTopology(sample);
 
   it('returns null for every truncation', () => {
     for (let len = 0; len < good.length; len++) {
       expect(unpackTopology(good.subarray(0, len)), `cut at ${len}`).toBeNull();
+    }
+  });
+
+  it('accepts a legacy base-only prefix but rejects a partially appended tail', () => {
+    const extended = packTopology({
+      ...sample,
+      seed: 7,
+      nodes: sample.nodes.map((n) => ({
+        ...n,
+        config: {
+          ...n.config,
+          ...(n.kind === 'service'
+            ? {
+                hostControls: {
+                  version: 1 as const,
+                  circuitBreaker: {
+                    enabled: true,
+                    config: {
+                      errorThreshold: 0.5,
+                      windowMs: 4000,
+                      openMs: 3000,
+                      halfOpenProbes: 3,
+                    },
+                  },
+                },
+              }
+            : {}),
+        },
+      })),
+    });
+    expect(extended.subarray(0, good.length)).toEqual(good);
+    expect(unpackTopology(extended.subarray(0, good.length))).toEqual(
+      unpackTopology(good),
+    );
+    expect(unpackTopology(extended)).not.toBeNull();
+    for (let len = good.length + 1; len < extended.length; len++) {
+      expect(
+        unpackTopology(extended.subarray(0, len)),
+        `tail cut at ${len}`,
+      ).toBeNull();
     }
   });
 

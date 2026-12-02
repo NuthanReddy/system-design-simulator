@@ -1,0 +1,28 @@
+/* The same foundation as the native workspace, mapped onto existing root
+   primitives. Per-kind, annotation and dark-mode palettes remain intact. */
+:root {
+  --workspace-font:
+    system-ui, -apple-system, 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+  --workspace-radius: 6px;
+  --workspace-control-height: 36px;
+  --workspace-surface: var(--surface);
+  --workspace-text: var(--text);
+  --workspace-muted: var(--text-dim);
+  --workspace-border: var(--border);
+  --workspace-control-border: var(--border-strong);
+  --workspace-selected: var(--accent-soft);
+  --sans: var(--workspace-font);
+  --r-sm: var(--workspace-radius);
+  --r-btn: var(--workspace-radius);
+  --r-md: var(--workspace-radius);
+  --r-lg: var(--workspace-radius);
+}
+.traffic-actions .transport-toggle {
+  width: 100px;
+  min-width: 100px;
+  min-height: var(--workspace-control-height);
+  gap: 8px;
+  font-family: var(--sans);
+  font-weight: 600;
+}

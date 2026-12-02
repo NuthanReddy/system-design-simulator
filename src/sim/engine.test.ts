@@ -390,6 +390,15 @@ describe('autoscaler scale survives a structural hot swap', () => {
   /** The preset, cloned, with the client pushed to a load that forces a scale-up. */
   function loaded(): Topology {
     const t = structuredClone(AUTOSCALING.topology);
+    const api = t.nodes.find((n) => n.id === 'api')!;
+    const config = api.config.hostControls!.autoscaler!.config;
+    delete api.config.hostControls;
+    t.nodes.push({
+      ...makeNode('autoscaler', 0, 0),
+      id: 'scaler',
+      config: { ...defaultConfig('autoscaler'), ...config },
+    });
+    t.edges.push({ id: 'scaler->api', from: 'scaler', to: 'api', weight: 1, control: true });
     const client = t.nodes.find((n) => n.id === 'client');
     if (client) client.config = { ...client.config, rps: 1000 };
     return t;
@@ -440,6 +449,49 @@ describe('autoscaler scale survives a structural hot swap', () => {
     engine.setTopology(edited);
     expect(engine.scaleOf('api')).toBe(2);
   });
+
+  it('immediately applies a direct topology resize from 3 to 32 and its undo', () => {
+    const design = loaded();
+    const engine = new Engine(design, 42);
+    const resized = structuredClone(design);
+    resized.nodes.find((node) => node.id === 'api')!.config.instances = 32;
+    engine.setTopology(resized);
+    expect(engine.snapshot().nodes.api.instances).toBe(32);
+    expect(
+      engine.exportTopology().nodes.find((node) => node.id === 'api')!.config.instances,
+    ).toBe(32);
+    engine.setTopology(design);
+    expect(engine.snapshot().nodes.api.instances).toBe(3);
+    engine.advance(1000 / 60);
+    expect(engine.snapshot().nodes.api.instances).toBe(3);
+  });
+
+  it('lets an imported authored resize override genuine runtime divergence', () => {
+    const engine = scaledUp();
+    const resized = withLooseCache(loaded());
+    resized.nodes.find((node) => node.id === 'api')!.config.instances = 32;
+    engine.setTopology(resized);
+    expect(engine.snapshot().nodes.api.instances).toBe(32);
+    expect(engine.snapshot().nodes.scaler.targetInstances).toBe(32);
+    expect(engine.snapshot().nodes.scaler.scaling).toBe(false);
+    engine.advance(1000 / 60);
+    expect(engine.scaleOf('api')).toBe(32);
+  });
+
+  it.each(['controller', 'control edge'] as const)(
+    'restores authored scale when the standalone %s is deleted',
+    (removed) => {
+      const engine = scaledUp();
+      const design = loaded();
+      if (removed === 'controller')
+        design.nodes = design.nodes.filter((node) => node.id !== 'scaler');
+      design.edges = design.edges.filter((edge) => edge.from !== 'scaler');
+      engine.setTopology(design);
+      expect(engine.snapshot().nodes.api.instances).toBe(3);
+      engine.advance(1000 / 60);
+      expect(engine.scaleOf('api')).toBe(3);
+    },
+  );
 
   it('restores the authored count on reset', () => {
     const engine = scaledUp();

@@ -56,6 +56,7 @@ export function createTrafficPanel(host, { catalog, initial = DEFAULT_TRAFFIC, o
   for (const e of catalog.events) (groups[e.group] ||= []).push(e);
   const GROUP_NAMES = { traffic: 'Traffic', data: 'Data', infra: 'Infrastructure', dependency: 'Dependencies', change: 'Changes', security: 'Security', cost: 'Cost', compliance: 'Compliance' };
   const deck = h('div', { class: 'pl-deck' });
+  const eventStatus = h('p', { class: 'pl-event-status', role: 'status', 'aria-live': 'polite' });
   for (const [g, list] of Object.entries(groups)) {
     deck.append(h('div', { class: 'pl-deck-g', text: GROUP_NAMES[g] || g }),
       h('div', { class: 'pl-deck-row' }, list.map((e) => h('button', { class: 'pl-deck-b pl-sev-' + e.severity, type: 'button', title: e.description, onClick: () => onFire?.(e.id) },
@@ -64,7 +65,7 @@ export function createTrafficPanel(host, { catalog, initial = DEFAULT_TRAFFIC, o
 
   const tab = (id, label, node) => ({ id, label, node });
   const tabs = [tab('traffic', 'Traffic', h('div', {}, h('div', { class: 'pl-tp-h', text: 'Requests per second at the peak' }), sliders, h('div', { class: 'pl-tp-h', text: 'Over the day' }), curveSel, h('div', { class: 'pl-tp-h', text: 'Where users are' }), regionBox)),
-    tab('events', 'Event deck', h('div', {}, h('p', { class: 'pl-muted pl-small', text: 'Fire any event right now to see how your design copes.' }), deck))];
+    tab('events', 'Event deck', h('div', {}, h('p', { class: 'pl-muted pl-small', text: 'Before a run, events queue for its start. During a run, request an immediate event and check actual onset and expiry below. An event with no exercised target is not a successful test.' }), eventStatus, deck))];
   const bar = h('div', { class: 'pl-tabs', role: 'tablist' });
   const pane = h('div', { class: 'pl-tp-pane' });
   function pick(id) {
@@ -83,13 +84,14 @@ export function createTrafficPanel(host, { catalog, initial = DEFAULT_TRAFFIC, o
     fold.replaceChildren(iconEl(closed ? 'ui.chevron-up' : 'ui.chevron-down', 18));
   }
   if (narrow) root.classList.add('pl-traffic--closed');
-  root.append(h('div', { class: 'pl-tp-head' }, iconEl('ui.sandbox', 18), h('b', { text: 'Sandbox traffic' }), fold), bar, pane);
+  root.append(h('div', { class: 'pl-tp-head' }, iconEl('ui.sandbox', 18), h('b', { text: 'Workload and events' }), fold), bar, pane);
   pick('traffic');
 
   const api = {
     el: root,
     isOpen: () => !root.classList.contains('pl-traffic--closed'),
     fold: setClosed,
+    setEventStatus: text => { eventStatus.textContent = text; },
     // Returns the problem fields the sandbox sim needs.
     get() {
       const entries = Object.entries(state.rps).filter(([, v]) => v > 0);

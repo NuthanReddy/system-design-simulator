@@ -16,6 +16,16 @@
 
 import { DETAIL_ZOOM, FIT_MIN_NARROW } from './fit';
 
+/** Anonymous engine fleet units, not Pod identities or readiness probes. */
+export function poolGlance(instances: number, down = 0, pending = 0) {
+  const configured = Math.max(1, Math.floor(instances));
+  const failed = Math.min(configured, Math.max(0, Math.floor(down)));
+  return {
+    value: `${configured - failed}/${configured}`,
+    label: pending > 0 ? `up +${Math.floor(pending)} warming` : 'up',
+  };
+}
+
 /** Screen px of the three pieces of the glance line. */
 export const GLANCE_NAME_PX = 11;
 export const GLANCE_VALUE_PX = 12;

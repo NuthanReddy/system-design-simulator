@@ -8,7 +8,7 @@ import { makeNode } from './sim/presets';
 import type { Topology } from './sim/types';
 
 /**
- * A real incident from the examples dialog: its panel, the replay with its
+ * A real incident from Learn's walkthroughs: its panel, the replay with its
  * captions as one undo step, and Fix it handing over to the challenge panel
  * with Leave putting the reader's design back.
  */
@@ -71,28 +71,28 @@ function press(el: Element): void {
 
 function must(name: string): HTMLElement {
   const el = [
-    ...document.querySelectorAll<HTMLElement>('button, [role="menuitem"]'),
-  ].find(
+    ...document.querySelectorAll<HTMLElement>('button, a, [role="menuitem"]'),
+  ].filter((element) => !element.closest('[inert]')).find(
     (b) =>
       b.getAttribute('aria-label') === name ||
       b.textContent?.trim() === name ||
-      b.querySelector('.ex-item-name')?.textContent === name,
+      (b.matches('.root-learn-row') && b.querySelector('span')?.textContent === name),
   );
   if (!el) throw new Error(`no control named ${name}`);
   return el;
 }
 
-const panel = () => document.querySelector('section.chal');
+const panel = () => document.querySelector('.app:not([inert]) section.chal');
 /** The caption as read: its time, then its words. */
 const caption = () => {
-  const el = document.querySelector('.inc-caption');
+  const el = document.querySelector('.app:not([inert]) .inc-caption');
   if (!el) return null;
   const at = el.querySelector('.inc-caption-at')?.textContent;
   const text = el.querySelector('.inc-caption-text')?.textContent;
   return at && text ? `${at}: ${text}` : el.textContent;
 };
 const canvasIds = () =>
-  [...document.querySelectorAll('[data-hit="node"]')].map((n) =>
+  [...document.querySelectorAll('.app:not([inert]) [data-hit="node"]')].map((n) =>
     n.getAttribute('data-id'),
   );
 
@@ -102,9 +102,21 @@ const coinbase21 = incidentById('incident-coinbase-2021')!;
 const discord = incidentById('incident-discord-2023')!;
 
 function openIncident(): void {
-  press(must('Menu'));
-  press(must('Examples'));
+  openIncidentLibrary();
   press(must(s3.name));
+  press(must('Open event walkthrough'));
+  advance(400);
+}
+
+function openIncidentLibrary(): void {
+  press(must('Learn'));
+  press(must('Event walkthroughs'));
+}
+
+function returnToOwnDesign(): void {
+  press(must('Back to brief'));
+  advance(400);
+  press(must('Close'));
   advance(400);
 }
 
@@ -137,7 +149,7 @@ afterEach(() => {
 });
 
 describe('a real incident', () => {
-  it('opens from the examples dialog with its story and source', () => {
+  it('opens from Learn with its story and source', () => {
     mount();
     openIncident();
     const p = panel();
@@ -149,31 +161,30 @@ describe('a real incident', () => {
     expect(document.activeElement).toBe(p?.querySelector('h2'));
   });
 
-  it('puts its scene on the canvas, paused at the start, as one undo step', () => {
+  it('opens a paused scene without replacing the own design and returns it intact', () => {
     mount();
     openIncident();
     expect(canvasIds()).toEqual(s3.scene.nodes.map((n) => n.id));
-    expect(document.querySelector('.app-toast')?.textContent).toBe(
-      `Opened ${s3.name}. Undo brings your design back.`,
-    );
+    expect(localStorage.getItem(SESSION_KEY)).toContain('mine-svc');
     // Paused: nothing has happened yet, so there is no caption to show.
     advance(3000);
     expect(caption()).toBeNull();
     expect(must('Watch it happen')).not.toBeNull();
-    press(must('Undo'));
+    returnToOwnDesign();
     expect(canvasIds()).toEqual(['mine-client', 'mine-svc']);
   });
 
-  it('gives the run back its play state when closed without watching', () => {
+  it('stays paused after choosing a walkthrough until an explicit Run or Watch', () => {
     mount();
+    press(must('Run'));
     expect(must('Pause')).not.toBeNull();
     openIncident();
-    expect(must('Play')).not.toBeNull();
+    expect(must('Run')).not.toBeNull();
     press(must('Close'));
-    expect(must('Pause')).not.toBeNull();
+    expect(must('Run')).not.toBeNull();
   });
 
-  it('plays the scene with captions, and one undo puts the design back', () => {
+  it('plays the scene with captions and preserves the own design on return', () => {
     mount();
     openIncident();
     expect(caption()).toBeNull();
@@ -183,8 +194,7 @@ describe('a real incident', () => {
     advance(21_000);
     expect(caption()).toBe(`20s: ${s3.captions[1]!.text}`);
 
-    // Watching the scene opening installed is not a second step to undo.
-    press(must('Undo'));
+    returnToOwnDesign();
     expect(canvasIds()).toEqual(['mine-client', 'mine-svc']);
     // Not the scene any more, so no caption.
     expect(caption()).toBeNull();
@@ -216,8 +226,10 @@ describe('a real incident', () => {
     expect(verdict?.textContent).toMatch(
       /^As it starts\. When S3, one region, goes down at 20s, \d+(\.\d+)?% of requests from /,
     );
-    // The live run has not reached the outage yet, and says how long it has.
-    // It is running: opening paused the scene for Watch, not for the brief.
+    // Entering the graded event brief stays paused; an explicit Run starts
+    // its countdown, independently of the three background check runs.
+    expect(must('Run')).not.toBeNull();
+    press(must('Run'));
     advance(2000);
     const left = /^Outage in (\d+)s$/.exec(
       document.querySelector('.chal-countdown')?.textContent ?? '',
@@ -248,9 +260,9 @@ describe('a real incident', () => {
   });
 });
 
-describe('finding the incidents in the examples dialog', () => {
+describe('finding the incidents in Learn walkthroughs', () => {
   function search(text: string): void {
-    const input = document.querySelector<HTMLInputElement>('.ex-search')!;
+    const input = document.querySelector<HTMLInputElement>('#root-learn-search')!;
     const set = Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       'value',
@@ -261,14 +273,13 @@ describe('finding the incidents in the examples dialog', () => {
     });
   }
   const incidentNames = () =>
-    [...document.querySelectorAll('.inc-section .ex-item-name')].map(
+    [...document.querySelectorAll('[data-lesson^="incident:"] > span:first-child')].map(
       (n) => n.textContent,
     );
 
   it('finds every incident by the section name, and one by its year', () => {
     mount();
-    press(must('Menu'));
-    press(must('Examples'));
+    openIncidentLibrary();
     search('incident');
     expect(incidentNames()).toHaveLength(6);
     search('2017');
@@ -277,11 +288,11 @@ describe('finding the incidents in the examples dialog', () => {
 
   it('finds the Coinbase outage by the company, and opens its brief', () => {
     mount();
-    press(must('Menu'));
-    press(must('Examples'));
+    openIncidentLibrary();
     search('coinbase');
     expect(incidentNames()).toEqual([coinbase.name, coinbase21.name]);
     press(must(coinbase.name));
+    press(must('Open event walkthrough'));
     advance(400);
     expect(panel()?.textContent).toContain(coinbase.simNote);
     press(must('Fix it'));
@@ -295,11 +306,11 @@ describe('finding the incidents in the examples dialog', () => {
   ])('finds %s and opens its brief on its own scene', (q, which) => {
     const i = which();
     mount();
-    press(must('Menu'));
-    press(must('Examples'));
+    openIncidentLibrary();
     search(q);
     expect(incidentNames()).toEqual([i.name]);
     press(must(i.name));
+    press(must('Open event walkthrough'));
     advance(400);
     expect(panel()?.textContent).toContain(i.simNote);
     press(must('Fix it'));
@@ -307,16 +318,13 @@ describe('finding the incidents in the examples dialog', () => {
     expect(canvasIds()).toEqual(i.scene.nodes.map((n) => n.id));
   });
 
-  it('jumps from the header to the first incident, clearing a search', () => {
+  it('returns to all walkthroughs from the collection tab, clearing a search', () => {
     mount();
-    press(must('Menu'));
-    press(must('Examples'));
+    openIncidentLibrary();
     search('cache');
     Element.prototype.scrollIntoView ??= () => {};
-    press(must('Incidents'));
+    press(must('Event walkthroughs'));
     expect(incidentNames()).toHaveLength(6);
-    expect(document.activeElement?.querySelector('.ex-item-name')?.textContent).toBe(
-      incidentNames()[0],
-    );
+    expect(document.querySelector<HTMLInputElement>('#root-learn-search')?.value).toBe('');
   });
 });

@@ -1,17 +1,46 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
-import type { Plugin } from 'vite';
+import type { Connect, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { renderGlossaryPage } from './tools/glossary-page.ts';
 import { renderPrivacyPage } from './tools/privacy-page.ts';
 import { SITE_ORIGIN } from './tools/site.ts';
+import { renderNotFoundPage } from './tools/not-found-page.ts';
+import { isRetiredGuidePath } from './src/retired-guides.ts';
 
 const SITE_BASE = process.env.SITE_BASE || '/system-design-simulator/';
 if (!/^\/(?:[A-Za-z0-9_-]+\/)*$/.test(SITE_BASE)) {
   throw new Error(
     'SITE_BASE must be a slash-delimited path, for example / or /system-design-simulator/.',
   );
+}
+function retiredGuidePages(): Plugin {
+  const middleware: Connect.NextHandleFunction = (req, res, next) => {
+    const pathname = (req.url ?? '').split('?')[0];
+    const retired = isRetiredGuidePath(pathname, SITE_BASE);
+    if (!retired && pathname !== `${SITE_BASE}404.html`) return next();
+    res.statusCode = retired ? 410 : 404;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(renderNotFoundPage(SITE_BASE));
+  };
+  return {
+    name: 'simulator-retired-guides',
+    configureServer(server) {
+      server.middlewares.use(middleware);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(middleware);
+    },
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: '404.html',
+        source: renderNotFoundPage(SITE_BASE),
+      });
+    },
+  };
 }
 /**
  * Emit a static HTML page at `/<name>`, rendered at build time.
@@ -113,6 +142,7 @@ export default defineConfig({
   base: SITE_BASE,
   plugins: [
     react(),
+    retiredGuidePages(),
     staticPage('glossary', renderGlossaryPage),
     staticPage('privacy', renderPrivacyPage),
     siteOrigin(),

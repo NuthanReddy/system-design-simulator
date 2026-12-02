@@ -1,0 +1,74 @@
+.data-safety {
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: 12px/1.5 var(--sans, system-ui, sans-serif);
+}
+
+.data-safety__heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.data-safety__heading > span,
+.data-safety small {
+  color: var(--muted);
+}
+
+.data-safety [data-state='violation'] {
+  color: var(--danger);
+}
+
+.data-safety__heading > button {
+  margin-left: auto;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 4px 8px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.data-safety button:focus-visible,
+.data-safety summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.data-safety__checks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 10px 0;
+}
+
+.data-safety dt {
+  color: var(--muted);
+}
+.data-safety dd {
+  margin: 0;
+  font-weight: 600;
+}
+.data-safety small {
+  display: block;
+  font-weight: 400;
+}
+.data-safety summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.data-safety p {
+  margin: 8px 0 0;
+  max-width: 72ch;
+}
+
+@media (max-width: 640px) {
+  .data-safety__checks {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}

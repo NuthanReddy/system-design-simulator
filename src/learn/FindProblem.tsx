@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { ScanSearch, X } from 'lucide-react';
 import type { SimSnapshot, Topology } from '../sim/types';
 import { findBottleneck, type Verdict } from './bottleneck';
@@ -11,15 +11,16 @@ interface FindProblemProps {
   /** The answer on show, already passed through `currentFinding`. */
   finding: Finding | null;
   onChange: (finding: Finding | null) => void;
-  /** Select the named part, which opens the inspector on it. */
+  /** Select the named part or connection, which opens its inspector. */
   onSelect: (nodeId: string) => void;
+  actions?: ReactNode;
 }
 
 /** The answer in a few words, above the sentence that backs it up. */
 function headline(v: Verdict, topology: Topology): string {
   switch (v.kind) {
     case 'problem':
-      return `${nameOf(topology, v.nodeId)} is holding things back`;
+      return `${nameOf(topology, v.edgeId ?? v.nodeId)} is holding things back`;
     case 'on-purpose':
       return 'Working as designed';
     case 'healthy':
@@ -30,7 +31,10 @@ function headline(v: Verdict, topology: Topology): string {
 }
 
 function nameOf(topology: Topology, id: string): string {
-  return topology.nodes.find((n) => n.id === id)?.label ?? 'it';
+  const node = topology.nodes.find((n) => n.id === id);
+  if (node) return node.label;
+  const edge = topology.edges.find((edge) => edge.id === id);
+  return edge ? `${nameOf(topology, edge.from)} → ${nameOf(topology, edge.to)}` : 'it';
 }
 
 /**
@@ -40,7 +44,7 @@ function nameOf(topology: Topology, id: string): string {
  */
 function withoutName(v: Verdict, topology: Topology): string {
   if (v.kind !== 'problem') return v.text;
-  const prefix = `${nameOf(topology, v.nodeId)}: `;
+  const prefix = `${nameOf(topology, v.edgeId ?? v.nodeId)}: `;
   if (!v.text.startsWith(prefix)) return v.text;
   const rest = v.text.slice(prefix.length);
   return rest.charAt(0).toUpperCase() + rest.slice(1);
@@ -64,6 +68,7 @@ export function FindProblem({
   finding,
   onChange,
   onSelect,
+  actions,
 }: FindProblemProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const answerRef = useRef<HTMLDivElement>(null);
@@ -113,23 +118,31 @@ export function FindProblem({
   };
 
   const v = finding?.verdict;
-  const target = v && v.kind !== 'idle' ? v.nodeId : null;
+  const target =
+    v?.kind === 'problem'
+      ? (v.edgeId ?? v.nodeId)
+      : v && v.kind !== 'idle'
+        ? v.nodeId
+        : null;
   // The first sentence is the answer; what follows is why, set quieter.
   const [lead, ...rest] = v ? sentences(withoutName(v, topology)) : [];
 
   return (
     <div className="fp" data-chrome="find-problem">
-      <button
-        ref={triggerRef}
-        type="button"
-        className="btn btn-sm fp-trigger"
-        onClick={find}
-        disabled={!snapshot}
-        title="Find what is holding the system back"
-      >
-        <ScanSearch size={16} strokeWidth={2} aria-hidden="true" />
-        Find the problem
-      </button>
+      <div className="fp-actions">
+        <button
+          ref={triggerRef}
+          type="button"
+          className="btn btn-sm fp-trigger"
+          onClick={find}
+          disabled={!snapshot}
+          title="Find what is holding the system back"
+        >
+          <ScanSearch size={16} strokeWidth={2} aria-hidden="true" />
+          Find the problem
+        </button>
+        {actions}
+      </div>
       {/* Always in the accessibility tree, so a screen reader hears each new
           answer. Keyed by the time it was read, so a second press with the
           same words is announced again. The visible copy is hidden from it. */}

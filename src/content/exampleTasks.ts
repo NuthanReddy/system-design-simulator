@@ -377,10 +377,10 @@ export const EXAMPLE_TASKS: readonly ExampleTask[] = [
     presetId: 'event-driven',
     goal: 'Find the work that falls behind after the reply has gone.',
     steps: [
-      raise(135),
+      raise(180),
       {
         text: 'Watch Audit Log fill up and turn work away while users barely notice.',
-        when: [near(135), atLeast(turnedAway('audit'), 3)],
+        when: [near(180), atLeast(turnedAway('audit'), 3)],
         holdMs: HOLD,
         ring: 'audit',
         figs: [
@@ -390,9 +390,9 @@ export const EXAMPLE_TASKS: readonly ExampleTask[] = [
         ],
       },
       {
-        text: 'Select Audit Log and raise Slots per instance from 2 to 4.',
+        text: 'Select Audit Log and raise Slots per instance from 3 to 5.',
         field: 'Slots per instance',
-        when: [near(135), atLeast(slots('audit'), 4), below(turnedAway('audit'), 0.5)],
+        when: [near(180), atLeast(slots('audit'), 5), below(turnedAway('audit'), 0.5)],
         holdMs: HOLD,
         action: { kind: 'select', node: 'audit' },
         ring: 'audit',
@@ -477,11 +477,11 @@ export const EXAMPLE_TASKS: readonly ExampleTask[] = [
     steps: [
       raise(600),
       {
-        text: 'Watch Rate Limiter let about 200 a second in and refuse the rest at once.',
-        when: [near(600), atLeast(refused('limiter'), 100), below(P99, 200)],
+        text: 'Select API Server and watch its Rate limiting control let about 200 a second in and refuse the rest at once.',
+        when: [near(600), atLeast(refused('api'), 100), below(P99, 200)],
         holdMs: HOLD,
-        ring: 'limiter',
-        figs: [fig(refused('limiter'), 'refused'), FIG_P99],
+        ring: 'api',
+        figs: [fig(refused('api'), 'refused'), FIG_P99],
       },
     ],
     learned:
@@ -492,32 +492,32 @@ export const EXAMPLE_TASKS: readonly ExampleTask[] = [
     goal: 'Watch a breaker stop calling a dependency that is failing.',
     steps: [
       {
-        text: 'Select Payments API and press Crash.',
+        text: 'Open Chaos lab and crash Payments API. Select API Server to inspect its Circuit breaker control.',
         when: [on(crashed('payments'))],
         action: { kind: 'select', node: 'payments' },
         ring: 'payments',
-        figs: [fig(breakerOpen('breaker'), 'breaker')],
+        figs: [fig(breakerOpen('api'), 'API circuit')],
       },
       {
-        text: 'Watch Circuit Breaker open and refuse calls at once.',
-        when: [on(breakerOpen('breaker')), atLeast(refused('breaker'), 10)],
-        ring: 'breaker',
+        text: 'Watch API Server’s owned Circuit breaker open and refuse dependency calls.',
+        when: [on(breakerOpen('api')), atLeast(refused('api'), 10)],
+        ring: 'api',
         figs: [
-          fig(breakerOpen('breaker'), 'breaker'),
-          fig(refused('breaker'), 'refused'),
+          fig(breakerOpen('api'), 'API circuit'),
+          fig(refused('api'), 'refused'),
         ],
       },
       {
-        text: 'Press Fix on Payments API and watch the breaker close.',
+        text: 'Fix Payments API in Chaos lab and watch API Server’s circuit close after successful probes.',
         when: [
           off(crashed('payments')),
-          off(breakerOpen('breaker')),
+          off(breakerOpen('api')),
           below(FAILING, 0.01),
         ],
         holdMs: HOLD,
         action: { kind: 'select', node: 'payments' },
-        ring: 'breaker',
-        figs: [fig(breakerOpen('breaker'), 'breaker'), FIG_FAILING],
+        ring: 'api',
+        figs: [fig(breakerOpen('api'), 'API circuit'), FIG_FAILING],
       },
     ],
     learned:
@@ -528,7 +528,7 @@ export const EXAMPLE_TASKS: readonly ExampleTask[] = [
     goal: 'Measure what switching to a standby region really costs.',
     steps: [
       {
-        text: 'Select US API and press Crash.',
+        text: 'Open Chaos lab and crash US API.',
         when: [on(crashed('us-api'))],
         action: { kind: 'select', node: 'us-api' },
         ring: 'us-api',
@@ -560,14 +560,14 @@ export const EXAMPLE_TASKS: readonly ExampleTask[] = [
     goal: 'Keep one slow service from tying up everything else.',
     steps: [
       {
-        text: 'Select Recommendations and press Slow.',
+        text: 'Open Chaos lab and slow Recommendations.',
         when: [on(slowed('recs'))],
         action: { kind: 'select', node: 'recs' },
         ring: 'recs',
         figs: [fig(busy('recs'), 'Recommendations busy')],
       },
       {
-        text: 'Watch Recs Bulkhead hold 12 calls at once and refuse the rest.',
+        text: 'Select Recommendations Caller and watch its Bulkheads control hold 12 dependency groups and refuse the rest.',
         when: [on(slowed('recs')), atLeast(refused('bulkhead'), 50)],
         holdMs: HOLD,
         ring: 'bulkhead',
@@ -578,7 +578,7 @@ export const EXAMPLE_TASKS: readonly ExampleTask[] = [
       },
     ],
     learned:
-      'Calls to Recommendations were refused fast instead of waiting, so writes kept reaching Database at about 240 a second. Failing still read about 65%, because every refused call counts.',
+      'The isolated Recommendations Caller refused extra dependency groups fast while write-back flushes and notifications kept delivering. Every refused recommendation still fails its parent request. Writes use 64 simulated versioned keys, not real application records.',
   },
   {
     presetId: 'read-replicas',
@@ -639,10 +639,10 @@ export const EXAMPLE_TASKS: readonly ExampleTask[] = [
     goal: 'Watch one popular key overload a single shard.',
     steps: [
       {
-        text: 'Select Sharded Store and raise Traffic hitting one hot key from even to 80%.',
-        field: 'Traffic hitting one hot key',
-        when: [atLeast(setting('shards', 'hotKeyFraction'), 0.75)],
-        action: { kind: 'select', node: 'shards' },
+        text: 'Select Client and raise Key spread from even to 2.',
+        field: 'Key spread',
+        when: [atLeast(setting('client', 'keySkew'), 1.95)],
+        action: { kind: 'select', node: 'client' },
         ring: 'shards',
         figs: [
           fig(busy('shards'), 'busiest shard'),
@@ -652,7 +652,7 @@ export const EXAMPLE_TASKS: readonly ExampleTask[] = [
       {
         text: 'Watch the busiest shard fill up while the average stays near a third.',
         when: [
-          atLeast(setting('shards', 'hotKeyFraction'), 0.75),
+          atLeast(setting('client', 'keySkew'), 1.95),
           atLeast(busy('shards'), 0.95),
           below(shardAverage('shards'), 0.6),
         ],
@@ -665,11 +665,11 @@ export const EXAMPLE_TASKS: readonly ExampleTask[] = [
         ],
       },
       {
-        text: 'Set Traffic hitting one hot key back to even.',
-        field: 'Traffic hitting one hot key',
-        when: [below(setting('shards', 'hotKeyFraction'), 0.05), below(FAILING, 0.01)],
+        text: 'Select Client and set Key spread back to even.',
+        field: 'Key spread',
+        when: [below(setting('client', 'keySkew'), 0.05), below(FAILING, 0.01)],
         holdMs: HOLD,
-        action: { kind: 'select', node: 'shards' },
+        action: { kind: 'select', node: 'client' },
         ring: 'shards',
         figs: [fig(busy('shards'), 'busiest shard'), FIG_FAILING],
       },
@@ -734,7 +734,7 @@ export const EXAMPLE_TASKS: readonly ExampleTask[] = [
     steps: [
       raise(500),
       {
-        text: 'Watch requests fail while Autoscaler decides.',
+        text: 'Watch requests fail while API Server’s owned Autoscaling control decides.',
         when: [near(500), atLeast(FAILING, 0.1)],
         holdMs: 2000,
         ring: 'api',
@@ -813,7 +813,7 @@ export const EXAMPLE_TASKS: readonly ExampleTask[] = [
         figs: [fig(behind('kafka'), 'events behind'), FIG_FAILING],
       },
       {
-        text: 'Select Payments and press Crash. Watch Payment Breaker open.',
+        text: 'Crash Payments in Chaos lab. Select Payment Caller and watch its Circuit breaker control open.',
         when: [
           on(crashed('payments')),
           on(breakerOpen('pay-brk')),
@@ -912,21 +912,21 @@ export const EXAMPLE_TASKS: readonly ExampleTask[] = [
     goal: 'See why a payment system refuses work rather than get it wrong.',
     steps: [
       {
-        text: 'Select Card Networks (external) and press Glitch.',
+        text: 'Open Chaos lab and glitch Card Networks (external).',
         when: [on(glitched('cardnet'))],
         action: { kind: 'select', node: 'cardnet' },
         ring: 'cardnet',
         figs: [fig(breakerOpen('breaker'), 'breaker'), FIG_FAILING],
       },
       {
-        text: 'Watch Network Breaker open and stop calling it.',
+        text: 'Select Card Network Caller and watch its Circuit breaker control open and stop calling the network.',
         when: [on(breakerOpen('breaker'))],
         holdMs: 1000,
         ring: 'breaker',
         figs: [fig(breakerOpen('breaker'), 'breaker'), FIG_P99],
       },
       {
-        text: 'Select the Ledger and press Crash. Payments stop, reports carry on.',
+        text: 'Crash the Ledger in Chaos lab. Payments stop, reports carry on.',
         when: [
           on(crashed('ledger')),
           below(served('paysvc'), 1),

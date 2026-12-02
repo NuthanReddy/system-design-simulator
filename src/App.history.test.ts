@@ -54,6 +54,29 @@ describe('SessionHistory', () => {
     vi.useRealTimers();
   });
 
+  it.each(['packet', 'bandwidth', 'compression'] as const)(
+    'preserves %s-only edits through Undo and Redo',
+    (field) => {
+      const h = new SessionHistory();
+      const original = makeTopology();
+      const edited = structuredClone(original);
+      if (field === 'packet')
+        edited.packetSize = { kind: 'fixed', requestBytes: 2048, responseBytes: 8192 };
+      else if (field === 'bandwidth') edited.edges[0]!.bandwidthGbps = 100;
+      else
+        edited.payloadCompression = {
+          preset: 'gzip',
+          requestInflationRatio: 4,
+          responseInflationRatio: 4,
+          codecCpuMsPerMib: 1,
+        };
+      h.touch(field, snap(original));
+      vi.advanceTimersByTime(1000);
+      expect(h.undo(snap(edited))?.topology).toEqual(original);
+      expect(h.redo(snap(original))?.topology).toEqual(edited);
+    },
+  );
+
   it('undoes ordinary chaos-only settings without skipping an earlier graph edit', () => {
     const h = new SessionHistory();
     const t = makeTopology();
@@ -387,6 +410,59 @@ describe('note text edits', () => {
 });
 
 describe('syncEngine', () => {
+  it('restores and removes payload models without resetting the live clock', () => {
+    const original = makeTopology();
+    const configured: Topology = {
+      ...original,
+      packetSize: { kind: 'fixed', requestBytes: 2048, responseBytes: 8192 },
+    };
+    const engine = new Engine(original);
+    engine.advance(1000);
+    const time = engine.snapshot().system.timeMs;
+    syncEngine(engine, original, configured);
+    expect(engine.packetSizeDistribution()).toEqual(configured.packetSize);
+    syncEngine(engine, configured, original);
+    expect(engine.packetSizeDistribution()).toBeNull();
+    expect(engine.snapshot().system.timeMs).toBe(time);
+  });
+
+  it('clears optional memory configuration when undoing its first application', () => {
+    const original = makeTopology();
+    const configured = structuredClone(original);
+    Object.assign(configured.nodes[1]!.config, {
+      memoryMb: 512,
+      baseMemoryMb: 128,
+      memoryWorkingSetMultiplier: 4,
+      memoryPerReqKb: 32,
+      maxDecompressedPayloadMb: 64,
+    });
+    const engine = new Engine(configured);
+    engine.advance(1000);
+    const time = engine.snapshot().system.timeMs;
+    syncEngine(engine, configured, original);
+    expect(engine.memoryUtilizationOf(original.nodes[1]!.id)).toBeNull();
+    expect(engine.packetSizeDistribution()).toBeNull();
+    expect(engine.exportTopology().nodes[1]!.config.memoryMb).toBeUndefined();
+    expect(engine.exportTopology().nodes[1]!.config.baseMemoryMb).toBeUndefined();
+    expect(
+      engine.exportTopology().nodes[1]!.config.maxDecompressedPayloadMb,
+    ).toBeUndefined();
+    expect(engine.snapshot().system.timeMs).toBe(time);
+  });
+
+  it('restores CPU defaults when undoing optional memory-scaling fields', () => {
+    const original = makeTopology();
+    original.nodes.push(makeNode('autoscaler', 400, 0));
+    const configured = structuredClone(original);
+    configured.nodes[2]!.config.metric = 'memory';
+    configured.nodes[2]!.config.targetMemoryUtil = 0.65;
+    const engine = new Engine(configured);
+    syncEngine(engine, configured, original);
+    const config = engine.exportTopology().nodes[2]!.config;
+    expect(config.metric).toBeUndefined();
+    expect(config.targetMemoryUtil).toBeUndefined();
+  });
+
   it('pushes an edge lossRate undo into the engine', () => {
     const t0 = makeTopology();
     const lossy = structuredClone(t0);

@@ -6,8 +6,9 @@ const SPEEDS = [0.25, 0.5, 1, 2, 4, 8];
 const HIST = 120;            // samples (one per simulated minute) = 2 simulated hours
 const SAMPLE_MS = 60000;
 
-export function createHud(host, { catalog, mode, onStart, onPause, onResume, onSpeed, onReset }) {
+export function createHud(host, { catalog, mode, nativeStages = false, onStart, onPause, onResume, onSpeed, onReset }) {
   const sandbox = mode === 'sandbox';
+  const personal = mode === 'personal';
   const lesson = mode === 'lesson' || mode === 'intro';
   const root = h('section', { class: 'pl-hud' + (sandbox ? ' pl-hud--sandbox' : '') + (lesson ? ' pl-hud--lesson' : ''), 'aria-label': 'Live status' });
   host.append(root);
@@ -121,7 +122,7 @@ export function createHud(host, { catalog, mode, onStart, onPause, onResume, onS
     const lab = playBtn.querySelector('.pl-play-l');
     const ico = playBtn.querySelector('.pl-ic');
     const set = (id, text, aria) => { ico.innerHTML = iconEl(id, 20).innerHTML; lab.textContent = text; playBtn.setAttribute('aria-label', aria); };
-    if (p === 'build' || (p === 'paused' && !ran)) set('ui.play', sandbox || lesson ? 'Run' : 'Start day', sandbox || lesson ? 'Run, start the traffic day' : 'Start day');
+    if (p === 'build' || (p === 'paused' && !ran)) set('ui.play', nativeStages ? 'Run simulation' : personal ? 'Run experiment' : sandbox || lesson ? 'Run' : 'Start day', nativeStages ? 'Run simulation' : personal ? 'Run experiment, ungraded' : sandbox || lesson ? 'Run, start the traffic day' : 'Start day');
     else if (p === 'running') set('ui.pause', 'Pause', 'Pause');
     else if (p === 'paused') set('ui.play', 'Resume', 'Resume');
     else set('ui.restart', 'Done', 'Day finished');
@@ -158,7 +159,13 @@ export function createHud(host, { catalog, mode, onStart, onPause, onResume, onS
     if (target != null) { g.strokeStyle = colors.border; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(0, y(target)); g.lineTo(w, y(target)); g.stroke(); g.setLineDash([]); }
     if (data.length < 2) return;
     g.lineWidth = 1.75; g.lineJoin = 'round'; g.strokeStyle = color; g.beginPath();
-    data.forEach((v, i) => { const x = (i / (HIST - 1)) * w; if (i) g.lineTo(x, y(v)); else g.moveTo(x, y(v)); });
+    let drawing = false;
+    data.forEach((v, i) => {
+      if (!Number.isFinite(v)) { drawing = false; return; }
+      const x = (i / (HIST - 1)) * w;
+      if (drawing) g.lineTo(x, y(v)); else g.moveTo(x, y(v));
+      drawing = true;
+    });
     g.stroke();
   }
 
@@ -171,10 +178,10 @@ export function createHud(host, { catalog, mode, onStart, onPause, onResume, onS
     const t = st.traffic || {};
     const offered = t.offeredRps || 0;
     const succ = offered > 0 ? (t.successRps || 0) / offered : 1;
-    const p99 = st.slo?.latency?.p99Ms;
+    const p99 = t.successRps > 0 ? st.slo?.latency?.p99Ms : null;
     if ((st.clockMs || 0) < hist.nextAt - SAMPLE_MS || st.phase === 'build') { hist.succ.length = 0; hist.p99.length = 0; hist.nextAt = 0; }
     if ((st.clockMs || 0) >= hist.nextAt && st.phase !== 'build') {
-      hist.succ.push(succ); hist.p99.push(p99 ?? 0);
+      hist.succ.push(succ); hist.p99.push(p99 ?? NaN);
       if (hist.succ.length > HIST) { hist.succ.shift(); hist.p99.shift(); }
       hist.nextAt = (st.clockMs || 0) + SAMPLE_MS;
     }
@@ -186,7 +193,7 @@ export function createHud(host, { catalog, mode, onStart, onPause, onResume, onS
       const minS = Math.min(0.9, ...hist.succ, 1);
       sparkDraw(cvS, hist.succ, succ >= (tgt.availability ?? 0.99) ? colors.ok : colors.bad, minS, 1, tgt.availability);
       const latT = st.slo?.latency?.targetMs ?? tgt.latencyP99Ms?.default;
-      sparkDraw(cvL, hist.p99, colors.accent, 0, Math.max(...hist.p99, (latT || 100) * 1.5, 1), latT);
+      sparkDraw(cvL, hist.p99, colors.accent, 0, Math.max(...hist.p99.filter(Number.isFinite), (latT || 100) * 1.5, 1), latT);
     }
 
     const cost = st.cost || {};
@@ -197,7 +204,7 @@ export function createHud(host, { catalog, mode, onStart, onPause, onResume, onS
       const pathNote = offered > 0 && succ < 0.5 && busyMax < 0.2 && lastIssues.some((i) => i.level === 'error' || i.code === 'disconnected')
         ? (lastIssues.some((i) => i.code === 'disconnected') ? 'a source is not connected' : 'some requests have no path') : null;
       meterSet('avail', { text: offered > 0 ? fmtPct(succ) : '–', sub: pathNote || `${fmtNum(t.successRps || 0)} of ${fmtNum(offered)} req/s`, frac: succ, status: succ > 0.99 ? 'ok' : succ > 0.9 ? 'warn' : 'bad' });
-      meterSet('lat', { text: p99 != null ? fmtMs(p99) : '–', sub: 'for 99 of 100 requests', frac: p99 ? Math.log10(1 + p99) / 4 : 0, status: p99 > 1000 ? 'bad' : p99 > 300 ? 'warn' : 'ok' });
+      meterSet('lat', { text: p99 != null ? fmtMs(p99) : 'Unavailable', sub: p99 == null ? 'No served-success latency samples now' : 'Served-success weighted lane-interval p99; not a daywide percentile', frac: p99 ? Math.log10(1 + p99) / 4 : 0, status: p99 == null ? 'none' : p99 > 1000 ? 'bad' : p99 > 300 ? 'warn' : 'ok' });
       meterSet('cost', { text: fmtUsd(cost.perMonth), sub: 'approx. per month', frac: Math.log10(1 + (cost.perMonth || 0)) / 7, status: 'ok' });
       const busiest = (st.nodes || []).reduce((a, n) => (n.util > (a?.util ?? -1) ? n : a), null);
       const el = busiest && catalog.elementById.get(busiest.type);
@@ -228,7 +235,8 @@ export function createHud(host, { catalog, mode, onStart, onPause, onResume, onS
       const lt = l.targetMs ?? tgt.latencyP99Ms?.default ?? 200;
       // the request type furthest from its own target right now, against that target
       const ty = l.typeId && Object.keys(tgt.mix || {}).length > 1 ? (catalog.requestById.get(l.typeId)?.plural || '').toLowerCase() : '';
-      meterSet('lat', { text: l.p99Ms != null ? fmtMs(l.p99Ms) : '–', sub: `${ty ? ty + ': ' : ''}target ${fmtMs(lt)}${l.shareOk != null ? ' · ' + fmtPct(l.shareOk, 0) + (lesson ? ' of minutes ok since demo start' : ' of minutes ok') : ''}`, frac: (l.p99Ms || 0) / (lt * 2), tick: 0.5, status: l.p99Ms == null || l.p99Ms <= lt ? 'ok' : 'bad' });
+      const hasLatencySamples = a.actual > 0 && l.p99Ms != null;
+      meterSet('lat', { text: hasLatencySamples ? fmtMs(l.p99Ms) : 'Unavailable', sub: hasLatencySamples ? `${ty ? ty + ': ' : ''}weighted lane-interval p99 · target ${fmtMs(lt)}${l.shareOk != null ? ' · ' + fmtPct(l.shareOk, 0) + ' of served-success volume within target' : ''}` : 'No served-success latency samples', frac: hasLatencySamples ? l.p99Ms / (lt * 2) : 0, tick: 0.5, status: !hasLatencySamples ? 'none' : l.p99Ms <= lt ? 'ok' : 'bad' });
       if (queued.length) {
         const ack = Math.max(0, ...queued.map((n) => n.p99Ms || 0));
         meterSet('lat', { text: `≈ ${fmtMs(ack)}`, sub: 'Queue hop only, before the job completes', status: 'ok' });

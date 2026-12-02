@@ -1,5 +1,16 @@
 import type { NodeKind, SimEdge, SimNode, Topology } from './sim/types';
 import { parseChaosConfig } from './sim/chaos';
+import { parseHostControls } from './sim/host-controls';
+import { parseQueueDeliveryRetry } from './sim/queue-delivery';
+import {
+  parsePacketSizeDistribution,
+  parsePayloadCompressionConfig,
+  normalizePayloadCompression,
+  type PacketSizeDistribution,
+  type PayloadCompressionConfig,
+} from './sim/packet-size';
+import { parseMemoryConfig } from './sim/memory';
+import { parseBandwidthGbps } from './sim/network';
 
 /* ------------------------------------------------------------------ *
  * Clipboard and duplication for the shell.
@@ -23,6 +34,7 @@ import { parseChaosConfig } from './sim/chaos';
 export const NODE_KINDS: readonly NodeKind[] = [
   'client',
   'lb',
+  'anycast',
   'service',
   'cache',
   'db',
@@ -64,9 +76,22 @@ export const NODE_KINDS: readonly NodeKind[] = [
  */
 export function isTopology(value: unknown): value is Topology {
   if (typeof value !== 'object' || value === null) return false;
-  const t = value as { nodes?: unknown; edges?: unknown; chaos?: unknown };
+  const t = value as {
+    nodes?: unknown;
+    edges?: unknown;
+    chaos?: unknown;
+    packetSize?: unknown;
+    payloadCompression?: unknown;
+  };
   if (!Array.isArray(t.nodes) || !Array.isArray(t.edges)) return false;
   if (t.chaos !== undefined && !parseChaosConfig(t.chaos)) return false;
+  if (t.packetSize !== undefined && !parsePacketSizeDistribution(t.packetSize))
+    return false;
+  if (
+    t.payloadCompression !== undefined &&
+    !parsePayloadCompressionConfig(t.payloadCompression)
+  )
+    return false;
 
   const ids = new Set<string>();
   for (const raw of t.nodes) {
@@ -85,6 +110,107 @@ export function isTopology(value: unknown): value is Topology {
     if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) return false;
     if (typeof n.config !== 'object' || n.config === null) return false;
     const cfg = n.config as Record<string, unknown>;
+    if (!parseMemoryConfig(cfg, n.kind as NodeKind)) return false;
+    if (
+      cfg.metric !== undefined &&
+      (n.kind !== 'autoscaler' ||
+        (cfg.metric !== 'cpu' &&
+          cfg.metric !== 'memory' &&
+          cfg.metric !== 'cpu-or-memory'))
+    )
+      return false;
+    if (
+      cfg.targetMemoryUtil !== undefined &&
+      (n.kind !== 'autoscaler' ||
+        typeof cfg.targetMemoryUtil !== 'number' ||
+        !Number.isFinite(cfg.targetMemoryUtil) ||
+        cfg.targetMemoryUtil < 0.01 ||
+        cfg.targetMemoryUtil > 1)
+    )
+      return false;
+    if (
+      cfg.lbCategory !== undefined &&
+      (n.kind !== 'lb' || !['l4', 'l7', 'dns'].includes(String(cfg.lbCategory)))
+    )
+      return false;
+    if (
+      cfg.lbRoutingMode !== undefined &&
+      (!['lb', 'anycast'].includes(String(n.kind)) ||
+        !['weighted', 'least-loaded', 'affinity'].includes(String(cfg.lbRoutingMode)))
+    )
+      return false;
+    for (const key of [
+      'lbIpFilter',
+      'lbDdosMitigation',
+      'lbHeaderFilter',
+      'lbWafEnabled',
+      'lbRateLimitEnabled',
+      'ddosMitigation',
+    ]) {
+      if (
+        cfg[key] !== undefined &&
+        (typeof cfg[key] !== 'boolean' ||
+          (key === 'ddosMitigation' ? n.kind !== 'anycast' : n.kind !== 'lb'))
+      )
+        return false;
+    }
+    for (const key of ['dnsTtlMs', 'failoverMs', 'rateLimitRps', 'burst']) {
+      if (
+        cfg[key] !== undefined &&
+        (typeof cfg[key] !== 'number' || !Number.isFinite(cfg[key]) || cfg[key] < 0)
+      )
+        return false;
+    }
+    for (const key of ['badIpFraction', 'badHeaderFraction']) {
+      if (
+        cfg[key] !== undefined &&
+        (n.kind !== 'client' ||
+          typeof cfg[key] !== 'number' ||
+          !Number.isFinite(cfg[key]) ||
+          cfg[key] < 0 ||
+          cfg[key] > 1)
+      )
+        return false;
+    }
+    if (Number(cfg.badIpFraction ?? 0) + Number(cfg.badHeaderFraction ?? 0) > 1)
+      return false;
+    if (
+      cfg.databaseSharding !== undefined &&
+      (n.kind !== 'db' ||
+        (cfg.databaseSharding !== 0 && cfg.databaseSharding !== 1) ||
+        (cfg.databaseSharding === 1 && cfg.postgresProfile !== undefined))
+    )
+      return false;
+    if (cfg.databaseSharding === 1) {
+      const { shardCount, shardCapacity } = cfg;
+      if (
+        typeof shardCount !== 'number' ||
+        !Number.isInteger(shardCount) ||
+        shardCount < 1 ||
+        shardCount > 64 ||
+        typeof shardCapacity !== 'number' ||
+        !Number.isInteger(shardCapacity) ||
+        shardCapacity < 1 ||
+        shardCapacity > 512
+      )
+        return false;
+    }
+    if (
+      cfg.postgresProfile !== undefined &&
+      (n.kind !== 'db' || (cfg.postgresProfile !== 1 && cfg.postgresProfile !== 2))
+    )
+      return false;
+    if (
+      cfg.deliveryRetry !== undefined &&
+      (n.kind !== 'queue' || !parseQueueDeliveryRetry(cfg.deliveryRetry))
+    )
+      return false;
+    if (
+      cfg.hostControls !== undefined &&
+      ((n.kind !== 'service' && n.kind !== 'worker') ||
+        !parseHostControls(cfg.hostControls))
+    )
+      return false;
     for (const key of [
       'capacity',
       'serviceMs',
@@ -147,6 +273,25 @@ export function isTopology(value: unknown): value is Topology {
     ids.add(n.id);
   }
 
+  if (
+    (t.nodes as SimNode[]).some(
+      (node) =>
+        node.config.postgresProfile !== undefined || node.config.databaseSharding === 1,
+    )
+  ) {
+    const mixes = new Set<number>();
+    for (const node of t.nodes as SimNode[]) {
+      if (node.kind !== 'client') continue;
+      const read = node.config.readFraction ?? 0.9;
+      if (!Number.isFinite(read) || read < 0 || read > 1) return false;
+      mixes.add(read);
+    }
+    if (
+      mixes.size > 16 &&
+      (t.nodes as SimNode[]).some((node) => node.config.postgresProfile !== undefined)
+    )
+      return false;
+  }
   for (const raw of t.edges) {
     if (typeof raw !== 'object' || raw === null) return false;
     const e = raw as Partial<{
@@ -158,11 +303,14 @@ export function isTopology(value: unknown): value is Topology {
       responseLatencyMs: unknown;
       jitterMs: unknown;
       responseLossRate: unknown;
+      bandwidthGbps: unknown;
     }>;
     if (typeof e.id !== 'string' || e.id === '') return false;
     if (typeof e.from !== 'string' || typeof e.to !== 'string') return false;
     if (!ids.has(e.from) || !ids.has(e.to)) return false;
     if (!Number.isFinite(e.weight)) return false;
+    if (e.bandwidthGbps !== undefined && parseBandwidthGbps(e.bandwidthGbps) === null)
+      return false;
     for (const key of ['responseLatencyMs', 'jitterMs'] as const) {
       const value = e[key];
       if (
@@ -191,6 +339,8 @@ export function isTopology(value: unknown): value is Topology {
 export interface ClipboardSubgraph {
   nodes: SimNode[];
   edges: SimEdge[];
+  packetSize?: PacketSizeDistribution;
+  payloadCompression?: PayloadCompressionConfig;
 }
 
 /**
@@ -211,7 +361,21 @@ export function selectionSubgraph(
   if (nodes.length === 0) return null;
   const nodeIds = new Set(nodes.map((n) => n.id));
   const edges = topology.edges.filter((e) => nodeIds.has(e.from) && nodeIds.has(e.to));
-  return { nodes: structuredClone(nodes), edges: structuredClone(edges) };
+  return {
+    nodes: structuredClone(nodes),
+    edges: structuredClone(edges),
+    ...(nodes.length === topology.nodes.length && topology.packetSize
+      ? { packetSize: structuredClone(topology.packetSize) }
+      : {}),
+    ...(nodes.length === topology.nodes.length &&
+    normalizePayloadCompression(topology.payloadCompression)
+      ? {
+          payloadCompression: structuredClone(
+            normalizePayloadCompression(topology.payloadCompression),
+          ),
+        }
+      : {}),
+  };
 }
 
 /**
@@ -225,7 +389,7 @@ export function buildClipboardText(
 ): string | null {
   const sub = selectionSubgraph(topology, selectedIds);
   if (!sub) return null;
-  return JSON.stringify({ app: 'breakscale', nodes: sub.nodes, edges: sub.edges });
+  return JSON.stringify({ app: 'breakscale', ...sub });
 }
 
 /**
@@ -243,10 +407,31 @@ export function parseClipboardText(text: string): ClipboardSubgraph | null {
     return null;
   }
   if (typeof parsed !== 'object' || parsed === null) return null;
-  const p = parsed as { nodes?: unknown; edges?: unknown };
-  const candidate = { nodes: p.nodes, edges: p.edges };
+  const p = parsed as {
+    nodes?: unknown;
+    edges?: unknown;
+    packetSize?: unknown;
+    payloadCompression?: unknown;
+  };
+  const candidate = {
+    nodes: p.nodes,
+    edges: p.edges,
+    ...(p.packetSize !== undefined ? { packetSize: p.packetSize } : {}),
+    ...(p.payloadCompression !== undefined
+      ? { payloadCompression: p.payloadCompression }
+      : {}),
+  };
   if (!isTopology(candidate)) return null;
-  return { nodes: candidate.nodes, edges: candidate.edges };
+  return {
+    nodes: candidate.nodes,
+    edges: candidate.edges,
+    ...(candidate.packetSize ? { packetSize: candidate.packetSize } : {}),
+    ...(normalizePayloadCompression(candidate.payloadCompression)
+      ? {
+          payloadCompression: normalizePayloadCompression(candidate.payloadCompression),
+        }
+      : {}),
+  };
 }
 
 /**
@@ -300,5 +485,16 @@ export function cloneSubgraph(
     edges.push({ ...structuredClone(e), id: `${from}->${to}`, from, to });
   }
 
-  return { nodes, edges };
+  return {
+    nodes,
+    edges,
+    ...(sub.packetSize ? { packetSize: structuredClone(sub.packetSize) } : {}),
+    ...(normalizePayloadCompression(sub.payloadCompression)
+      ? {
+          payloadCompression: structuredClone(
+            normalizePayloadCompression(sub.payloadCompression),
+          ),
+        }
+      : {}),
+  };
 }

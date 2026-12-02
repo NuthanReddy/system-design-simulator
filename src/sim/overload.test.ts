@@ -111,14 +111,13 @@ describe('requests the engine refuses at its ceiling (#130)', () => {
     return { engine, snap: engine.snapshot() };
   }
 
-  it('adds every refusal to the failure total', () => {
+  it('stops at simulator memory pressure instead of booking its protection as application failures', () => {
     const { snap } = runFanOut(6);
-    const refused = snap.ceilingSheds ?? 0;
-    // Past the ceiling, or this is not testing anything.
-    expect(refused).toBeGreaterThan(10_000);
+    expect(snap.runtime?.lastAdvance?.status).toBe('memory-pressure');
+    expect(snap.runtime?.modelLimited).toBe(true);
+    expect(snap.system.timeMs).toBeLessThan(6000);
+    expect(snap.ceilingSheds).toBeUndefined();
     expect(snap.system.totalFailed).toBe(sumOf(snap.failuresByReason));
-    expect(snap.system.totalFailed).toBeGreaterThanOrEqual(refused);
-    expect(snap.failuresByReason.shed).toBeGreaterThanOrEqual(refused);
   });
 
   it('agrees with the routes and the tally', () => {

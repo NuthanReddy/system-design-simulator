@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type {
   FailureReason,
   HistoryPoint,
@@ -20,7 +21,6 @@ import { routeCondition } from './routeHealth';
 import { useSettledHealth } from './settledHealth';
 import { Term } from './Tooltip';
 import { Trace } from './Trace';
-import { Cost } from './Cost';
 import { HoverMarks } from './ChartHover';
 import { useChartHover } from './useChartHover';
 import { formatAt, nearestBy } from './chartReadout';
@@ -331,6 +331,7 @@ function useMeasuredWidth<T extends HTMLElement>() {
     const initial = el.clientWidth;
     if (initial > 0) setW(initial);
 
+    if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const next = entry.contentRect.width;
@@ -432,6 +433,7 @@ interface FrameProps {
    *  axis is labelled in run time, the clock the readout, the pin and the
    *  timeline all use. */
   tEnd?: number | null;
+  retainedFromMs?: number;
 }
 
 /**
@@ -447,6 +449,7 @@ const Frame = memo(function Frame({
   empty,
   emptyLabel = 'Waiting for traffic',
   tEnd = null,
+  retainedFromMs,
 }: FrameProps) {
   const plotH = CHART_H - PAD_T - PAD_B;
   const right = Math.max(PAD_L + 1, w - PAD_R);
@@ -507,10 +510,26 @@ const Frame = memo(function Frame({
         y2={baseY}
       />
 
-      <StartLabel tEnd={tEnd} left={PAD_L} right={right} />
-      <text className="mx-xlabel" x={right} y={CHART_H - 8} textAnchor="end">
-        now
-      </text>
+      {retainedFromMs !== undefined && tEnd !== null ? (
+        xTicks.map((x, i) => (
+          <text
+            key={i}
+            className="mx-xlabel num"
+            x={x}
+            y={CHART_H - 8}
+            textAnchor={i === 0 ? 'start' : i === 3 ? 'end' : 'middle'}
+          >
+            {((retainedFromMs + ((tEnd - retainedFromMs) * i) / 3) / 1000).toFixed(1)}s
+          </text>
+        ))
+      ) : (
+        <>
+          <StartLabel tEnd={tEnd} left={PAD_L} right={right} />
+          <text className="mx-xlabel" x={right} y={CHART_H - 8} textAnchor="end">
+            now
+          </text>
+        </>
+      )}
 
       {empty && (
         <text
@@ -568,6 +587,142 @@ function PlotLayer({ w, children }: { w: number; children: React.ReactNode }) {
     >
       {children}
     </svg>
+  );
+}
+
+export interface RetainedSeries {
+  label: string;
+  className: string;
+  values: readonly { fromMs: number; toMs: number; value: number | null }[];
+}
+
+/** The live charts' frame and plot geometry, with an actual retained time domain. */
+export function RetainedChart({
+  title,
+  unit,
+  fromMs,
+  toMs,
+  series,
+  goal,
+  markers = [],
+  configuredWindows = [],
+}: {
+  title: string;
+  unit: string;
+  fromMs: number;
+  toMs: number;
+  series: readonly RetainedSeries[];
+  goal?: { value: number; label: string };
+  markers?: readonly { atMs: number; detail: string }[];
+  configuredWindows?: readonly { fromMs: number; toMs: number; label: string }[];
+}) {
+  const { ref, w } = useMeasuredWidth<HTMLDivElement>();
+  const values = series
+    .flatMap((line) => line.values.map((point) => point.value))
+    .filter((value): value is number => value !== null && Number.isFinite(value));
+  const ticks = ticksFor(niceCeil(Math.max(1, goal?.value ?? 0, ...values)));
+  const top = ticks.at(-1) ?? 1;
+  const span = Math.max(1, toMs - fromMs);
+  const x = (atMs: number) => Math.max(0, Math.min(1, (atMs - fromMs) / span)) * PLOT_W;
+  const events = markers.filter(
+    (marker) => marker.atMs >= fromMs && marker.atMs <= toMs,
+  );
+  return (
+    <section
+      className="mx-chart retained-chart"
+      aria-label={`${title} over simulated time`}
+    >
+      <h4>
+        {title} <span className="unit">{unit}</span>
+      </h4>
+      <ul className="mx-keys">
+        {series.map((line) => (
+          <li className="mx-key" key={line.label}>
+            <span
+              className={`mx-key-line ${line.className.replace(/\bmx-line-/g, 'mx-key-')}`}
+              aria-hidden="true"
+            />
+            <span className="mx-key-name">{line.label}</span>
+          </li>
+        ))}
+        {goal && (
+          <li className="mx-key">
+            Dashed line: {goal.label} ({goal.value} {unit})
+          </li>
+        )}
+      </ul>
+      <div
+        className="mx-plot"
+        ref={ref}
+        style={{ height: CHART_H }}
+        role="img"
+        aria-label={`${title}. Interval values and event timestamps are available in the tables and journal below. Null samples are gaps, not zero.`}
+      >
+        <PlotLayer w={w}>
+          {configuredWindows
+            .filter((window) => window.toMs > fromMs && window.fromMs < toMs)
+            .map((window, i) => (
+              <rect
+                key={i}
+                className="retained-configured-window"
+                x={x(window.fromMs)}
+                y={0}
+                width={Math.max(0, x(window.toMs) - x(window.fromMs))}
+                height={PLOT_H}
+              />
+            ))}
+          {series.map((line) => (
+            <path
+              key={line.label}
+              className={`mx-line ${line.className}`}
+              d={line.values
+                .filter(
+                  (point) =>
+                    point.value !== null &&
+                    Number.isFinite(point.value) &&
+                    point.toMs > point.fromMs,
+                )
+                .map(
+                  (point) =>
+                    `M${x(point.fromMs).toFixed(2)},${yOf(point.value!, top).toFixed(2)} L${x(point.toMs).toFixed(2)},${yOf(point.value!, top).toFixed(2)}`,
+                )
+                .join(' ')}
+            />
+          ))}
+          {goal && (
+            <line
+              className="mx-line retained-goal"
+              x1={0}
+              x2={PLOT_W}
+              y1={yOf(goal.value, top)}
+              y2={yOf(goal.value, top)}
+            />
+          )}
+          {events.map((marker, i) => (
+            <line
+              key={i}
+              className="retained-marker"
+              x1={x(marker.atMs)}
+              x2={x(marker.atMs)}
+              y1={0}
+              y2={PLOT_H}
+            />
+          ))}
+        </PlotLayer>
+        <svg className="mx-layer" aria-hidden="true">
+          <Frame
+            ticks={ticks}
+            top={top}
+            format={formatCompact}
+            w={w}
+            empty={values.length === 0}
+            emptyLabel="Not measured"
+            tEnd={toMs}
+            retainedFromMs={fromMs}
+          />
+        </svg>
+      </div>
+    </section>
   );
 }
 
@@ -1002,6 +1157,9 @@ const REASON_ORDER: FailureReason[] = [
   'acquire-timeout',
   'deprioritized',
   'packet-loss',
+  'bandwidth',
+  'oom',
+  'payload-too-large',
 ];
 
 const REASON_LABEL: Record<FailureReason, string> = {
@@ -1021,6 +1179,9 @@ const REASON_LABEL: Record<FailureReason, string> = {
   'acquire-timeout': 'acquire timeout',
   deprioritized: 'cut for priority',
   'packet-loss': 'packet loss',
+  bandwidth: 'bandwidth exhausted',
+  oom: 'out of memory',
+  'payload-too-large': 'payload too large (413)',
 };
 
 /**
@@ -1053,6 +1214,9 @@ const REASON_TERM: Record<FailureReason, string> = {
   'acquire-timeout': 'bulkhead-full',
   deprioritized: 'deprioritized',
   'packet-loss': 'packet-loss',
+  bandwidth: 'bandwidth',
+  oom: 'oom',
+  'payload-too-large': 'oom',
 };
 
 /**
@@ -1598,7 +1762,8 @@ const RouteChart = memo(function RouteChart({
 
 export interface MetricsProps {
   snapshot: SimSnapshot;
-  /** The design being costed. Absent means nothing to price. */
+  diagnostics?: ReactNode;
+  /** Retained for callers and saved topology compatibility. */
   nodes?: readonly SimNode[];
   /** Node id to display name, for the trace panel. */
   nodeNames?: Record<string, string>;
@@ -1643,8 +1808,8 @@ const EMPTY_BY: Record<FailureReason, number> = Object.fromEntries(
 
 export function Metrics({
   snapshot,
+  diagnostics,
   nodeNames,
-  nodes,
   routes,
   idle,
   pin = null,
@@ -1834,6 +1999,19 @@ export function Metrics({
         emptyLabel={emptyLabel}
         pin={pin}
       />
+      {(system.offeredGbps !== undefined || system.servedGbps !== undefined) && (
+        <section className="mx-chart" aria-label="Observed byte throughput">
+          <p className="label">Payload throughput · live</p>
+          <p>
+            Offered {(system.offeredGbps ?? 0).toFixed(3)} Gbps · Served{' '}
+            {(system.servedGbps ?? 0).toFixed(3)} Gbps
+          </p>
+          <p>
+            Observed logical payload rates, not target forecasts or the sum of
+            downstream network crossings.
+          </p>
+        </section>
+      )}
       <FailureChart
         samples={failSamples}
         failures={failuresNow}
@@ -1849,8 +2027,7 @@ export function Metrics({
         nameOf={nameOf}
         idleText={idle ? IDLE_TEXT[idle] : undefined}
       />
-      {/* Renders nothing on generic, where there are no prices to show. */}
-      <Cost nodes={nodes ?? []} />
+      {diagnostics ? <div className="mx-diagnostics">{diagnostics}</div> : null}
     </div>
   );
 }

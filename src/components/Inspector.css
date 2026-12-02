@@ -26,6 +26,43 @@
   padding: var(--sp-5) var(--sp-5) var(--sp-7);
 }
 
+.ins-edge {
+  display: grid;
+  gap: var(--sp-3);
+  min-width: 0;
+  margin: var(--sp-4) 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.ins-edge > label {
+  display: grid;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+}
+.ins-edge .ins-edge-toggle {
+  display: flex;
+  align-items: center;
+}
+.ins-edge-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.ins-edge-categories button {
+  flex: 1 1 auto;
+  min-height: 44px;
+  background: var(--surface-2);
+  color: var(--text);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--r-btn);
+}
+.ins-edge-categories button[aria-pressed='true'] {
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .ins-advanced {
   margin-top: var(--sp-3);
   color: var(--text-dim);
@@ -414,6 +451,11 @@
      exists rather than a plain `color`. */
   color: var(--status-ink, var(--text-dim));
   text-wrap: pretty;
+}
+
+.ins-live-instances strong {
+  color: var(--text);
+  font-weight: 600;
 }
 
 /* Stacks state-dependent hints in one cell so the reserved height follows
@@ -871,6 +913,14 @@ select.ins-number {
   gap: 0;
 }
 
+.traffic-profile-target {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+
 .traffic-load-head .label {
   color: var(--text-faint);
   line-height: var(--lh-label);
@@ -1275,10 +1325,34 @@ button.traffic-multiple[aria-expanded='true'] {
    must not move the buttons beside them. 36px, the icon buttons' width,
    holds "0.5×" at this size; 48 pushed the bar onto two rows at 1280. */
 .traffic-actions .transport-speed {
-  width: 36px;
-  padding: 0;
+  width: 78px;
+  padding: 0 4px;
   font-size: var(--fs-sm);
   letter-spacing: -0.02em;
+}
+.transport-speed-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.transport-achieved {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  white-space: nowrap;
+  color: var(--warn);
+  background: var(--surface);
+}
+.traffic-runtime {
+  display: block;
+  font-size: 9px;
+  line-height: 1.2;
+  color: var(--warn);
+}
+.traffic-runtime-detail {
+  margin: 8px 0 0;
+  font-size: var(--fs-sm);
+  white-space: normal;
 }
 
 /* Asked for more than this machine manages, and saying the real figure. */
@@ -1446,6 +1520,15 @@ button.traffic-multiple[aria-expanded='true'] {
      already labelled, and it was costing a third of the row. */
   .traffic-load-head > .label {
     display: none;
+  }
+
+  .traffic-load-head.has-profile {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .traffic-load-head.has-profile > .label {
+    display: block;
   }
 
   .traffic-load-unit {
@@ -1802,5 +1885,166 @@ button.traffic-multiple[aria-expanded='true'] {
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
   .traffic-no-replies {
     line-height: var(--lh-hero);
+  }
+}
+.ins-storage {
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+.ins-storage legend {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.ins-storage-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.ins-storage-options button {
+  position: relative;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.ins-storage-options button:hover {
+  background: var(--surface-2);
+}
+.ins-storage-options .pal-glyph svg {
+  width: 14px;
+  height: 14px;
+}
+.ins-storage-options button[aria-pressed='true'] .pal-glyph {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border: 2px solid var(--accent);
+}
+.ins-storage-options button:focus-visible {
+  outline: 2px dashed var(--text);
+  outline-offset: 1px;
+}
+.ins-storage-option-label {
+  display: none;
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  pointer-events: none;
+}
+.ins-storage-options button:hover .ins-storage-option-label,
+.ins-storage-options button:focus .ins-storage-option-label {
+  display: block;
+}
+.ins-storage-confirm {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.ins-storage-confirm button {
+  min-height: 44px;
+  margin: 4px 4px 4px 0;
+}
+.ins-owned {
+  margin: var(--sp-4) 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-prose);
+}
+.ins-owned summary {
+  cursor: pointer;
+  min-height: 32px;
+}
+.ins-owned p {
+  color: var(--text-dim);
+}
+.ins-owned fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.ins-owned-control {
+  padding-block: var(--sp-3);
+  border-bottom: 1px solid var(--border);
+}
+.ins-owned-switch {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 44px;
+  font-weight: 600;
+}
+.ins-owned-switch input {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+}
+.ins-owned-switch span:last-child {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+}
+.ins-owned-field {
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-1);
+  margin-block: var(--sp-2);
+}
+.ins-owned-field input,
+.ins-owned-field select {
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: var(--sp-2);
+}
+.packet-size-controls {
+  min-width: 0;
+}
+.packet-size-controls .ins-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  justify-content: space-between;
+}
+.packet-size-controls .ins-hint,
+.packet-size-controls .row-k {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ins-section[aria-label='Memory'] fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.ins-section[aria-label='Memory'] meter {
+  width: 100%;
+  accent-color: var(--accent);
+}
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .packet-size-controls input,
+  .packet-size-controls select,
+  .ins-section[aria-label='Memory'] input {
+    min-height: 44px;
   }
 }

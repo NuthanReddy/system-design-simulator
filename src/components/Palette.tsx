@@ -4,7 +4,6 @@ import type { NodeKind } from '../sim/types';
 import {
   ICON_BOX,
   ICON_STROKE,
-  KIND_GROUPS,
   KIND_ICON,
   KIND_NAME,
   NODE_DND_MIME,
@@ -18,6 +17,7 @@ import type { Vendor } from '../content/vendors/types';
 import { ANN_DND_MIME } from './annotationLayout';
 import { rovingIndex } from './roving';
 import './Palette.css';
+import { CREATION_GROUPS as PALETTE_GROUPS } from './creationKinds';
 
 /* ------------------------------------------------------------------ *
  * Structure
@@ -46,11 +46,14 @@ import './Palette.css';
 const KIND_HINT: Record<NodeKind, string> = {
   client: 'Sends requests at the rate you set',
   lb: 'Spreads requests across several servers',
-  service: 'Handles a request, calls what it needs',
+  anycast: 'One global IP across active-active edge PoPs with DDoS scrubbing',
+  service:
+    'Containerized application / Pod replicas: intended role; modeled pools, not a Kubernetes scheduler',
   cache: 'Answers repeat reads without the database',
   db: 'Stores the data. Usually saturates first',
   queue: 'Holds work so the sender does not wait',
-  worker: 'Drains the queue in the background',
+  worker:
+    'VM-backed worker / VM instances: intended role; modeled pools, not real VM provisioning',
   replica: 'Scales reads, but they can be stale',
   shard: 'Splits data by key. A hot key ruins it',
   autoscaler: 'Adds capacity when load rises, after a delay',
@@ -79,41 +82,32 @@ const KIND_HINT: Record<NodeKind, string> = {
   loadshedder: 'Under load, drops low-priority traffic first',
 };
 
-const COMMON_KINDS = new Set<NodeKind>([
-  'client',
-  'lb',
-  'service',
-  'db',
-  'cache',
-  'queue',
-  'worker',
-  'autoscaler',
-]);
-
 /**
  * The same icon primitives the canvas draws, so a row in the palette is
  * visually the exact object that lands on the canvas. A bare stroked icon
  * in currentColor, never an icon inside a filled square. Sized in em so it
  * tracks the row's own type size instead of a hardcoded pixel count.
  */
-function Glyph({ kind }: { kind: NodeKind }) {
+export function PaletteGlyph({ kind }: { kind: NodeKind }) {
   return (
-    <svg
-      width="1.1em"
-      height="1.1em"
-      viewBox={`0 0 ${ICON_BOX} ${ICON_BOX}`}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={ICON_STROKE}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      role="presentation"
-      aria-hidden="true"
-    >
-      {KIND_ICON[kind].map(([tag, attrs], i) =>
-        createElement(tag, { key: i, ...attrs }),
-      )}
-    </svg>
+    <span className="pal-glyph" data-kind={kind}>
+      <svg
+        width="1.1em"
+        height="1.1em"
+        viewBox={`0 0 ${ICON_BOX} ${ICON_BOX}`}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={ICON_STROKE}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        role="presentation"
+        aria-hidden="true"
+      >
+        {KIND_ICON[kind].map(([tag, attrs], i) =>
+          createElement(tag, { key: i, ...attrs }),
+        )}
+      </svg>
+    </span>
   );
 }
 
@@ -354,12 +348,11 @@ export function Palette({ onAdd, onAddAnnotation, armedTool }: PaletteProps) {
   const vendor = useVendor();
 
   const totalKinds = useMemo(
-    () => KIND_GROUPS.reduce((n, g) => n + g.kinds.length, 0),
+    () => PALETTE_GROUPS.reduce((n, g) => n + g.kinds.length, 0),
     [],
   );
 
   const [query, setQuery] = useState('');
-  const [showAll, setShowAll] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const needle = query.trim().toLowerCase();
 
@@ -371,14 +364,12 @@ export function Palette({ onAdd, onAddAnnotation, armedTool }: PaletteProps) {
    * learned where to find it next time without the search box.
    */
   const groups = useMemo(() => {
-    if (!needle && showAll) return KIND_GROUPS;
-    return KIND_GROUPS.map((g) => ({
+    if (!needle) return PALETTE_GROUPS;
+    return PALETTE_GROUPS.map((g) => ({
       ...g,
-      kinds: g.kinds.filter((k) =>
-        needle ? matchesKind(k, g, needle, vendor) : COMMON_KINDS.has(k),
-      ),
+      kinds: g.kinds.filter((k) => matchesKind(k, g, needle, vendor)),
     })).filter((g) => g.kinds.length > 0);
-  }, [needle, vendor, showAll]);
+  }, [needle, vendor]);
 
   const matchCount = useMemo(
     () => groups.reduce((n, g) => n + g.kinds.length, 0),
@@ -487,7 +478,7 @@ export function Palette({ onAdd, onAddAnnotation, armedTool }: PaletteProps) {
           <p className="label pal-heading">
             Components{' '}
             <span className="pal-heading-count">
-              {needle || !showAll ? `${matchCount} of ${totalKinds}` : totalKinds}
+              {needle ? `${matchCount} of ${totalKinds}` : totalKinds}
             </span>
           </p>
 
@@ -556,20 +547,6 @@ export function Palette({ onAdd, onAddAnnotation, armedTool }: PaletteProps) {
               : ''}
           </p>
 
-          {!needle && (
-            <button
-              type="button"
-              className="pal-toggle pal-catalog-toggle"
-              aria-expanded={showAll}
-              onClick={() => {
-                closeCard();
-                setShowAll((all) => !all);
-              }}
-            >
-              {showAll ? 'Show common components' : `Show all ${totalKinds} components`}
-            </button>
-          )}
-
           {needle && matchCount === 0 && (
             <p className="pal-empty">
               Nothing matches {'\u201c'}
@@ -625,9 +602,7 @@ export function Palette({ onAdd, onAddAnnotation, armedTool }: PaletteProps) {
                         onKeyDown={(e) => onRowKeyDown(e, kind)}
                         title={hintsOn ? undefined : KIND_HINT[kind]}
                       >
-                        <span className="pal-glyph">
-                          <Glyph kind={kind} />
-                        </span>
+                        <PaletteGlyph kind={kind} />
                         {/* The generic name stays the heading and the vendor's
                           product goes beneath it. Swapping them outright made
                           two rows read "Amazon EC2" (a service and a worker

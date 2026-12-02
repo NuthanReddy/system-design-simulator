@@ -166,9 +166,10 @@ const replica: ComponentBehaviour = {
   onAdmit(ctx: BehaviourCtx, state: NodeStateLike, req: ReqLike): AdmitAction {
     const ext = replicaExt(state);
 
-    // Classify read vs write ONCE, from a single RNG draw. A retry of the same
-    // call re-draws, exactly as a real client re-issuing a request would.
-    const isWrite = ctx.roll() >= clamp01(state.config.readFraction);
+    // Keep the legacy draw, but a caller-classified operation must select and
+    // release the same pool. Reclassifying only pool selection leaks its slots.
+    const sampledWrite = ctx.roll() >= clamp01(state.config.readFraction);
+    const isWrite = req.operationClassified ? req.isWrite : sampledWrite;
     ctx.markWrite(req, isWrite);
     // A read of a key the replicas are still behind on, sent to the primary
     // when the set is told to. It waits for and holds a write slot.
@@ -460,6 +461,8 @@ function shardIndexFor(
   req: ReqLike,
   count: number,
 ): number {
+  if (state.kind === 'db')
+    return ((req.key % count) + count) % count;
   const hot = clamp01(state.config.hotKeyFraction);
   // A single RNG draw decides whether this request is part of the hot-key
   // traffic. Taken unconditionally so the draw sequence -- and therefore the
@@ -685,5 +688,22 @@ function compact(
     setHead(0);
   }
 }
+
+export const shardedDatabase: ComponentBehaviour = {
+  ...shard,
+  kind: 'db',
+  hasDisk: true,
+  onAdmit(ctx, state, req) {
+    if (!req.operationClassified)
+      ctx.classifyOperation(req, ctx.roll() >= clamp01(state.config.readFraction));
+    ctx.countCustom(state, req.isWrite ? 'write' : 'read', 1);
+    return shard.onAdmit!(ctx, state, req);
+  },
+  decorateStats(ctx, state, stats) {
+    shard.decorateStats!(ctx, state, stats);
+    stats.readRate = ctx.counterRate(state, 'read');
+    stats.writeRate = ctx.counterRate(state, 'write');
+  },
+};
 
 export const DATA_BEHAVIOURS: ComponentBehaviour[] = [replica, shard];

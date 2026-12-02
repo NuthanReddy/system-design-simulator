@@ -58,9 +58,9 @@ function add(kind: string): void {
   press(row);
 }
 
-/** Drag the load slider to a position: press, the value moves, release. */
-function drag(to: number): void {
-  const slider = document.querySelector<HTMLInputElement>('.traffic-load-track input')!;
+/** Commit the exact offered load through the toolbar's numeric picker. */
+function setLoad(to: number): void {
+  const slider = document.querySelector<HTMLInputElement>('.toolbar-load-picker input')!;
   const at = { bubbles: true, cancelable: true, button: 0 };
   act(() => {
     slider.dispatchEvent(new FakePointerEvent('pointerdown', { ...at, buttons: 1 }));
@@ -70,8 +70,12 @@ function drag(to: number): void {
     )!.set!;
     set.call(slider, String(to));
     slider.dispatchEvent(new Event('input', { bubbles: true }));
-    slider.dispatchEvent(new Event('change', { bubbles: true }));
-    slider.dispatchEvent(new FakePointerEvent('pointerup', { ...at, buttons: 0 }));
+  });
+  act(() => {
+    slider.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+    }));
   });
 }
 
@@ -112,10 +116,11 @@ describe('the load multiple', () => {
     mount();
     add('client');
     expect(chip()?.textContent).toBe('1.0x');
+    press(document.querySelector('.toolbar-load-picker summary')!);
     const slider = document.querySelector<HTMLInputElement>(
-      '.traffic-load-track input',
+      '.toolbar-load-picker input',
     )!;
-    drag(Number(slider.value) + 40);
+    setLoad(Number(slider.value) + 50);
     expect(chip()?.textContent).not.toBe('1.0x');
     expect(chip()?.getAttribute('aria-label')).toMatch(/where 1x is 50\/s$/);
   });

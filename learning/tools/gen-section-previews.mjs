@@ -6,7 +6,6 @@ import { previewHtml, PREVIEW_FONTS } from './site-preview.mjs';
 const cards = [
   ['problems', 'Practice problems', 'Build a system. Test your choices.'],
   ['learn', 'Learn system design', 'One idea at a time.'],
-  ['guides', 'System design guides', 'Requirements. Decisions. Experiments.'],
   ['interview', 'System design interviews', 'Practise with a system you can test.']
 ];
 fs.mkdirSync('assets/share', { recursive: true });
@@ -26,4 +25,4 @@ try {
 } finally {
   await browser.close();
 }
-console.log('Wrote four 1200 by 630 section share cards.');
+console.log(`Wrote ${cards.length} 1200 by 630 section share cards.`);

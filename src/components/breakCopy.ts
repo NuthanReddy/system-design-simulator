@@ -275,6 +275,10 @@ function lostHow(reason: FailureReason, at: string): string {
       return `on a cut connection from ${at}`;
     case 'packet-loss':
       return `on a lossy link from ${at}`;
+    case 'bandwidth':
+      return `when the connection bandwidth buffer from ${at} was full`;
+    case 'oom':
+      return `when ${at} ran out of memory`;
     case 'timeout':
       return `when ${at} timed out saving it`;
     default:

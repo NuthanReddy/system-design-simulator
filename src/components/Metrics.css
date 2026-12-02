@@ -34,6 +34,11 @@
   min-width: 0;
 }
 
+.mx-diagnostics {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
 /* Whitespace separates the charts. There is deliberately no dividing rule
    between them: a 20px gutter already reads as a boundary, and a vertical
    hairline down a light panel is exactly the border the design rules
@@ -760,4 +765,12 @@
 .mx-hover-val {
   fill: var(--text);
   font-weight: var(--fw-med);
+}
+.mx-fill-bandwidth {
+  fill: var(--cat-rust);
+  color: var(--cat-rust);
+}
+.mx-fill-oom {
+  fill: var(--cat-violet);
+  color: var(--cat-violet);
 }

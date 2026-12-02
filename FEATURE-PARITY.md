@@ -24,29 +24,219 @@ Status notation:
 - **Backend gap:** source exists, but the service is not available on this static
   deployment. No fictitious replacement or upstream account service is used.
 
+### Unreleased integrated candidate
+
+The navigation successor keeps the editable canvas behind distinct catalog dialogs
+and uses one responsive header: passive activity context, three numbered stage
+buttons, Learn/Practice/Examples/Your designs peers (Browse on narrow screens), direct
+Share, and utilities-only Menu. Learn contains Lessons/Paths/Walkthroughs; Practice
+contains 18 graded challenges, 82 authored scenarios plus Daily, and 40 separately
+labeled diagnostics. Examples previews starters or reveal-gated worked blueprints
+without installing them; search covers both collections. Your designs adds confirmed deletion and undoable blank
+creation without changing shelf storage. Compatibility readers preserve old Learn
+challenge aliases, Example aliases, saved activity attempts and stage normalization.
+Canvas-floating transport uses tight content-sized spacing with exact load, p99,
+Start/Stop play/square icons with pause/resume semantics, direct speed and Step/Reset icons, and Experiment; no More/Less drawer
+or duplicate menu rows remain.
+Simulate retains all editing controls and Build alongside Inspector, Charts and
+Chaos lab. Live Run/Pause is distinct from explicit Run experiment / Finish &
+evaluate; paused measured windows resume without clock reset, and preparing a
+rerun retains the last result. Demand controls use a separate scrollable phone
+sheet, never replace Build, and legacy Design-stage links/saved attempts normalize
+to Simulate. This successor remains local; public-host upgrade is not claimed.
+The requested local Experiment successor intentionally replaces the offered-load
+slider with numeric editing and removes the second full-width action row.
+Experiment combines duration, up to five summed constant/linear/surge/bell/wave
+functions, net preview, source weights/seed, measured Run and immediate surge.
+Version-1 demand inputs and unchanged authored client generators remain supported.
+The payload-aware local candidate adds optional full-duplex link capacity,
+independent request/reply serialization and a disclosed 250 ms transmit-buffer
+ceiling. Experiment fixed/uniform/log-normal/bimodal payload distributions drive
+Gbps/volume forecasts, observed measured bytes and Service/Worker memory admission.
+Compute memory limits, baseline/working-set/overhead controls, OOM refusal labels
+and memory/highest-metric autoscaling integrate with live Inspector/Canvas stats
+and concrete Find-the-problem diagnoses. Units are binary payload/memory KB/MB and
+decimal network Gbps. The fleet-memory model is not per-pod scheduling, operating
+system OOM termination, TCP behavior or packet fragmentation. All new fields are
+optional, use an isolated payload RNG, and round-trip through share, file, storage
+and whole-design clipboard paths; subset copies omit global workload metadata.
+Optional wire-compression ratios model asymmetric decompression separately from
+parsed working sets, retain compressed scratch buffers and optionally charge
+codec CPU per expanded MiB. Service/Worker guards reject decompression bombs as
+HTTP 413 before OOM; links and brokers retain root wire sizes. Worker pull
+backpressure retains queued messages under RAM/link pressure, and errors return
+small envelopes rather than successful reply bodies. Evaluate distinguishes
+normal-user SLOs, attack mitigation, wire bytes and expanded compute volume.
+Whole-run p99 remains exact through 100,000 successes, then uses a disclosed
+bounded-histogram approximation (at most 1% conservative rounding, 1 ns resolution).
+Browser verification for this candidate is recorded separately from public-site
+status; no new deployment is claimed.
+Panel toggles return to the canvas top. Challenge rows explicitly distinguish
+the seeded check from live values and explain disagreements in either direction.
+The following local edge-routing successor adds Anycast (34 supported runtime
+component kinds including the 33 upstream kinds) and opt-in L4/L7/DNS categories
+inside the single Load balancer tile. Class-tagged Client and Experiment traffic
+makes DDoS scrubbing, HTTP filtering and token-bucket refusal observable; omitted
+fields retain legacy behavior. Share-wire dictionaries are extended append-only,
+and clipboard/saved-topology validation recognizes the new fields.
+Canvas Find the problem / Chaos lab actions move to a bottom-right vertical stack,
+with upward answers and measured phone suppression; Menu no longer duplicates
+Chaos lab. This successor is local, not a public parity/deployment claim.
+Example/variant selection stays in its picker until explicit Start in Simulator;
+native worked variants keep spoiler consent and disclose primary-model limits.
+Event and imported worked previews share a spaced reveal callout and disabled-Start
+guidance. Imported traffic-path types use supported primary component adapters;
+operational tools and their incident edges are omitted with named limitations.
+Connected autoscaling is represented as host controls, not a retired standalone box.
+Manual fleet edits, including paused edits and Undo/Redo, refresh the live count
+immediately. Active autoscaling shows the editable starting count alongside the
+running count; disabling scaling restores the authored fleet. Existing standalone
+autoscalers remain supported without being silently migrated.
+Challenges has no date selector; explicit dated links and saved attempts retain
+their identities. Completed reading offers Next lesson in authored order; a
+primary investigation alone still only unlocks the appropriate Continue reading.
+
+The separate opt-in primary Database profile now models an illustrative
+PostgreSQL 17 heap/B-tree single-key statement subset. Indexed equality reads
+(4 ms own work), forced scans (128 ms) and maintained-index updates (12 ms)
+are distinct; these are named teaching assumptions, not vendor benchmarks.
+Same-key updates serialize through actual key-lock ownership, while disjoint
+keys do not share that row lock. Admission queue, key-lock wait and actual own
+work are recorded separately. Version-1 operation profiles, ingress source
+identity, physical attempts and bounded sample evidence survive retained
+Evaluate capture. Legacy graphs remain opt-out and keep their original RNG
+path. Ineffective generic timing controls and the archive queue control are
+hidden in these inspector paths.
+
+Verification includes deterministic same-key 0/2/12 ms contention (10 ms lock
+wait, zero slot-queue wait), disjoint-key zero lock wait, single-slot queue wait,
+cache/retry identity, strict profile import/share, and immutable run evidence.
+SQL planner/page residency/MVCC, multi-statement transactions, deadlocks,
+durability and replication ACK/apply/read-visible milestones are **not modeled**.
+Other product metadata is not evidence that those products have implemented
+profiles. This slice is local/unreleased, separate from the pinned navigation
+and transport review cohorts described below.
+
+The frozen port-4200 candidate uses one primary shell for Learn discovery,
+41 lessons, learning paths, incident walkthroughs and challenges. Canonical
+practice uses the original 99-type native editor across all 82 scenarios;
+dated daily challenges retain their actual variants/seeds, and diagnostic
+reviews retain authored questions and original drill progress. Browsing does
+not construct attempts. Simulator stages are unmounted during Learn, including
+diagnostics; explicitly launched simulator activities use the four stages.
+The edited primary canvas, clock and retained results remain separate.
+
+Evaluate graphs use actual logical-request counts and elapsed bucket durations,
+successful-window p99 with sample counts and gaps, and distinct failed versus
+unresolved work. Whole-window percentiles are independently calculated when
+coverage permits. Configured surges are not observed fault applications or
+causal explanations. Recovery requires observed compliant windows, not fault
+expiry; comparison conservatively refuses unsupported intervention replay.
+Native day assessments and diagnostics do not invent primary measurements.
+Saved native graph/history resumes create a new branch at clock zero; exact
+pause/resume applies to the same mounted native run.
+
+Evidence is bounded: Root's 111 regressions pass; independent hash-verified
+cohort validation passes 152 tests, typecheck and full build, with served entry
+JS/CSS matching the independent output. Native practice/daily/diagnostic flows
+pass eight actual port-4200 desktop/mobile dark/light contexts. Primary lesson,
+discovery and graph browser reports were executed on port 4197 and are not a
+fresh named-review sign-off for 4200.
+
+Gemini Neon subsequently personally passed the exercised port-4200 Learn,
+Practice, path/walkthrough/daily/diagnostic and primary Evaluate journeys.
+It interpreted the 14-second surge: 2,733 offered, 1,363 served, 1,369 failed
+and one pending; successful whole-window p99 533.55 ms against 200 ms.
+The 6-7 second bucket recorded 581 offered/s, 186 served/s, 390 failed/s and
+573.9 ms successful p99. Increasing database slots from six to 24 produced a
+rerun with zero failures while retaining the original. This does not imply
+every target passed. Retired article serving returned 410/no-store without
+starting an unrelated sample, and top Run/Chaos controls no longer overlap.
+
+Gemini Neon's independent port-4204 retest passed mobile Task/Key and Build-sheet
+controls at 390x844 in both themes. Evaluate-to-Learn-to-lesson-and-back restored
+the exact retained run-2: three seconds, 159 offered, 155 served, zero failed,
+four pending and successful p99 137.4 ms. Simulator stages were absent in Learn.
+Rerun preparation remained paused without overwriting that result. Ordinary
+latency-diagnostic entry kept the authored question/facts consistent through
+prediction, answer, feedback and resume.
+
+**Closed bounded hold:** port 4204 leaked literal expression text into Verdict
+cells. The fresh port-4205 two-file correction renders one human verdict per cell;
+five focused tests, typecheck and an independent Vite build pass, with current
+served main JS/CSS matching the independent output. Its visible-table evidence
+shows Held, Pending unresolved requests and Not tested without leaked text.
+Gemini Neon personally completed a three-second Single server run on port 4205:
+159 offered, 155 served, zero failed, four unresolved and successful whole-run
+p99 137.41 ms. Rendered and accessible Verdict cells were exactly Held for latency,
+Pending unresolved requests for failures and Not tested for the three safety
+checks with no eligible samples; no expression leaked. Unsupported was not
+exercised in that browser run. All earlier previews remain pinned; these checks
+do not approve release or other model/UI work.
+This is not deployed.
+
+### Unreleased main-canvas inspector candidate
+
+Port 4208 consolidates normal creation into Database, Service/Worker and Queue.
+Database exposes seven storage-type icon choices in the inspector/mobile sheet.
+Changing type requires explicit consent to reset storage/performance/correctness
+settings to target defaults; identity, placement and valid edges remain intact.
+Incompatible policies or autoscaler connections refuse conversion without changes.
+Existing specialized graphs are not converted automatically.
+
+Service/Worker expose eight independently enabled workload controls, retaining
+disabled settings. Queue exposes Retry failed deliveries using the existing retry
+kernel, not an SQS visibility/redrive implementation or automatic exponential
+backoff. Normal creation omits standalone Control and Retry Queue entries;
+legacy graphs remain supported. F2 opens display-only rename on a focused node.
+No new policy nodes, wires, provisioning model or engine changes were added.
+
+The frozen candidate passes independent source-hash validation, 116 tests across
+11 files, typecheck and Vite build; served entry JS/CSS match that build.
+Owner checks cover eight desktop/mobile light/dark contexts for pointer/keyboard
+access, conversion consent, identity/edge retention, undo/reload, concurrent host
+settings and Queue options. These are UI-wiring/preservation checks, not new live
+fault/load evidence or independent product acceptance. Coordinator-owned hands-on
+review and release approval remain separate.
+
+Gemini Neon's subsequent 4208 hands-on pass preserved a connected Database's
+renamed label and two edges through cancel/apply, Search/Vector conversion,
+undo/reload and mobile inspection. At configured demand 50/s, enabling the
+Service's 10/s limiter with burst five produced 10/s finishing; those settings
+survived reload and re-enabling. A new Worker had no controls enabled. Queue
+retry toggling showed actual retry attempts under Worker Glitch without adding
+nodes/wires; the enabled switch survived reload, but the custom retry count was
+not independently rechecked. These are sampled observations, not matched traces,
+vendor calibration or Kubernetes/SQS parity.
+
+Two bounded follow-ups remain: the Vector diagram key must distinguish measured
+query latency from recall targets (including no-completion gaps), and inspector/
+task hints overlap near 900px. Compact colored storage badges, option-level
+provider help and compute-role explanations have separate pending scope.
+
 ## Simulator / Breakscale
 
-| Feature family  | Included features                                                                                                                                                                                                                                                                    | Implementation / evidence                                                                                                                                                |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Simulation      | Individual-request discrete-event engine; seeded service-time variability, finite concurrency, FIFO waiting, downstream slot holding, timeouts, abandoned work, retries and feedback amplification.                                                                                  | `src/sim/`; Source/test. Browser overload and database crash change observed outcomes.                                                                                   |
-| Traffic         | Offered load slider from 1 to 5,000 requests/s, relative load multiplier, per-client steady/ramp/spike/daily-cycle/bursty/thundering-herd patterns, cycle/burst/herd controls and skewed keys.                                                                                       | `src/App.tsx`, `src/components/Inspector.tsx`; Browser load multiplier reaches 100x.                                                                                     |
-| Run controls    | Play/pause, single-tick step, reset, simulation speed, repeated runs and replayable failures.                                                                                                                                                                                        | `src/App.tsx`, `src/sim/`; Source/test; Browser reset.                                                                                                                   |
-| Live metrics    | System p99, goodput, failing and lost requests; latency/rate charts; utilization, backlog, queue wait, throughput, abandoned work and component-specific live readings; traffic dots and edge cues.                                                                                  | `src/components/`, `src/sim/`; Source/test; Browser headline readings.                                                                                                   |
-| Diagram editing | Pan/zoom/fit, drag and click-port connections, keyboard wiring, multiple selection and box select, nudging/snap bypass, copy/cut/paste, duplicate and Alt-drag, rename/delete, undo/redo, context menus and touch press-and-hold.                                                    | `src/components/`, `src/App.tsx`; Source/test.                                                                                                                           |
-| Annotations     | Text notes, labelled/resizable sections, group framing and multi-selection editing.                                                                                                                                                                                                  | `src/components/`, `src/App.tsx`; Source/test. Notes/sections are annotations, not two extra simulation components.                                                      |
-| Connections     | Routing/fan-out and call semantics; editable link latency/weight where applicable; cut/reconnect, loss, duplicate delivery and one-way response loss; visible failure and traffic state.                                                                                             | `src/components/Inspector.tsx`, `src/sim/types.ts`, `src/sim/engine.ts`; Source/test.                                                                                    |
-| Faults          | Crash/restart, instance failure, slow/stall where meaningful, node and connection failure controls, repair, fault history/replay and reversible experiments.                                                                                                                         | `src/components/FaultControls.tsx`, `src/components/faultWiring.ts`; Source/test; Browser database crash.                                                                |
-| Correctness     | Payment/write workloads; duplicate charge, acknowledged write loss and read-your-own-write goals; idempotency/durability/replication/consistency controls where applicable; first violating request traces.                                                                          | `src/sim/`, `src/components/Inspector.tsx`, `src/breakitJob.ts`; Source/test.                                                                                            |
-| Failure search  | “Can you break it?” searches counterexamples; “Find the problem” provides measured bottleneck feedback; experiment replay/undo.                                                                                                                                                      | `src/useBreakSearch.ts`, `src/learn/finding.ts`, `src/learn/FindProblem.tsx`; Source/test.                                                                               |
-| Guided learning | Four-step onboarding tour, per-example tasks, progress/badges, “What happened” timeline and a 51-step learning path (27 examples, 18 challenges, 6 incidents).                                                                                                                       | `src/learn/`, `src/content/learningPath.ts`; retained content plus measured cache, geographic-latency and failure/resilience exercises.                                  |
-| Catalogs        | All original 24 examples plus Cache policies and freshness, Zones, regions and network faults, and the unreleased Design for failure: spare capacity example; 18 challenges and 6 historical incident stories, including watch/fix flows, budgets/goals and challenge-locked fields. | `src/sim/presets.ts`, `src/sim/challenges.ts`, `src/content/`.                                                                                                           |
-| Saved designs   | Autosave, named local designs, versioned design serialization, import/export `.breakscale`, supported fragment links and full-browser backup/restore.                                                                                                                                | `src/savedDesigns.ts`, `src/share/`, `src/components/Settings.tsx`; Source/test; Browser fragment share survives navigation and reload.                                  |
-| Exports         | Diagram SVG/PNG and design file export, share controls. Encoded fragment links work without upload; large diagrams can exceed the 2,000-character URL limit and require file export.                                                                                                 | `src/share/`, `src/components/Settings.tsx`; Source/test; Browser small fragment link.                                                                                   |
-| Presentation    | Reduced-chrome presentation mode, component explanation and crash/slow/repair keys.                                                                                                                                                                                                  | `src/App.tsx`; Browser Shift+P and Stop presenting. Escape is not the presentation exit shortcut.                                                                        |
-| Help            | 119 searchable glossary entries, component legend, inline explained terms, standalone glossary page, keyboard dialog and searchable command palette.                                                                                                                                 | `src/content/glossary.ts`, `src/components/Glossary.tsx`, `src/components/Shortcuts.tsx`, `src/components/CommandPalette.tsx`; Source/test; Browser standalone glossary. |
-| Settings        | Light/dark/system theme; Generic/AWS/Azure/GCP naming and instance specifications; tooltips, sparklines, grid snapping, minimap and traffic dots; export/import and backup/restore.                                                                                                  | `src/components/Settings.tsx`, `src/components/VendorPanel.tsx`; Source/test. Cloud names/specs are illustrative, not real resource provisioning.                        |
-| Accessibility   | Focus management, keyboard navigation, live announcements, reduced motion, contrast-aware themes and non-colour explanations.                                                                                                                                                        | Imported component/interaction/contrast tests; Source/test.                                                                                                              |
-| Integrations    | Worker short-link service, optional VS Code webview/extension and MCP tooling source retained.                                                                                                                                                                                       | `worker/`, `extension/`, `mcp/`; Backend gap/not deployed or separately validated.                                                                                       |
+| Feature family  | Included features                                                                                                                                                                                                                                                                    | Implementation / evidence                                                                                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Simulation      | Individual-request discrete-event engine; seeded service-time variability, finite concurrency, FIFO waiting, downstream slot holding, timeouts, abandoned work, retries and feedback amplification.                                                                                  | `src/sim/`; Source/test. Browser overload and database crash change observed outcomes.                                                                                                      |
+| Traffic         | Working branch: offered load from 1 to 1,000,000 simulated requests/s, exact entry, logarithmic ticks, Home/End, capped relative-load jumps; per-client steady/ramp/spike/daily-cycle/bursty/thundering-herd patterns and skewed keys. Legacy patterns retain their semantics.       | `src/App.tsx`, `src/components/Inspector.tsx`, `src/sim/traffic-limits.ts`; real primary UI 1M entry, autosave/reload and one-simulated-second measured run verified locally, not deployed. |
+| Run controls    | Play/pause, single-tick step, reset, simulation speed, repeated runs and replayable failures.                                                                                                                                                                                        | `src/App.tsx`, `src/sim/`; Source/test; Browser reset.                                                                                                                                      |
+| Live metrics    | System p99, goodput, failing and lost requests; latency/rate charts; utilization, backlog, queue wait, throughput, abandoned work and component-specific live readings; traffic dots and edge cues.                                                                                  | `src/components/`, `src/sim/`; Source/test; Browser headline readings.                                                                                                                      |
+| Diagram editing | Pan/zoom/fit, drag and click-port connections, keyboard wiring, multiple selection and box select, nudging/snap bypass, copy/cut/paste, duplicate and Alt-drag, rename/delete, undo/redo, context menus and touch press-and-hold.                                                    | `src/components/`, `src/App.tsx`; Source/test.                                                                                                                                              |
+| Annotations     | Text notes, labelled/resizable sections, group framing and multi-selection editing.                                                                                                                                                                                                  | `src/components/`, `src/App.tsx`; Source/test. Notes/sections are annotations, not two extra simulation components.                                                                         |
+| Connections     | Routing/fan-out and call semantics; editable link latency/weight where applicable; cut/reconnect, loss, duplicate delivery and one-way response loss; visible failure and traffic state.                                                                                             | `src/components/Inspector.tsx`, `src/sim/types.ts`, `src/sim/engine.ts`; Source/test.                                                                                                       |
+| Faults          | Crash/restart, instance failure, slow/stall where meaningful, node and connection failure controls, repair, fault history/replay and reversible experiments.                                                                                                                         | `src/components/FaultControls.tsx`, `src/components/faultWiring.ts`; Source/test; Browser database crash.                                                                                   |
+| Correctness     | Payment/write workloads; duplicate charge, acknowledged write loss and read-your-own-write goals; idempotency/durability/replication/consistency controls where applicable; first violating request traces.                                                                          | `src/sim/`, `src/components/Inspector.tsx`, `src/breakitJob.ts`; Source/test.                                                                                                               |
+| Failure search  | “Can you break it?” searches counterexamples; “Find the problem” provides measured bottleneck feedback; experiment replay/undo.                                                                                                                                                      | `src/useBreakSearch.ts`, `src/learn/finding.ts`, `src/learn/FindProblem.tsx`; Source/test.                                                                                                  |
+| Guided learning | Four-step onboarding tour, per-example tasks, progress/badges, “What happened” timeline and a 51-step learning path (27 examples, 18 challenges, 6 incidents).                                                                                                                       | `src/learn/`, `src/content/learningPath.ts`; retained content plus measured cache, geographic-latency and failure/resilience exercises.                                                     |
+| Catalogs        | All original 24 examples plus Cache policies and freshness, Zones, regions and network faults, and the unreleased Design for failure: spare capacity example; 18 challenges and 6 historical incident stories, including watch/fix flows, budgets/goals and challenge-locked fields. | `src/sim/presets.ts`, `src/sim/challenges.ts`, `src/content/`.                                                                                                                              |
+| Saved designs   | Autosave, named local designs, versioned design serialization, import/export `.breakscale`, supported fragment links and full-browser backup/restore.                                                                                                                                | `src/savedDesigns.ts`, `src/share/`, `src/components/Settings.tsx`; Source/test; Browser fragment share survives navigation and reload.                                                     |
+| Exports         | Diagram SVG/PNG and design file export, share controls. Encoded fragment links work without upload; large diagrams can exceed the 2,000-character URL limit and require file export.                                                                                                 | `src/share/`, `src/components/Settings.tsx`; Source/test; Browser small fragment link.                                                                                                      |
+| Presentation    | Reduced-chrome presentation mode, component explanation and crash/slow/repair keys.                                                                                                                                                                                                  | `src/App.tsx`; Browser Shift+P and Stop presenting. Escape is not the presentation exit shortcut.                                                                                           |
+| Help            | 119 searchable glossary entries, component legend, inline explained terms, standalone glossary page, keyboard dialog and searchable command palette.                                                                                                                                 | `src/content/glossary.ts`, `src/components/Glossary.tsx`, `src/components/Shortcuts.tsx`, `src/components/CommandPalette.tsx`; Source/test; Browser standalone glossary.                    |
+| Settings        | Light/dark/system theme; Generic/AWS/Azure/GCP naming and instance specifications; tooltips, sparklines, grid snapping, minimap and traffic dots; export/import and backup/restore.                                                                                                  | `src/components/Settings.tsx`, `src/components/VendorPanel.tsx`; Source/test. Cloud names/specs are illustrative, not real resource provisioning.                                           |
+| Accessibility   | Focus management, keyboard navigation, live announcements, reduced motion, contrast-aware themes and non-colour explanations.                                                                                                                                                        | Imported component/interaction/contrast tests; Source/test.                                                                                                                                 |
+| Integrations    | Worker short-link service, optional VS Code webview/extension and MCP tooling source retained.                                                                                                                                                                                       | `worker/`, `extension/`, `mcp/`; Backend gap/not deployed or separately validated.                                                                                                          |
 
 ### All 33 simulated components and their controls
 
@@ -69,7 +259,20 @@ replica `freshReads` (route lagging reads to the primary), and disk-backed
 `flushEveryMs` (durability/flush timing). Fault actions, vendor instance specs,
 derived headroom and component-specific live statistics remain available.
 
-| Palette component  | Kind           | Primary tuning controls                                                                                                                                                                           |
+The table below is the historical runtime catalog, not the current creation list.
+In the unreleased primary simulator, Transcoder, Write-Behind Cache and Sharded
+Store are **legacy playback only**: no palette, search, placement or duplicate
+creation. Existing examples explicitly label them, and imported/saved legacy
+graphs retain a visible notice and their original runtime behavior.
+Cache owns write-behind through its existing managed write policy. Database owns
+opt-in `databaseSharding: 1`, `shardCount` and `shardCapacity`, with real keyed
+partition queues and pressure; no extra box or synthetic per-attempt hot fraction.
+Client read/write identity and key survive queued jobs, retries and delayed flush.
+The single-node PostgreSQL profile and generic sharding are mutually exclusive.
+No distributed product, row locks, cross-partition transaction, replication or
+data-migration fidelity is claimed for generic sharding.
+
+| Runtime family     | Kind           | Primary tuning controls                                                                                                                                                                           |
 | ------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Client             | `client`       | `rps`, `traffic`, `trafficPeriodS`, `burstSize`, `herdSize`, `herdSpreadMs`, `keySkew`, `timeoutMs`, `retries`                                                                                    |
 | Load balancer      | `lb`           | `instances`, `capacity`, `serviceMs`, `queueLimit`                                                                                                                                                |
@@ -141,24 +344,35 @@ handled by the imported `modKey` helper.
 
 ## Learning and interviews / System Designer
 
-| Feature family        | Included features                                                                                                                                                                                                                                                                                                               | Implementation / evidence                                                                                                                                                                                                           |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Learning              | 41 lessons, short guided introduction, deeper/lead-the-design tracks, interactive concept lessons, progress/completion and writing-before-model-answer exercises.                                                                                                                                                               | `learning/content/lessons/`, `learning/ui/`; Source/test; Browser 41-lesson catalog.                                                                                                                                                |
-| Practice bank         | 82 complete problems, Easy/Medium/Hard difficulty, 15 industry groups, search, industry/concept/difficulty/status filters, sorting, random selection and decision drill.                                                                                                                                                        | `learning/content/problems/`, `learning/ui/shell/practice.js`; Source/test; Browser count/filter and URL shortener.                                                                                                                 |
-| Problem workflow      | Ask clarification questions, requirements, worked arithmetic and estimates; draw architecture, inspect components/connections, start traffic day, watch outcomes and review a debrief.                                                                                                                                          | `learning/ui/play/`; Browser guided clarification/numbers/drawing and completed simulation.                                                                                                                                         |
-| Building blocks       | 99 component definitions across 9 categories; toolbar search, placement/connection, component-specific tiers/units/zones/regions/knobs, inspection, auto-layout/fit, annotations, selection, clipboard and history.                                                                                                             | `learning/sim/catalog.js`, `learning/render/`, `learning/ui/play/`; Source/test; Browser places a complete reference graph and configures its knobs.                                                                                |
-| Workload and failures | Deterministic 10-second flow ticks; daily demand, spikes, outages, recovery, retries, scheduled events, bottlenecks and approximate saturation/latency.                                                                                                                                                                         | `learning/sim/`; Source/test; Browser complete warmup and full day.                                                                                                                                                                 |
-| Metrics               | Offered/served/dropped traffic, latency, reliability, data safety, monthly component/usage/egress cost, budget, stars and separate score dimensions.                                                                                                                                                                            | `learning/sim/`, `learning/ui/play/`; Browser scores and itemized cost.                                                                                                                                                             |
-| Replay and comparison | Repeat the same workload, compare prior designs/runs, evidence-based reference designs, progressive Easy warmup/full-day and twists where applicable.                                                                                                                                                                           | `learning/sim/`, `learning/ui/play/play.js`; Browser identical full-day score AND itemized cost after reset on the unchanged graph. Warmup and full day are deliberately different scenarios.                                       |
-| Reference designs     | 93 authored alternative designs across the 82 problems, hints/editorials, measured examples, tradeoffs and design-specific feedback.                                                                                                                                                                                            | `learning/content/problems/`; Content runner verifies every problem's first reference design meets its targets.                                                                                                                     |
-| Daily challenge       | Date-seeded scenario, local personal best and streak, score/result cards, “Beat my design” sharing and replay verification.                                                                                                                                                                                                     | `learning/ui/shell/`, `learning/ui/play/`, `learning/sim/`; Source/test; not claimed as a separate manual end-to-end check.                                                                                                         |
-| Sandbox               | All parts, configurable traffic and events, unrestricted drawing, five saved slots and supported shared designs.                                                                                                                                                                                                                | `learning/ui/play/`, `learning/ui/shell/`; Source/test.                                                                                                                                                                             |
-| Interviews            | Medium/Hard mode; 45-minute advisory timer, candidate-led questions/requirements/estimates, independent drawing, one uneditable simulation, graph/run-specific follow-ups, writing before reveal, committed hold/fail predictions, measured replay/counterexamples, local interview report and separate prediction/day records. | `learning/ui/play/interview.js`, `learning/ui/defense.js`, `learning/content/problems/defense-claims.js`; Browser completes preparation, run, follow-ups, prediction replays and report save. Timer is advisory, not a server exam. |
-| Guides                | Study, architecture, concept, interview and two-week-plan reading pages; generated problem/lesson references, preview illustrations and daily reading pages.                                                                                                                                                                    | `learning/tools/`, generated release; Browser two-week guide returns readable HTML.                                                                                                                                                 |
-| Progress and sharing  | Local solved status/stars/lesson progress, personal display name, recent/best runs, saved sandbox designs, supported URL shares, result images and export/import/reset progress.                                                                                                                                                | `learning/ui/`, `learning/compete/`; Source/test. Local storage is independent from the simulator's storage.                                                                                                                        |
-| Settings              | High contrast; system/reduced/full motion; auto/high/medium/low graphics; event auto-slow; generated sound, master volume and ambient hum; request shapes/colours legend; profile; backups; keyboard reference.                                                                                                                 | `learning/ui/shell/settings.js`; Browser rendered controls; not every audio/graphics permutation manually exercised.                                                                                                                |
-| Accounts              | OAuth sign-in, cross-device sync and public leaderboards exist in upstream account/API source.                                                                                                                                                                                                                                  | `learning/account/`, `learning/api/`; Backend gap. `API_LIVE=false`; sign-in is removed from dynamic/static navigation and the limitation is visible in settings.                                                                   |
-| Feedback/analytics    | Upstream feedback, email and cookie/analytics interfaces are not reused as pretend services. Personal issue reporting and an honest privacy notice replace their links.                                                                                                                                                         | `learning/ui/shell/settings.js`, `tools/build-learning.mjs`; intentionally disabled/not parity with a hosted collection service.                                                                                                    |
+The local primary **Experiment freely** canvas intentionally has no assigned
+task/card/chip, task spotlight/insets or automatic first-visit tour. Authored
+example tasks remain available in learning-path activities; lesson exercises,
+Practice/Daily tasks and graded challenge briefs retain their own checks.
+
+Built-in event presets use owned Service/Worker controls, Queue delivery retry,
+managed write-back Cache and Database sharding. Multi-region retains the
+legacy Region Router for real failover; placement alone cannot replace it.
+Inspector control telemetry is measured where tracked. Sidecar retry budget
+is labeled as configuration rather than claiming an unavailable attempt count.
+
+| Feature family        | Included features                                                                                                                                                                                                                                                                                                                                                                                  | Implementation / evidence                                                                                                                                                                                                                                           |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Learning              | 41 lessons, short guided introduction, deeper/lead-the-design tracks, interactive concept lessons, progress/completion and writing-before-model-answer exercises.                                                                                                                                                                                                                                  | `learning/content/lessons/`, `learning/ui/`; Source/test; Browser 41-lesson catalog.                                                                                                                                                                                |
+| Practice bank         | 82 complete problems, Easy/Medium/Hard difficulty, 15 industry groups, search, industry/concept/difficulty/status filters, sorting, random selection and decision drill.                                                                                                                                                                                                                           | `learning/content/problems/`, `learning/ui/shell/practice.js`; Source/test; Browser count/filter and URL shortener.                                                                                                                                                 |
+| Problem workflow      | Ask clarification questions, requirements, worked arithmetic and estimates; draw architecture, inspect components/connections, start traffic day, watch outcomes and review a debrief.                                                                                                                                                                                                             | `learning/ui/play/`; Browser guided clarification/numbers/drawing and completed simulation.                                                                                                                                                                         |
+| Building blocks       | 99 component definitions across 9 categories; toolbar search, placement/connection, component-specific tiers/units/zones/regions/knobs, inspection, auto-layout/fit, annotations, selection, clipboard and history.                                                                                                                                                                                | `learning/sim/catalog.js`, `learning/render/`, `learning/ui/play/`; Source/test; Browser places a complete reference graph and configures its knobs.                                                                                                                |
+| Workload and failures | Deterministic 10-second flow ticks; daily demand, spikes, outages, recovery, retries, scheduled events, bottlenecks and approximate saturation/latency.                                                                                                                                                                                                                                            | `learning/sim/`; Source/test; Browser complete warmup and full day.                                                                                                                                                                                                 |
+| Metrics               | Offered/served/dropped traffic, latency, reliability, data safety, monthly component/usage/egress cost, budget, stars and separate score dimensions.                                                                                                                                                                                                                                               | `learning/sim/`, `learning/ui/play/`; Browser scores and itemized cost.                                                                                                                                                                                             |
+| Replay and comparison | Repeat the same workload, compare prior designs/runs, evidence-based reference designs, progressive Easy warmup/full-day and twists where applicable.                                                                                                                                                                                                                                              | `learning/sim/`, `learning/ui/play/play.js`; Browser identical full-day score AND itemized cost after reset on the unchanged graph. Warmup and full day are deliberately different scenarios.                                                                       |
+| Reference designs     | 93 authored alternative designs across the 82 problems, hints/editorials, measured examples, tradeoffs and design-specific feedback.                                                                                                                                                                                                                                                               | `learning/content/problems/`; Content runner verifies every problem's first reference design meets its targets.                                                                                                                                                     |
+| Daily challenge       | Date-seeded scenario, local personal best and streak, score/result cards, “Beat my design” sharing and replay verification.                                                                                                                                                                                                                                                                        | `learning/ui/shell/`, `learning/ui/play/`, `learning/sim/`; Source/test; not claimed as a separate manual end-to-end check.                                                                                                                                         |
+| Sandbox               | All parts, configurable traffic and events, unrestricted drawing, five saved slots and supported shared designs.                                                                                                                                                                                                                                                                                   | `learning/ui/play/`, `learning/ui/shell/`; Source/test.                                                                                                                                                                                                             |
+| Interviews            | Medium/Hard mode; 45-minute advisory timer, candidate-led questions/requirements/estimates, independent drawing, one uneditable simulation, graph/run-specific follow-ups, writing before reveal, committed hold/fail predictions, measured replay/counterexamples, local interview report and separate prediction/day records.                                                                    | `learning/ui/play/interview.js`, `learning/ui/defense.js`, `learning/content/problems/defense-claims.js`; Browser completes preparation, run, follow-ups, prediction replays and report save. Timer is advisory, not a server exam.                                 |
+| Imported Guides       | Intentionally retired by explicit user request: imported article sources/output, collection, guide-only images and discovery/crawler links are removed. All 41 lessons and scenario data remain. Retired routes do not silently initialize a new experiment: Vite returns 410; static builds include a script-free 404 page with primary Learn/Simulator links and a defensive bootstrap redirect. | `learning/tests/guide-retirement.mjs`, `src/main.retired.test.tsx`; source/upgrade tests, four scoped bootstrap/path tests, clean staged build, and cold dev/preview HTTP checks pass. Not deployed; public-host/browser-cache upgrade behavior remains unverified. |
+| Progress and sharing  | Local solved status/stars/lesson progress, personal display name, recent/best runs, saved sandbox designs, supported URL shares, result images and export/import/reset progress.                                                                                                                                                                                                                   | `learning/ui/`, `learning/compete/`; Source/test. Local storage is independent from the simulator's storage.                                                                                                                                                        |
+| Settings              | High contrast; system/reduced/full motion; auto/high/medium/low graphics; event auto-slow; generated sound, master volume and ambient hum; request shapes/colours legend; profile; backups; keyboard reference.                                                                                                                                                                                    | `learning/ui/shell/settings.js`; Browser rendered controls; not every audio/graphics permutation manually exercised.                                                                                                                                                |
+| Accounts              | OAuth sign-in, cross-device sync and public leaderboards exist in upstream account/API source.                                                                                                                                                                                                                                                                                                     | `learning/account/`, `learning/api/`; Backend gap. `API_LIVE=false`; sign-in is removed from dynamic/static navigation and the limitation is visible in settings.                                                                                                   |
+| Feedback/analytics    | Upstream feedback, email and cookie/analytics interfaces are not reused as pretend services. Personal issue reporting and an honest privacy notice replace their links.                                                                                                                                                                                                                            | `learning/ui/shell/settings.js`, `tools/build-learning.mjs`; intentionally disabled/not parity with a hosted collection service.                                                                                                                                    |
 
 ### Catalog completeness
 
@@ -311,7 +525,7 @@ final compatibility/release gate remain separate from the approved chaos runtime
 
 | Capability                        | Implementation and current evidence                                                                                                                                                                                                                                                                                                                                                                             |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Common palette / full catalog     | `Palette.tsx` starts with eight common kinds; full toggle and search retain all 33 kinds plus annotations, aliases and roving keyboard selection. Existing specialized tests explicitly expand the catalog.                                                                                                                                                                                                     |
+| Full creation palette             | `Palette.tsx` lists every currently addable kind by default and after clearing search; no Common/All toggle. Counts derive from the creation catalog. Grouping, aliases, roving keyboard selection and separate Note/Section annotations are retained. Retired kinds and inspector-owned policies/storage are not independently addable.                                                                        |
 | Progressive inspector             | `Inspector.tsx` defines per-kind essentials, Advanced secondary fields, nondefault/unsafe summaries and challenge locks, including locks on default-valued fields. Fields retain their modeled defaults.                                                                                                                                                                                                        |
 | Worked Use-case designs           | `UseCaseDesigns.tsx`, `urlRoute.ts` and `content/useCaseDesigns.ts` provide four populated editable architectures and non-destructive query navigation under the Pages base. URL creation/resolution are separate clients and APIs; managed-cache hits skip the authority and misses use the backing route. Practice remains a separate route/workbench.                                                        |
 | Editable brief and proposed fleet | Workload rates and integer fleet counts change the proposed graph. Audience/home, goals and sizing notes are explicitly unsupported metadata where not enforced. Opening first backs up the existing graph and adds one Undo step; full shelf/save failure blocks replacement. Briefs do not persist beyond the open catalog view or change canonical Practice scoring.                                         |
@@ -342,6 +556,13 @@ model/compatibility gates and deployment remain outstanding.
 
 **Unreleased local checkpoint, not yet on GitHub Pages.** The new review gate
 is recorded in [IMPLEMENTATION-ROADMAP.md](IMPLEMENTATION-ROADMAP.md).
+
+Manual node and connection fault controls live only in the existing **Chaos lab**,
+separate from its scheduled experiment. The inspector shows current fault status
+and a contextual action that selects the same lab target without changing canvas
+selection. Opening, changing targets and closing a manual-only lab do not inject,
+clear or reset anything, or capture an ordinary measured run. Manual faults still
+use the existing recorded fault schedule, undo and replay runtime.
 
 **Chaos lab** is a non-modal workbench beside the architecture, with a
 discoverable **Design for failure: spare capacity** example, guided task and

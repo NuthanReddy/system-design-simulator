@@ -22,9 +22,8 @@ import type { NodeKind, NodeStats } from '../sim/types';
  */
 const ALL_KINDS = Object.keys(KIND_NAME) as NodeKind[];
 
-/** Above every default ceiling, so any kind that has one is past it. The
- *  load balancer sets that bar: 256 slots at 0.5ms is 512k/s. */
-const OVERLOADED = 2_000_000;
+/** Above every default ceiling, including Anycast's six PoPs at 512 slots. */
+const OVERLOADED = 10_000_000;
 
 /** Only the fields NodeStats requires; the panels read the rest as optional. */
 function statsWith(arrivalRate: number): NodeStats {
@@ -90,7 +89,7 @@ function suggestion(): string | null {
 
 /** Whether the panel is showing a headroom reading at all. */
 function showsHeadroom(): boolean {
-  return (document.body.textContent ?? '').includes('Can keep up with');
+  return (document.body.textContent ?? '').includes('Derived headroom');
 }
 
 describe('the suggested fix in the inspector', () => {

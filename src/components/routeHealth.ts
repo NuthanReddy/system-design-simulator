@@ -88,6 +88,9 @@ const MOSTLY: Record<FailureReason, string> = {
   'acquire-timeout': 'waiting too long for a free slot',
   deprioritized: 'dropped to protect other traffic',
   'packet-loss': 'lost on the network',
+  bandwidth: 'dropped by exhausted connection bandwidth',
+  oom: 'refused by exhausted memory',
+  'payload-too-large': 'refused by the decompressed payload guard (413)',
 };
 
 /** The reason behind at least half of a route's failures, if one is. */

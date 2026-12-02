@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import Canvas from './Canvas';
-import { Inspector } from './Inspector';
+import { Inspector, slowable } from './Inspector';
+import { ChaosWorkbench } from './ChaosWorkbench';
 import { faultActionsFor, faultViewFor } from './faultWiring';
 import { Engine } from '../sim/engine';
 import { defaultConfig } from '../sim/presets';
@@ -131,6 +132,21 @@ function Harness({ engine, start }: { engine: Engine; start: Topology }) {
         selectedEdgeCount={sel.size - nodes.length}
         faults={faults}
       />
+      <ChaosWorkbench
+        topology={topology}
+        workloadSeed={1}
+        onConfig={() => {}}
+        onStart={() => ({ ok: true })}
+        onStop={() => {}}
+        onClose={() => {}}
+        onSpare={() => {}}
+        manual={{
+          target: node ? { kind: 'node', id: node.id } : null,
+          onTarget: (target) => setSel(new Set(target ? [target.id] : [])),
+          faults,
+          canSlow: node ? slowable(node.kind) : false,
+        }}
+      />
       <button
         type="button"
         data-testid="tick"
@@ -168,9 +184,9 @@ function pick(select: HTMLSelectElement, value: string): void {
 }
 
 function button(name: string): HTMLButtonElement {
-  const found = [...container.querySelectorAll<HTMLButtonElement>('.ins button')].find(
-    (b) => b.textContent?.trim() === name,
-  );
+  const found = [
+    ...container.querySelectorAll<HTMLButtonElement>('.chaos-workbench button'),
+  ].find((b) => b.textContent?.trim() === name);
   if (!found) throw new Error(`no button "${name}"`);
   return found;
 }

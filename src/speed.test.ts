@@ -15,6 +15,13 @@ const FRAME = 1000 / 60;
 const FRAMES = 240;
 const still = () => 0;
 
+it('distinguishes strictly positive sub-tenth speed from actual zero progress', () => {
+  expect(formatSpeed(0.001)).toBe('<0.1×');
+  expect(formatSpeed(0.049)).toBe('<0.1×');
+  expect(formatSpeed(0)).toBe('0×');
+  expect(formatSpeed(0.05)).toBe('0.1×');
+});
+
 /** Every snapshot along a run, so a divergence anywhere fails, not only at the end. */
 function run(engine: Engine, frames: number, step: () => void): string[] {
   const out: string[] = [];
@@ -45,8 +52,26 @@ describe('advanceAtSpeed', () => {
 
   it('4x is four advances of the frame size, 0.5x one of half', () => {
     const calls: number[] = [];
-    expect(advanceAtSpeed((dt) => calls.push(dt), 16, 4, still)).toBe(64);
-    expect(advanceAtSpeed((dt) => calls.push(dt), 16, 0.5, still)).toBe(8);
+    expect(
+      advanceAtSpeed(
+        (dt) => {
+          calls.push(dt);
+        },
+        16,
+        4,
+        still,
+      ),
+    ).toBe(64);
+    expect(
+      advanceAtSpeed(
+        (dt) => {
+          calls.push(dt);
+        },
+        16,
+        0.5,
+        still,
+      ),
+    ).toBe(8);
     expect(calls).toEqual([16, 16, 16, 16, 8]);
   });
 
@@ -54,7 +79,9 @@ describe('advanceAtSpeed', () => {
     const calls: number[] = [];
     let reads = 0;
     advanceAtSpeed(
-      (dt) => calls.push(dt),
+      (dt) => {
+        calls.push(dt);
+      },
       16.7,
       1,
       () => {
@@ -82,12 +109,31 @@ describe('advanceAtSpeed', () => {
     expect(calls.length).toBe(2);
     expect(done).toBe(32);
   });
+
+  it('counts actual progress at 1024x and stops at a measured boundary', () => {
+    let clock = 0;
+    let calls = 0;
+    const done = advanceAtSpeed(
+      () => {
+        calls++;
+        const advancedMs = Math.min(3, 10 - clock);
+        clock += advancedMs;
+        return { advancedMs };
+      },
+      16,
+      1024,
+      still,
+    );
+    expect(done).toBe(10);
+    expect(clock).toBe(10);
+    expect(calls).toBe(5);
+  });
 });
 
 describe('speed steps', () => {
   it('steps and holds at the ends', () => {
     expect(stepSpeed(1, 1)).toBe(2);
-    expect(stepSpeed(4, 1)).toBe(4);
+    expect(stepSpeed(1024, 1)).toBe(1024);
     expect(stepSpeed(0.5, -1)).toBe(0.5);
     expect(stepSpeed(1, -1)).toBe(0.5);
   });
@@ -95,8 +141,8 @@ describe('speed steps', () => {
   it('cycles round', () => {
     const seen: Speed[] = [];
     let s: Speed = 1;
-    for (let i = 0; i < 4; i += 1) seen.push((s = cycleSpeed(s)));
-    expect(seen).toEqual([2, 4, 0.5, 1]);
+    for (let i = 0; i < 12; i += 1) seen.push((s = cycleSpeed(s)));
+    expect(seen).toEqual([2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 0.5, 1]);
   });
 
   it('formats', () => {
@@ -118,7 +164,7 @@ describe('SpeedMeter', () => {
   it('shows only a clear shortfall', () => {
     expect(shortfall(4, 3.8)).toBeNull();
     expect(shortfall(4, 2.6)).toBe(2.6);
-    expect(shortfall(1, 0.4)).toBeNull();
+    expect(shortfall(1, 0.4)).toBe(0.4);
     expect(shortfall(2, null)).toBeNull();
   });
 });

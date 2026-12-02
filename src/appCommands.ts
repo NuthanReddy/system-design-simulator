@@ -90,6 +90,7 @@ export interface CommandActions {
   designs: () => void;
   shortcuts: () => void;
   settings: () => void;
+  learn?: () => void;
 }
 
 /** Slowing a part in the palette uses the same factor as the menu and the
@@ -299,38 +300,26 @@ export function buildCommands(
     keywords: ['share', 'url', 'copy', 'send'],
     run: a.share,
   });
-  push({
-    id: 'share.break',
-    label: 'Can you break it?',
-    group: 'Share',
-    keywords: ['break', 'fault', 'test', 'attack', 'chaos'],
-    hint: key('F'),
-    ...(f.inChallenge
-      ? { disabled: 'Off during a challenge.' }
-      : f.breakBlocked
-        ? { disabled: f.breakBlocked }
-        : {}),
-    run: a.breakIt,
-  });
 
   /* ---- help ---- */
   push({
     id: 'help.examples',
     label: 'Browse examples',
-    group: 'Help',
+    group: 'Destinations',
     run: a.examples,
   });
   push({
     id: 'help.challenges',
     label: 'Browse challenges',
-    group: 'Help',
+    group: 'Destinations',
     run: a.challenges,
   });
-  push({ id: 'help.path', label: 'Learning path', group: 'Help', run: a.path });
+  push({ id: 'help.path', label: 'Learning paths', group: 'Destinations', run: a.path });
+  if (a.learn) push({ id: 'help.learn', label: 'Learn', group: 'Destinations', run: a.learn });
   push({
     id: 'help.designs',
     label: 'Your designs',
-    group: 'Help',
+    group: 'Destinations',
     keywords: ['saved', 'open', 'files'],
     run: a.designs,
   });
@@ -342,7 +331,7 @@ export function buildCommands(
     hint: key('?'),
     run: () => a.glossary(),
   });
-  if (!f.coarse) {
+  {
     push({
       id: 'help.shortcuts',
       label: 'Keyboard shortcuts',

@@ -4,6 +4,7 @@ import { sanitizeAnnotations } from './sim/annotations';
 import { sanitizeFaults } from './sim/faults';
 import { sanitizeSeed } from './sim/seed';
 import { parseChaosConfig } from './sim/chaos';
+import { normalizePayloadCompression } from './sim/packet-size';
 
 /* ------------------------------------------------------------------ *
  * Saving a design to a file, and reading one back.
@@ -208,6 +209,14 @@ export function parseDesignFile(text: string): DesignParseResult {
     ...(faults.length > 0 ? { faults } : {}),
     ...(seed !== undefined ? { seed } : {}),
     ...(raw.chaos !== undefined ? { chaos: parseChaosConfig(raw.chaos)! } : {}),
+    ...(raw.packetSize ? { packetSize: structuredClone(raw.packetSize) } : {}),
+    ...(normalizePayloadCompression(raw.payloadCompression)
+      ? {
+          payloadCompression: structuredClone(
+            normalizePayloadCompression(raw.payloadCompression),
+          ),
+        }
+      : {}),
   };
 
   return {

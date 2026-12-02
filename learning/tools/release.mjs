@@ -41,7 +41,7 @@ const res = await esbuild.build({
 });
 
 // Styles in one file, in the order index.html loads them.
-const css = ['assets/palette.css', 'ui/shell/shell.css', 'ui/play/play.css', 'compete/compete.css', 'compete/pool.css', 'account/account.css', 'ui/shell/layout.css', 'ui/shell/traffic-lab.css', 'assets/neo.css', 'assets/header.css']
+const css = ['assets/palette.css', 'ui/shell/shell.css', 'ui/play/play.css', 'compete/compete.css', 'compete/pool.css', 'account/account.css', 'ui/shell/layout.css', 'ui/shell/traffic-lab.css', 'assets/neo.css', 'assets/header.css', 'ui/shell/workspace-theme.css']
   .map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
 fs.writeFileSync(path.join(dist, 'app.css'), (await esbuild.transform(css, { loader: 'css', minify: true })).code);
 
@@ -62,7 +62,7 @@ copy(path.join(root, 'assets/header.js'), path.join(dist, 'assets/header.js'));
 for (const file of ['analytics.js', 'analytics.css', 'consent-region.js', 'email-capture.js']) copy(path.join(root, 'assets', file), path.join(dist, 'assets', file));
 copy(path.join(root, '_headers'), path.join(dist, '_headers'));
 copy(path.join(root, 'assets/palette.css'), path.join(dist, 'assets/palette.css'));
-for (const f of ['favicon.ico', 'apple-touch-icon.png', 'manifest.webmanifest', 'about', 'privacy.html', '404.html', 'd', 'p', 'problems', 'learn', 'guides', 'interview', 'sitemap.xml', 'robots.txt', 'llms.txt', 'llms-full.txt', 'LICENSE', 'CNAME', '.nojekyll']) if (fs.existsSync(path.join(root, f))) copy(path.join(root, f), path.join(dist, f));
+for (const f of ['favicon.ico', 'apple-touch-icon.png', 'manifest.webmanifest', 'about', 'privacy.html', '404.html', 'd', 'p', 'problems', 'learn', 'interview', 'sitemap.xml', 'robots.txt', 'llms.txt', 'llms-full.txt', 'LICENSE', 'CNAME', '.nojekyll']) if (fs.existsSync(path.join(root, f))) copy(path.join(root, f), path.join(dist, f));
 
 // All icons in one file (id → svg markup) so the workbench does not fetch them one by one.
 const iconIndex = JSON.parse(fs.readFileSync(path.join(root, 'assets/icons/index.json'), 'utf8'));

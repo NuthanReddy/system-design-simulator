@@ -2,19 +2,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, useEffect, useMemo, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import Canvas from './Canvas';
-import { Inspector } from './Inspector';
+import { ChaosWorkbench } from './ChaosWorkbench';
+import { slowable } from './Inspector';
+import type { ManualFaultTarget } from './faultWiring';
 import { DEFAULT_PAUSE_MS, faultActionsFor, faultViewFor } from './faultWiring';
 import { applyFaultChange, undoableFaultActions } from './faultUndo';
 import type { FaultChange } from './faultUndo';
 import { Engine } from '../sim/engine';
-import { PRESETS } from '../sim/presets';
+import { PRESETS, makeNode } from '../sim/presets';
 import type { SimSnapshot, Topology } from '../sim/types';
 
 /**
- * Stall and Cut answers only, driven the way a student drives them: select
- * a part or a cable on the canvas with a real pointer sequence, press the
- * button, and read the result back from the engine and the inspector.
+ * Stall and Cut answers only: choose a part or cable in Chaos lab, press
+ * the button, and read the result back from the engine and the workbench.
  * Wired through the same faultViewFor, faultActionsFor and
  * undoableFaultActions the shell uses.
  */
@@ -71,7 +71,8 @@ let refresh: () => void = () => {};
 
 function Harness({ engine, topology }: { engine: Engine; topology: Topology }) {
   const [snapshot, setSnapshot] = useState<SimSnapshot>(() => engine.snapshot());
-  const [sel, setSel] = useState<ReadonlySet<string>>(() => new Set());
+  const [target, setTarget] = useState<ManualFaultTarget | null>(null);
+  const sel = new Set(target ? [target.id] : []);
   // Lets a test show a moment it advanced the engine to by hand.
   useEffect(() => {
     refresh = () => setSnapshot(engine.snapshot());
@@ -106,51 +107,68 @@ function Harness({ engine, topology }: { engine: Engine; topology: Topology }) {
     ...actions,
   };
   return (
-    <>
-      <Canvas
-        topology={topology}
-        snapshot={snapshot}
-        selectedIds={sel}
-        onSelectionChange={setSel}
-        onMoveNode={() => {}}
-        onConnect={() => {}}
-        onDeleteSelection={() => {}}
-        onDropNode={() => {}}
-      />
-      <Inspector
-        node={node}
-        stats={node ? (snapshot.nodes[node.id] ?? null) : null}
-        onChange={() => {}}
-        onDelete={() => {}}
-        onRename={() => {}}
-        selectedNodes={nodes}
-        selectedEdgeCount={sel.size - nodes.length}
-        faults={faults}
-      />
-    </>
+    <ChaosWorkbench
+      topology={topology}
+      workloadSeed={1}
+      onConfig={() => {}}
+      onStart={() => ({ ok: true })}
+      onStop={() => {}}
+      onClose={() => {}}
+      onSpare={() => {}}
+      manual={{
+        target,
+        onTarget: setTarget,
+        faults,
+        canSlow: node ? slowable(node.kind) : false,
+        instances: node ? snapshot.nodes[node.id]?.instances : undefined,
+      }}
+    />
   );
 }
 
 function mount(): { engine: Engine; topology: Topology } {
   const preset = PRESETS.find((p) => p.id === 'circuit-breaker');
   if (!preset) throw new Error('circuit-breaker preset missing');
-  const engine = new Engine(preset.topology);
+  const topology: Topology = {
+    ...preset.topology,
+    nodes: preset.topology.nodes.map((node) =>
+      node.id === 'api'
+        ? { ...node, config: { ...node.config, timeoutMs: 0, hostControls: undefined } }
+        : node,
+    ),
+  };
+  const engine = new Engine(topology);
   // Two seconds in, so recorded entries carry a time that is not zero.
   for (let i = 0; i < 20; i++) engine.advance(100);
-  act(() => root.render(<Harness engine={engine} topology={preset.topology} />));
-  return { engine, topology: preset.topology };
+  act(() => root.render(<Harness engine={engine} topology={topology} />));
+  return { engine, topology };
 }
 
-function hit(kind: 'node' | 'edge', id: string): Element {
-  const el = container.querySelector(`[data-hit="${kind}"][data-id="${id}"]`);
-  if (!el) throw new Error(`no ${kind} hit for ${id}`);
-  return el;
+function controllerTopology(): Topology {
+  return {
+    nodes: [
+      { ...makeNode('autoscaler', 0, 0), id: 'scaler' },
+      { ...makeNode('service', 240, 0), id: 'api' },
+    ],
+    edges: [{ id: 'scaler->api', from: 'scaler', to: 'api', weight: 1, control: true }],
+  };
+}
+
+function selectTarget(kind: 'node' | 'edge', id: string): void {
+  const select = container.querySelector<HTMLSelectElement>(
+    'select[aria-label="Manual fault target"]',
+  )!;
+  act(() => {
+    select.value = `${kind}:${id}`;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(select.value).toBe(`${kind}:${id}`);
 }
 
 function button(name: string): HTMLButtonElement | undefined {
-  return [...container.querySelectorAll<HTMLButtonElement>('.ins button')].find(
-    (b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name,
-  );
+  return [
+    ...container.querySelectorAll<HTMLButtonElement>('.chaos-workbench button'),
+  ].find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name);
 }
 
 /** Picks a fault in the segmented row with a real press on its segment. */
@@ -179,7 +197,7 @@ describe('Stall, on a selected part', () => {
   it('records a pause of the chosen length, says so, and it ends by itself', () => {
     entries.length = 0;
     const { engine } = mount();
-    press(hit('node', 'payments'));
+    selectTarget('node', 'payments');
     fault('Stall');
     const select = container.querySelector<HTMLSelectElement>('select[id$="-pause"]');
     if (!select) throw new Error('no Stall for select');
@@ -227,7 +245,7 @@ describe('Stall, on a selected part', () => {
   it('undoes a pause by letting it carry on now', () => {
     entries.length = 0;
     const { engine } = mount();
-    press(hit('node', 'payments'));
+    selectTarget('node', 'payments');
     fault('Stall');
     const pause = button('Stall');
     if (!pause) throw new Error('no Stall button');
@@ -242,7 +260,7 @@ describe('Stall, on a selected part', () => {
 
   it('is not offered on the client, which serves nothing', () => {
     mount();
-    press(hit('node', 'client'));
+    selectTarget('node', 'client');
     expect(button('Crash')).toBeDefined();
     expect(offers('Crash')).toBe(true);
     expect(offers('Stall')).toBe(false);
@@ -254,13 +272,13 @@ describe('Cut answers only, on a selected cable', () => {
   it('loses the answers, says so, and Let answers back stops it', () => {
     entries.length = 0;
     const { engine } = mount();
-    press(hit('edge', 'breaker->payments'));
+    selectTarget('edge', 'api->payments');
     const cut = button('Cut answers only');
     if (!cut) throw new Error('no Cut answers only button');
     const now = engine.snapshot().system.timeMs;
     press(cut);
     expect(engine.faultSchedule()).toEqual([
-      { atMs: now, action: 'cut-replies', edgeId: 'breaker->payments' },
+      { atMs: now, action: 'cut-replies', edgeId: 'api->payments' },
     ]);
     expect(statuses()[1]).toMatch(
       /^Losing every answer back across it since 2\.0s, 0 answers so far\. Requests still get through and do their work\. The caller /,
@@ -275,10 +293,10 @@ describe('Cut answers only, on a selected cable', () => {
     expect(engine.faultSchedule().at(-1)).toEqual({
       atMs: now,
       action: 'restore-replies',
-      edgeId: 'breaker->payments',
+      edgeId: 'api->payments',
     });
     expect(engine.activeReplyCuts()).toEqual([]);
-    // The breaker has no timeout, so what it was waiting on is still lost.
+    // This fixture's caller has no timeout, so its lost replies remain waiting.
     // Advance so it has answers to lose, cut and restore again, and read.
     press(button('Cut answers only') as HTMLButtonElement);
     for (let i = 0; i < 10; i++) engine.advance(100);
@@ -297,31 +315,30 @@ describe('Cut answers only, on a selected cable', () => {
     const last = entries[1];
     if (!last) throw new Error('no entry');
     applyFaultChange(engine, last, 'undo', now, () => {});
-    expect(engine.activeReplyCuts().map((r) => r.edgeId)).toEqual([
-      'breaker->payments',
-    ]);
+    expect(engine.activeReplyCuts().map((r) => r.edgeId)).toEqual(['api->payments']);
   });
 
   it('keeps its status lines mounted, so a screen reader hears them change', () => {
     mount();
-    press(hit('edge', 'breaker->payments'));
+    selectTarget('edge', 'api->payments');
     const live = () =>
-      [...container.querySelectorAll('.ins [role="status"]')].map((p) => p.textContent);
-    const before = container.querySelectorAll('.ins [role="status"]');
+      [...container.querySelectorAll('#chaos-panel-manual [role="status"]')].map(
+        (p) => p.textContent,
+      );
+    const before = container.querySelectorAll('#chaos-panel-manual [role="status"]');
     expect(live()).toEqual(['Connected.', '', '']);
     press(button('Cut answers only') as HTMLButtonElement);
-    const after = container.querySelectorAll('.ins [role="status"]');
+    const after = container.querySelectorAll('#chaos-panel-manual [role="status"]');
     // The same three elements, with only their words changed.
     expect([...after]).toEqual([...before]);
     expect(live()[2]).toMatch(/^Losing every answer back/);
   });
 
   it('is not offered on a controller cable, which carries no requests', () => {
-    const preset = PRESETS.find((p) => p.id === 'autoscaling-service');
-    if (!preset) throw new Error('autoscaling-service preset missing');
-    const engine = new Engine(preset.topology);
-    act(() => root.render(<Harness engine={engine} topology={preset.topology} />));
-    press(hit('edge', 'scaler->api'));
+    const topology = controllerTopology();
+    const engine = new Engine(topology);
+    act(() => root.render(<Harness engine={engine} topology={topology} />));
+    selectTarget('edge', 'scaler->api');
     expect(button('Cut connection')).toBeDefined();
     expect(button('Cut answers only')).toBeUndefined();
   });
@@ -331,31 +348,29 @@ describe('cable faults from a part, without selecting the connection', () => {
   it('duplicates and cuts answers from the connection list, and stops them again', () => {
     entries.length = 0;
     const { engine } = mount();
-    press(hit('node', 'payments'));
+    selectTarget('node', 'payments');
     // The rarer cable faults sit behind the row's menu.
-    expect(button('Duplicate 5% of requests from Circuit Breaker')).toBeUndefined();
-    press(button('More for the connection from Circuit Breaker') as HTMLButtonElement);
-    const dup = button('Duplicate 5% of requests from Circuit Breaker');
+    expect(button('Duplicate 5% of requests from API Server')).toBeUndefined();
+    press(button('More for the connection from API Server') as HTMLButtonElement);
+    const dup = button('Duplicate 5% of requests from API Server');
     if (!dup) throw new Error('no Duplicate in the connection list');
     // A real button, so Tab reaches it.
     expect(dup.tagName).toBe('BUTTON');
     const now = engine.snapshot().system.timeMs;
     press(dup);
     expect(engine.faultSchedule()).toEqual([
-      { atMs: now, action: 'duplicate', edgeId: 'breaker->payments', rate: 0.05 },
+      { atMs: now, action: 'duplicate', edgeId: 'api->payments', rate: 0.05 },
     ]);
-    const once = button('Deliver once from Circuit Breaker');
+    const once = button('Deliver once from API Server');
     if (!once) throw new Error('no Deliver once in the connection list');
     press(once);
     expect(engine.activeDuplicates()).toEqual([]);
 
-    const cut = button('Cut answers only from Circuit Breaker');
+    const cut = button('Cut answers only from API Server');
     if (!cut) throw new Error('no Cut answers in the connection list');
     press(cut);
-    expect(engine.activeReplyCuts().map((r) => r.edgeId)).toEqual([
-      'breaker->payments',
-    ]);
-    press(button('Let answers back from Circuit Breaker') as HTMLButtonElement);
+    expect(engine.activeReplyCuts().map((r) => r.edgeId)).toEqual(['api->payments']);
+    press(button('Let answers back from API Server') as HTMLButtonElement);
     expect(engine.activeReplyCuts()).toEqual([]);
     expect(engine.faultSchedule().map((f) => f.action)).toEqual([
       'duplicate',
@@ -367,11 +382,10 @@ describe('cable faults from a part, without selecting the connection', () => {
   });
 
   it('offers only Cut connection on a controller cable', () => {
-    const preset = PRESETS.find((p) => p.id === 'autoscaling-service');
-    if (!preset) throw new Error('autoscaling-service preset missing');
-    const engine = new Engine(preset.topology);
-    act(() => root.render(<Harness engine={engine} topology={preset.topology} />));
-    press(hit('node', 'api'));
+    const topology = controllerTopology();
+    const engine = new Engine(topology);
+    act(() => root.render(<Harness engine={engine} topology={topology} />));
+    selectTarget('node', 'api');
     const row = [...container.querySelectorAll('.ins-fault-cable')].find((li) =>
       li.textContent?.startsWith('From Autoscaler'),
     );

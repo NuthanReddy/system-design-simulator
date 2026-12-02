@@ -174,8 +174,16 @@ export const CHALLENGES: Challenge[] = [
     // A limit raised for a launch day, and a queue made deep so that nothing
     // gets dropped.
     startOverrides: {
-      limiter: { rateLimitRps: 1000, burst: 1000 },
-      api: { queueLimit: 512 },
+      api: {
+        queueLimit: 512,
+        hostControls: {
+          version: 1,
+          rateLimiter: {
+            enabled: true,
+            config: { rateLimitRps: 1000, burst: 1000 },
+          },
+        },
+      },
     },
     loadRps: 300,
     budget: 0,
@@ -188,7 +196,7 @@ export const CHALLENGES: Challenge[] = [
     hints: [
       "Every one of the API's slots is taken the whole time, yet almost nothing succeeds. Follow one request from arriving to being served.",
       "Watch the API's queue, the line of requests waiting for a slot. How long does the last one in line wait? How long will the user wait?",
-      'Look at the rate limiter at the front. How many requests a second can the API actually finish? How many does the limiter let in?',
+      "Inspect API Server's Rate limiting control. How many requests a second can the API actually finish? How many does its control let in?",
     ],
     lesson:
       "Past its limit, a server only makes people wait longer, and the deep queue let that wait grow until every answer arrived after the user had left. Turning away what it couldn't serve, right away and at the door, kept the line short enough for everyone else to be answered in time. A limit only helps if it sits below what the system can really finish, which is why one set for a bigger day did nothing.",
@@ -329,15 +337,15 @@ export const CHALLENGES: Challenge[] = [
     brief:
       'A celebrity just posted, and half of all reads are now for that one post. The store is split four ways, into parts called shards. The dashboard says it is about half busy, but 1 in 5 requests is failing. Lose no more than 1 in 100, and keep the slowest 1 in 100 within 150ms. You have 8 extra slots.',
     presetId: 'sharded-database',
-    startOverrides: { shards: { hotKeyFraction: 0.5 } },
+    startOverrides: { client: { keySkew: 1.7 } },
     loadRps: 400,
     budget: 8,
     allowedNewKinds: ['cache'],
     locks: [
       // What people want to read is not a design decision.
-      { kind: 'shard', field: 'hotKeyFraction' },
+      { kind: 'client', field: 'keySkew' },
       // Re-sharding is a migration, not a setting.
-      { kind: 'shard', field: 'shardCount' },
+      { kind: 'db', field: 'shardCount' },
       { kind: 'cache', field: 'hitRate' },
     ],
     goals: [
@@ -393,13 +401,13 @@ export const CHALLENGES: Challenge[] = [
     brief:
       'Launch night: 1,000 requests a second, and 60 in 100 of the requests that reach the store are about one product. Pages are slow. Behind the scenes, the job queue is thousands deep by the end. Keep the slowest 1 in 100 within 200ms, and lose no more than 1 in 100. Also have 100 jobs or fewer waiting in the queue by the end of the check. You have 6 extra slots.',
     presetId: 'full-stack',
-    startOverrides: { shards: { hotKeyFraction: 0.6 } },
+    startOverrides: { client: { keySkew: 2 } },
     loadRps: 1000,
     budget: 6,
     allowedNewKinds: ['cache'],
     locks: [
-      { kind: 'shard', field: 'hotKeyFraction' },
-      { kind: 'shard', field: 'shardCount' },
+      { kind: 'client', field: 'keySkew' },
+      { kind: 'db', field: 'shardCount' },
       { kind: 'cache', field: 'hitRate' },
       { kind: 'cdn', field: 'hitRate' },
     ],

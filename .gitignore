@@ -36,3 +36,11 @@ extension/*.vsix
 test-results/
 playwright-report/
 learning/dist/
+
+# Local review snapshots and handoff artifacts, never application source.
+.root-review/
+.backend-compat-4246/
+.evaluate-handoff/
+.impeccable/
+.million-rps-handoff/
+.native-runtime-handoff/

@@ -6,6 +6,14 @@ import { sanitizeFaults } from '../../src/sim/faults';
 import { parseChaosConfig } from '../../src/sim/chaos';
 import { MAX_SEED, sanitizeSeed } from '../../src/sim/seed';
 import { defaultConfig } from '../../src/sim/presets';
+import { parseHostControls, validateHostConfig } from '../../src/sim/host-controls';
+import { parseQueueDeliveryRetry } from '../../src/sim/queue-delivery';
+import { validatePostgresConfig } from '../../src/sim/postgres-profile';
+import { parseBandwidthGbps } from '../../src/sim/network';
+import {
+  parsePacketSizeDistribution,
+  parsePayloadCompressionConfig,
+} from '../../src/sim/packet-size';
 import {
   BULKHEAD_MODES,
   TRAFFIC_PATTERNS,
@@ -53,18 +61,32 @@ const COL_GAP = 80;
 const ROW_GAP = 48;
 const MARGIN = 40;
 
-const FIELDS: ReadonlySet<string> = new Set(WIRE_FIELDS);
+const FIELDS: ReadonlySet<string> = new Set([
+  ...WIRE_FIELDS,
+  'hostControls',
+  'deliveryRetry',
+]);
 
 /**
- * Settings whose value is a word rather than a number. Everything else in
- * NodeConfig is numeric, which the wire format already relies on.
+ * Scalar settings whose value is a word rather than a number.
  */
 const WORD_FIELDS: Readonly<Record<string, readonly string[]>> = {
   traffic: TRAFFIC_PATTERNS,
   bulkheadMode: BULKHEAD_MODES,
   cacheReadPolicy: ['legacy', 'cache-aside', 'read-through', 'stale-while-revalidate'],
   cacheWritePolicy: ['write-through', 'write-around', 'write-back'],
+  lbCategory: ['l4', 'l7', 'dns'],
+  lbRoutingMode: ['weighted', 'least-loaded', 'affinity'],
+  metric: ['cpu', 'memory', 'cpu-or-memory'],
 };
+const BOOLEAN_FIELDS: ReadonlySet<string> = new Set([
+  'lbIpFilter',
+  'lbDdosMitigation',
+  'lbHeaderFilter',
+  'lbWafEnabled',
+  'lbRateLimitEnabled',
+  'ddosMitigation',
+]);
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -135,6 +157,7 @@ export function buildTopology(input: unknown): DesignResult {
       );
     }
 
+    const errorsBeforeConfig = errors.length;
     const config = expandConfig(kind as NodeKind, raw.config, name, fail);
     const label =
       typeof raw.label === 'string' && raw.label.trim()
@@ -144,14 +167,20 @@ export function buildTopology(input: unknown): DesignResult {
     const hasX = Number.isFinite(raw.x);
     const hasY = Number.isFinite(raw.y);
     if (hasX && hasY) placed.add(id);
-    nodes.push({
+    const node: SimNode = {
       id,
       kind: kind as NodeKind,
       label,
       x: hasX ? (raw.x as number) : 0,
       y: hasY ? (raw.y as number) : 0,
       config,
-    });
+    };
+    if (
+      errors.length === errorsBeforeConfig &&
+      !isTopology({ nodes: [node], edges: [] })
+    )
+      fail(`${name} (${kind}) has settings that are not valid for this component.`);
+    nodes.push(node);
   });
 
   const edges: SimEdge[] = [];
@@ -214,6 +243,25 @@ export function buildTopology(input: unknown): DesignResult {
     if (typeof raw.latencyMs === 'number' && Number.isFinite(raw.latencyMs)) {
       edge.latencyMs = Math.max(0, raw.latencyMs);
     }
+    if (raw.bandwidthGbps !== undefined) {
+      const bandwidth = parseBandwidthGbps(raw.bandwidthGbps);
+      if (bandwidth === null)
+        return fail(
+          `${where} has invalid bandwidthGbps; use a finite number from 0.001 to 100000.`,
+        );
+      edge.bandwidthGbps = bandwidth;
+    }
+    if (raw.bandwidthRps !== undefined) {
+      if (
+        typeof raw.bandwidthRps !== 'number' ||
+        !Number.isFinite(raw.bandwidthRps) ||
+        raw.bandwidthRps < 0
+      )
+        return fail(
+          `${where} has invalid bandwidthRps; use a finite number, 0 or more.`,
+        );
+      edge.bandwidthRps = raw.bandwidthRps;
+    }
     for (const key of ['responseLatencyMs', 'jitterMs', 'responseLossRate'] as const) {
       const value = raw[key];
       if (value === undefined) continue;
@@ -259,6 +307,18 @@ export function buildTopology(input: unknown): DesignResult {
   const chaos = body.chaos === undefined ? undefined : parseChaosConfig(body.chaos);
   if (chaos === null)
     fail('`chaos` must be a valid version-1 experiment configuration.');
+  const packetSize =
+    body.packetSize === undefined
+      ? undefined
+      : parsePacketSizeDistribution(body.packetSize);
+  if (packetSize === null)
+    fail('`packetSize` must be a valid packet-size distribution.');
+  const payloadCompression =
+    body.payloadCompression === undefined
+      ? undefined
+      : parsePayloadCompressionConfig(body.payloadCompression);
+  if (payloadCompression === null)
+    fail('`payloadCompression` must be a valid payload compression configuration.');
   if (body.seed !== undefined && seed === undefined) {
     fail(
       `\`seed\` is ${JSON.stringify(body.seed)}; use a whole number from 0 to ${MAX_SEED}.`,
@@ -277,6 +337,8 @@ export function buildTopology(input: unknown): DesignResult {
     ...(faults.length > 0 ? { faults } : {}),
     ...(seed !== undefined ? { seed } : {}),
     ...(chaos ? { chaos } : {}),
+    ...(packetSize ? { packetSize } : {}),
+    ...(payloadCompression ? { payloadCompression } : {}),
   };
   // Belt and braces: the same gate the app puts every stored or pasted
   // design through. Anything that passed the checks above and fails here
@@ -316,10 +378,27 @@ function expandConfig(
       );
       continue;
     }
+    if (key === 'hostControls' || key === 'deliveryRetry') {
+      const parsed =
+        key === 'hostControls'
+          ? parseHostControls(value)
+          : parseQueueDeliveryRetry(value);
+      if (!parsed) {
+        fail(`${name}: '${key}' must be a valid version-1 configuration.`);
+        continue;
+      }
+      settable[key] = parsed;
+      continue;
+    }
     const words = WORD_FIELDS[key];
     if (words) {
       if (typeof value !== 'string' || !words.includes(value)) {
         fail(`${name}: '${key}' must be one of ${quoted(words)}.`);
+        continue;
+      }
+    } else if (BOOLEAN_FIELDS.has(key)) {
+      if (typeof value !== 'boolean') {
+        fail(`${name}: '${key}' must be true or false.`);
         continue;
       }
     } else if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
@@ -329,6 +408,14 @@ function expandConfig(
       continue;
     }
     settable[key] = value;
+  }
+  try {
+    validateHostConfig(kind, config);
+    validatePostgresConfig(kind, config);
+  } catch (error) {
+    fail(
+      `${name}: ${error instanceof Error ? error.message : 'Invalid configuration.'}`,
+    );
   }
   return config;
 }

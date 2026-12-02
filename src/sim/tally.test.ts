@@ -171,7 +171,7 @@ describe('the tally', () => {
     expect(engine.readTally()).toBeNull();
   });
 
-  it('counts the requests the engine sheds at its own ceiling', () => {
+  it('does not count simulator memory pressure as application sheds or invented elapsed time', () => {
     // The overload test's design: 50k a second into a queue with no limit
     // reaches the 200k live-request ceiling in about four seconds.
     const client = { ...makeNode('client', 0, 0), id: 'client' };
@@ -195,13 +195,14 @@ describe('the tally', () => {
     const after = engine.snapshot();
     const tally = engine.readTally();
     expect(tally?.arrived).toBe(after.system.totalRequests - totalBefore);
-    // Against the reasons rather than system.totalFailed, which has never
-    // counted a ceiling shed although failuresByReason has.
     expect(tally?.failed).toBe(sumOf(after.failuresByReason) - sumOf(reasonsBefore));
-    expect(tally?.failuresByReason.shed).toBe(
+    expect(tally?.failuresByReason.shed ?? 0).toBe(
       after.failuresByReason.shed - reasonsBefore.shed,
     );
-    expect(tally?.failuresByReason.shed ?? 0).toBeGreaterThan(0);
+    expect(tally?.failuresByReason.shed ?? 0).toBe(0);
+    expect(after.runtime?.modelLimited).toBe(true);
+    expect(after.system.timeMs).toBe(before.system.timeMs);
+    expect(tally?.arrived).toBe(0);
   }, 60000);
 
   it('counts the saves a write-behind cache acknowledges, and the ones that land', () => {

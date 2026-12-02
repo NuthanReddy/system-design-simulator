@@ -38,7 +38,7 @@ const SHEETS = [
   { name: 'Settings', file: './Settings.css', root: '.st-root', card: '.st-card' },
   {
     name: 'Examples and Challenges',
-    file: './Examples.css',
+    file: './PickerDialog.css',
     root: '.ex-root',
     card: '.ex-card',
   },
@@ -86,7 +86,9 @@ describe('the phone layout query', () => {
       expect(css, f).not.toMatch(/@media \(max-width: 720px\) \{/);
       expect(css, f).not.toMatch(/@media \(min-width: 721px\) \{/);
       expect(
-        css.includes(PHONE_MEDIA) || css.includes('(min-width: 721px) and'),
+        css.includes(PHONE_MEDIA) ||
+          css.includes('(min-width: 721px) and') ||
+          css.includes('@media (max-width: 720px), (pointer: coarse) {'),
         f,
       ).toBe(true);
     }

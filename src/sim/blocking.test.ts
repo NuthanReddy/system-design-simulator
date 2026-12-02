@@ -551,6 +551,7 @@ describe('blocking: which kinds hold a slot across a call', () => {
   const EXPECTED: Record<NodeKind, boolean> = {
     client: false,
     lb: false,
+    anycast: false,
     service: true,
     cache: false,
     db: false,

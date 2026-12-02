@@ -8,9 +8,17 @@ import type {
   Topology,
 } from '../sim/types';
 import { heldShare, sourceBacklogs } from '../components/Canvas';
-import { formatCount, formatMs, formatPct, formatRateBare } from '../components/format';
+import {
+  formatCount,
+  formatMs,
+  formatPct,
+  formatRateBare,
+  formatPayloadBytes,
+} from '../components/format';
 import { formatFactor } from '../components/faultWiring';
 import { cacheAdvice } from './cacheAdvice';
+import { normalizePayloadCompression, packetSizeSummary } from '../sim/packet-size';
+import { requestMemoryBytes } from '../sim/memory';
 
 /**
  * "Find the problem": which one part is holding the system back right now,
@@ -34,7 +42,7 @@ import { cacheAdvice } from './cacheAdvice';
 
 export type Verdict =
   /** Something is holding the system back. Drawn on the canvas. */
-  | { kind: 'problem'; nodeId: string; text: string }
+  | { kind: 'problem'; nodeId: string; edgeId?: string; text: string }
   /** Nothing is struggling, but a gate is refusing work as designed. */
   | { kind: 'on-purpose'; nodeId: string; text: string }
   /** Nothing is struggling. `nodeId` is the busiest part, when there is one. */
@@ -98,6 +106,8 @@ export interface Reading {
 
 function fillOf(node: SimNode, s: NodeStats): number {
   const util = clamp01(s.utilization);
+  if (node.kind === 'db' && node.config.databaseSharding === 1)
+    return clamp01(s.maxShardUtilization);
   switch (node.kind) {
     case 'shard':
       return clamp01(s.maxShardUtilization);
@@ -117,6 +127,8 @@ function fillOf(node: SimNode, s: NodeStats): number {
 /** `capacity * instances` for the kinds that count slots, else null. */
 export function slotsOf(node: SimNode, s: NodeStats): number | null {
   if (!COUNTED_SLOTS.has(node.kind)) return null;
+  if (node.kind === 'db' && node.config.databaseSharding === 1)
+    return (node.config.shardCount ?? 4) * (node.config.shardCapacity ?? 4);
   return (
     node.config.capacity *
     Math.max(1, Math.floor(s.instances ?? node.config.instances ?? 1))
@@ -237,6 +249,96 @@ export function findBottleneck(topology: Topology, snapshot: SimSnapshot): Verdi
         nodeId: r.node.id,
         text: faultText(fault, r, topology, byId),
       };
+  }
+
+  const saturatedLink = topology.edges
+    .filter((edge) => edge.bandwidthGbps !== undefined)
+    .map((edge) => ({ edge, stats: snapshot.network?.[edge.id] }))
+    .filter(
+      ({ stats }) =>
+        stats &&
+        ((stats.bandwidthUtil ?? 0) >= FULL ||
+          (stats.bandwidthDropRate ?? 0) > MIN_RATE),
+    )
+    .sort(
+      (a, b) =>
+        (b.stats?.bandwidthDropRate ?? 0) - (a.stats?.bandwidthDropRate ?? 0) ||
+        (b.stats?.bandwidthUtil ?? 0) - (a.stats?.bandwidthUtil ?? 0),
+    )[0];
+  if (saturatedLink?.stats) {
+    const { edge, stats } = saturatedLink;
+    const source = topology.nodes.find((node) => node.id === edge.from);
+    const target = topology.nodes.find((node) => node.id === edge.to);
+    return {
+      kind: 'problem',
+      nodeId: edge.to,
+      edgeId: edge.id,
+      text: `${source?.label ?? edge.from} → ${target?.label ?? edge.to}: link bandwidth saturated. Peak direction ${(stats.throughputGbps ?? 0).toFixed(2)} Gbps / ${edge.bandwidthGbps} Gbps; requests ${(stats.requestGbps ?? 0).toFixed(2)} Gbps, replies ${(stats.responseGbps ?? 0).toFixed(2)} Gbps, ${rate(stats.bandwidthDropRate ?? 0)} bandwidth drops/s. Upgrade the connection or reduce payload sizes; adding compute instances does not increase link bandwidth.`,
+    };
+  }
+  const payloadGuard = readings
+    .filter(
+      ({ node, s }) =>
+        (node.kind === 'service' || node.kind === 'worker') &&
+        node.config.maxDecompressedPayloadMb !== undefined &&
+        (s.payloadTooLargeRate ?? 0) > MIN_RATE,
+    )
+    .sort((a, b) => (b.s.payloadTooLargeRate ?? 0) - (a.s.payloadTooLargeRate ?? 0))[0];
+  if (payloadGuard) {
+    const { node, s } = payloadGuard;
+    return {
+      kind: 'problem',
+      nodeId: node.id,
+      text: `${node.label}: payload size guard active (HTTP 413). ${rate(s.payloadTooLargeRate ?? 0)} requests/s exceeded the ${node.config.maxDecompressedPayloadMb} MiB max decompressed payload limit before heap allocation.`,
+    };
+  }
+  const memoryPressure = readings
+    .filter(
+      ({ node, s }) =>
+        (node.kind === 'service' || node.kind === 'worker') &&
+        node.config.memoryMb !== undefined &&
+        ((s.memoryUtilization ?? 0) >= FULL || (s.oomRate ?? 0) > MIN_RATE),
+    )
+    .sort(
+      (a, b) =>
+        (b.s.oomRate ?? 0) - (a.s.oomRate ?? 0) ||
+        (b.s.memoryUtilization ?? 0) - (a.s.memoryUtilization ?? 0),
+    )[0];
+  if (memoryPressure && memoryPressure.node.config.memoryMb !== undefined) {
+    const { node, s } = memoryPressure;
+    const used = s.memoryUsedPerInstanceMb ?? 0;
+    const limit = memoryPressure.node.config.memoryMb;
+    const instantPct = Math.min(1, used / limit);
+    const compression = normalizePayloadCompression(topology.payloadCompression);
+    let expansion = '';
+    if (
+      compression &&
+      (compression.requestInflationRatio > 1 || compression.responseInflationRatio > 1)
+    ) {
+      const sizes = packetSizeSummary(
+        topology.packetSize ?? {
+          kind: 'fixed',
+          requestBytes: 4096,
+          responseBytes: 16384,
+        },
+      );
+      const wire = sizes.meanRequestBytes + sizes.meanResponseBytes;
+      const decompressed =
+        sizes.meanRequestBytes * compression.requestInflationRatio +
+        sizes.meanResponseBytes * compression.responseInflationRatio;
+      const resident = requestMemoryBytes(
+        node.config,
+        sizes.meanRequestBytes,
+        sizes.meanResponseBytes,
+        compression,
+      );
+      expansion = ` Compression inflation: ${formatPayloadBytes(wire)} wire → ${formatPayloadBytes(decompressed)} decompressed → ${formatPayloadBytes(resident)} resident RAM per request. Stream-parse payloads (lower the parsed working-set multiplier) or set a max decompressed payload guard.`;
+    }
+    return {
+      kind: 'problem',
+      nodeId: node.id,
+      text: `${node.label}: memory bottleneck. ${formatCount(used)} MiB used per instance / ${limit} MiB limit (${formatPct(instantPct)}); ${rate(s.oomRate ?? 0)} out-of-memory (OOM) refusals/s.${expansion} Increase memory, scale instances or enable memory autoscaling, reduce payload working sets, or relieve slow downstream calls that keep buffers resident.`,
+    };
   }
 
   for (const { node, s } of readings) {
@@ -512,15 +614,29 @@ function faultText(
 /* ---------------- small helpers ---------------- */
 
 function gateRefusals(r: Reading): number {
-  if (!GATES.has(r.node.kind)) return 0;
   const s = r.s;
+  const owned = Object.values(s.hostControls ?? {}).reduce(
+    (total, control) =>
+      total +
+      (control?.enabled
+        ? (control.throttledRate ?? 0) +
+          (control.authRejectRate ?? 0) +
+          (control.lowSheddedRate ?? 0) +
+          (control.rejectedRate ?? 0) +
+          (control.highSheddedRate ?? 0) +
+          (control.bulkheadRejectedRate ?? 0)
+        : 0),
+    0,
+  );
+  if (!GATES.has(r.node.kind)) return owned;
   return (
-    (s.throttledRate ?? 0) +
-    (s.authRejectRate ?? 0) +
-    (s.lowSheddedRate ?? 0) +
-    (s.highSheddedRate ?? 0) +
-    (s.rejectedRate ?? 0) +
-    (s.bulkheadRejectedRate ?? 0)
+    owned +
+    ((s.throttledRate ?? 0) +
+      (s.authRejectRate ?? 0) +
+      (s.lowSheddedRate ?? 0) +
+      (s.highSheddedRate ?? 0) +
+      (s.rejectedRate ?? 0) +
+      (s.bulkheadRejectedRate ?? 0))
   );
 }
 

@@ -133,7 +133,7 @@ describe('Share', () => {
     render(vi.fn(ok), false);
     expect(document.querySelector('#sh-title')?.textContent).toBe('Share');
     expect(titles()).toEqual(['This design']);
-    expect(buttons()).toEqual(['Copy link', 'Save to a file']);
+    expect(buttons()).toEqual(['Copy design link', 'Download design file']);
     expect(document.body.textContent).not.toContain('fault');
   });
 
@@ -189,7 +189,7 @@ describe('Share', () => {
     expect(clipboard).toEqual([urlFor('design'), urlFor('run')]);
     // Both fields stay; only the one in the clipboard reads Copied.
     expect(document.querySelectorAll('.sh-url')).toHaveLength(2);
-    expect(copyButton('This design').textContent).toBe('Copy link');
+    expect(copyButton('This design').textContent).toBe('Copy design link');
     expect(copyButton('This exact run').textContent).toBe('Copied');
     // Copying the design again reuses its link: no second store write.
     press(copyButton('This design'));
@@ -210,7 +210,7 @@ describe('Share', () => {
     expect(status()).toBe('no run');
     expect(clipboard).toEqual([]);
     expect(copyButton('This exact run').textContent).toBe('Try again');
-    expect(copyButton('This design').textContent).toBe('Copy link');
+    expect(copyButton('This design').textContent).toBe('Copy design link');
     press(copyButton('This exact run'));
     await settle();
     expect(onBuild.mock.calls.map((c) => c[0])).toEqual(['run', 'run']);
@@ -221,7 +221,7 @@ describe('Share', () => {
     render(vi.fn(ok), false);
     press(copyButton('This design'));
     await settle();
-    expect(copyButton('This design').textContent).toBe('Copy link');
+    expect(copyButton('This design').textContent).toBe('Copy design link');
     expect(status()).toBe('Link ready. Copy it from the field.');
     expect(
       option('This design').querySelector<HTMLInputElement>('.sh-url')?.value,

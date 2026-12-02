@@ -69,6 +69,10 @@ export interface BreakPanelProps {
   onStopWatch?: () => void;
   foldOnStart?: boolean;
   onSheetResize?: (height: number | null, shut: boolean) => void;
+  embedded?: boolean;
+  active?: boolean;
+  onCanvasMode?: (compact: boolean) => void;
+  canvasMode?: boolean;
 }
 
 export interface ReplayWatch {
@@ -258,6 +262,10 @@ export function BreakPanel({
   onStopWatch,
   foldOnStart = false,
   onSheetResize,
+  embedded = false,
+  active = true,
+  onCanvasMode,
+  canvasMode = false,
 }: BreakPanelProps) {
   const headingId = useId();
   const bodyId = useId();
@@ -268,7 +276,7 @@ export function BreakPanel({
   /** Folded to one line while fixing or watching. */
   const [fixing, setFixing] = useState(false);
   const view = search.view;
-  const shut = collapsed;
+  const shut = embedded ? canvasMode : collapsed;
 
   /* Report the sheet's size to the shell, as the brief's panel does. */
   const shutRef = useRef(shut);
@@ -295,15 +303,15 @@ export function BreakPanel({
      to stay on a box, and nothing said the panel had opened. Escape takes
      focus back to the bar's button. */
   useEffect(() => {
-    headingRef.current?.focus({ preventScroll: true });
-  }, []);
+    if (active) headingRef.current?.focus({ preventScroll: true });
+  }, [active]);
 
   /* Focus goes to a verdict's heading as it lands, so a screen reader is
      where the answer is. Keyed on the result object, which is new per run. */
   const result = view.status === 'done' ? view.result : null;
   useEffect(() => {
-    if (result) headingRef.current?.focus();
-  }, [result]);
+    if (result && active) headingRef.current?.focus();
+  }, [result, active]);
 
   /* A new search unfolds the panel again. Adjusted during render, so the
      folded bar is never painted for a frame over a running search. */
@@ -327,37 +335,40 @@ export function BreakPanel({
       : result?.status === 'held'
         ? 'is-passed'
         : '';
+  const Heading = embedded ? 'h3' : 'h2';
 
   return (
     <section
       ref={sectionRef}
-      className={`chal brk ${verdictTone}${shut ? ' is-collapsed' : ''}`}
+      className={`${embedded ? 'brk brk-embedded' : 'chal brk'} ${verdictTone}${shut ? ' is-collapsed' : ''}`}
       role="region"
       aria-labelledby={headingId}
       data-chrome=""
       onKeyDown={onKeyDown}
     >
-      <header className="chal-head">
+      <header className="chal-head" hidden={embedded && shut}>
         <div className="chal-head-text">
           {view.status === 'done' ? (
             <p className="label chal-kicker">Can you break it?</p>
           ) : null}
-          <h2 id={headingId} ref={headingRef} className="chal-name" tabIndex={-1}>
+          <Heading id={headingId} ref={headingRef} className="chal-name" tabIndex={-1}>
             {heading}
-          </h2>
+          </Heading>
         </div>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm btn-icon chal-collapse"
-          aria-expanded={!shut}
-          aria-controls={bodyId}
-          aria-label={shut ? 'Show the panel' : 'Fold the panel'}
-          title={shut ? 'Show the panel' : 'Fold the panel'}
-          onClick={() => setCollapsed((c) => !c)}
-        >
-          <Chevron open={!shut} />
-        </button>
-        <CloseButton onClick={onClose} className="btn-sm" />
+        {!embedded && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm btn-icon chal-collapse"
+            aria-expanded={!shut}
+            aria-controls={bodyId}
+            aria-label={shut ? 'Show the panel' : 'Fold the panel'}
+            title={shut ? 'Show the panel' : 'Fold the panel'}
+            onClick={() => setCollapsed((c) => !c)}
+          >
+            <Chevron open={!shut} />
+          </button>
+        )}
+        {!embedded && <CloseButton onClick={onClose} className="btn-sm" />}
       </header>
 
       <p className="sr-only" role="status">
@@ -372,11 +383,31 @@ export function BreakPanel({
             onStopWatch
               ? () => {
                   setCollapsed(false);
+                  onCanvasMode?.(false);
                   onStopWatch();
                 }
               : undefined
           }
         />
+      ) : null}
+
+      {embedded && fixing && shut && result?.status === 'broke' ? (
+        <div className="brk-fixing chaos-actions">
+          <span className="ins-hint">
+            Edit the canvas, then test those faults again.
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => {
+              setCollapsed(false);
+              onCanvasMode?.(false);
+              search.start();
+            }}
+          >
+            Test the fix
+          </button>
+        </div>
       ) : null}
 
       <div id={bodyId} className="chal-body" hidden={shut}>
@@ -429,12 +460,17 @@ export function BreakPanel({
             onWatch={() => {
               // Folded to the replay's line, so the run can be seen.
               setCollapsed(true);
+              onCanvasMode?.(true);
               onWatch();
             }}
             onReplayLink={onReplayLink}
             onFix={() => {
               if (result?.status === 'broke') search.remember(result.attacks);
               setFixing(true);
+              if (embedded) {
+                setCollapsed(true);
+                onCanvasMode?.(true);
+              }
             }}
           />
         ) : null}
@@ -927,10 +963,10 @@ function Verdict({
       ) : null}
       <div className="chal-actions brk-actions">
         <button type="button" className="btn btn-sm btn-primary" onClick={onWatch}>
-          Watch the replay
+          Watch it break
         </button>
         <button type="button" className="btn btn-sm" onClick={onReplayLink}>
-          Replay link
+          Copy replay link
         </button>
         <button type="button" className="btn btn-sm" onClick={onFix}>
           Try to fix it

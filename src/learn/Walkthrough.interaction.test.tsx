@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import App from '../App';
 import { challengeById } from '../sim/challenges';
 import { TOUR_KEY } from './tourSteps';
+import { getUnifiedCatalog } from './unified-catalog';
 
 /**
  * What the first-time walkthrough of the learning path found, kept fixed:
@@ -31,11 +32,18 @@ class FakePointerEvent extends MouseEvent {
 let container: HTMLDivElement;
 let root: Root;
 
-function mount(): void {
+function mount(openTask = true): void {
+  window.history.replaceState(
+    null,
+    '',
+    '/?activity=simulator&runtimeItem=example:single-server',
+  );
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   act(() => root.render(<App />));
+  const chip = document.querySelector<HTMLElement>('.learn-runtime-host .task-chip');
+  if (chip && openTask) press(chip);
 }
 
 function press(el: Element, pointerType = 'touch'): void {
@@ -57,8 +65,10 @@ function press(el: Element, pointerType = 'touch'): void {
 
 function find(name: string, scope: ParentNode = document): HTMLElement | null {
   return (
-    [...scope.querySelectorAll<HTMLElement>('button')].find(
-      (b) => b.getAttribute('aria-label') === name || b.textContent?.trim() === name,
+    [...scope.querySelectorAll<HTMLElement>('button, a')].find(
+      (b) =>
+        !b.closest('.app[aria-hidden="true"]') &&
+        (b.getAttribute('aria-label') === name || b.textContent?.trim() === name),
     ) ?? null
   );
 }
@@ -71,11 +81,18 @@ function must(name: string, scope: ParentNode = document): HTMLElement {
 
 /** Open the path and press a step's own button. */
 function fromPath(label: string): void {
-  press(must('Menu'));
-  press(must('Learning path'));
-  const d = document.querySelector<HTMLElement>('[aria-labelledby="lp-title"]');
-  if (!d) throw new Error('no learning path dialog');
-  press(must(label, d));
+  press(must('Learn'));
+  press(must('Learning paths'));
+  const title = label.split(', ').slice(1).join(', ');
+  const track = getUnifiedCatalog().find((item) =>
+    item.steps?.some((step) => step.title === title),
+  )!;
+  press(document.querySelector<HTMLElement>(`[data-lesson="${track.id}"]`)!);
+  const step = [
+    ...document.querySelectorAll<HTMLElement>('.root-learn-outline button'),
+  ].find((button) => button.textContent?.endsWith(`: ${title}`));
+  if (!step) throw new Error(`no path step ${title}`);
+  press(step);
   act(() => {
     vi.advanceTimersByTime(400);
   });
@@ -101,7 +118,7 @@ function windowAt(width: number): void {
   );
 }
 
-const body = () => document.querySelector<HTMLElement>('.app-body');
+const body = () => document.querySelector<HTMLElement>('.learn-runtime-host .app-body');
 const railOpen = () => body()?.classList.contains('has-library') ?? false;
 const card = () => document.querySelector<HTMLElement>('.task-card');
 const hold = challengeById('hold-the-line')!;
@@ -157,8 +174,8 @@ describe('on a tablet', () => {
 
   it('leaves the rail alone on a desktop wide enough for both', () => {
     windowAt(1440);
-    mount();
-    expect(card()).not.toBeNull();
+    mount(false);
+    expect(document.querySelector('.learn-runtime-host .task-chip')).not.toBeNull();
     expect(railOpen()).toBe(true);
     fromPath(`Start step 3, ${hold.name}`);
     expect(railOpen()).toBe(true);
@@ -166,22 +183,24 @@ describe('on a tablet', () => {
 });
 
 describe('on a phone', () => {
-  it('opens the folded task from its chip, putting the settings sheet away', () => {
+  it('opens a deliberately folded task without discarding the inspector selection', () => {
     windowAt(390);
     mount();
     expect(card()).not.toBeNull();
-    // The task's own button selects the part, and the settings sheet that
-    // comes up folds the card to its chip.
     press(must('Set it to 200'));
     const node = document.querySelector('[data-hit="node"][data-kind="db"]');
     if (!node) throw new Error('no database on the canvas');
     press(node);
     expect(document.querySelector('.ins')).not.toBeNull();
+    expect(card()).not.toBeNull();
+    press(must('Hide'));
     expect(card()).toBeNull();
     const chip = document.querySelector<HTMLElement>('.task-chip');
     expect(chip?.getAttribute('aria-label')).toMatch(/^Show your task, \d of 3$/);
     press(chip!);
     expect(card()).not.toBeNull();
     expect(document.querySelector('.task-chip')).toBeNull();
+    expect(document.querySelector('.ins')).not.toBeNull();
+    expect(node.getAttribute('aria-pressed')).toBe('true');
   });
 });

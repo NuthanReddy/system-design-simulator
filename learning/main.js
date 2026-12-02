@@ -11,6 +11,7 @@ import { createAudio } from './assets/sound.js';
 import { getPalette } from './assets/palette.js';
 import { createCompete } from './compete/index.js';
 import { metrics } from './core/metrics.js';
+import { integratedLearnTarget } from './core/learn-route.js';
 
 const root = document.documentElement;
 const media = (q) => { try { return globalThis.matchMedia ? matchMedia(q) : null; } catch { return null; } };
@@ -38,6 +39,8 @@ function fatal(msg) {
 }
 
 async function boot() {
+  const learnTarget = integratedLearnTarget(location.href);
+  if (learnTarget) { location.replace(learnTarget); return; }
   const bus = createBus();
   const store = createStore();
   const settings = createSettings(store, bus);
@@ -120,7 +123,7 @@ async function boot() {
   });
   async function playFor(hash, opts) {
     await nextRoute(hash);
-    const c = await shell.whenPlay(opts);
+    const c = await shell.whenPlay({ prepareLesson: true, ...opts });
     if (!c) throw new Error('No workbench on ' + hash);
     await loadPerf();
     return c;

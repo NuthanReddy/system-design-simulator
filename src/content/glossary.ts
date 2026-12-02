@@ -40,6 +40,8 @@ export interface GlossaryEntry {
    * its own and names a real product they may have heard of.
    */
   intro?: KindIntro;
+  /** Official references available from the existing explanation tooltip. */
+  sources?: { label: string; href: string }[];
 }
 
 export interface KindIntro {
@@ -452,8 +454,23 @@ export const GLOSSARY: GlossaryEntry[] = [
       useWhen:
         'You run more than one copy of a server and want them to share the work, or to skip a copy that is down.',
     },
-    aliases: ['lb'],
-    see: ['bottleneck', 'instances'],
+    aliases: ['lb', 'l4', 'l7', 'gslb', 'dns load balancing'],
+    see: ['bottleneck', 'instances', 'anycast'],
+  },
+  {
+    id: 'anycast',
+    term: 'Anycast',
+    short: 'One global IP served by several active edge locations',
+    why: 'Traffic spreads across healthy edge PoPs. After a failure, routing converges and withdraws the failed route; requests can fail during that delay. Edge L3/L4 scrubbing stops Bad IP traffic before origins, but cannot inspect HTTP headers.',
+    category: 'component',
+    aliases: ['bgp', 'pop', 'ddos', 'route withdrawal'],
+    see: ['load-balancer', 'region', 'instances'],
+    intro: {
+      what: 'Shares one network address across active-active edge locations.',
+      example: 'Cloudflare Anycast or Google global edge networking.',
+      useWhen:
+        'You need distributed edge routing, origin protection and automatic route withdrawal. The simulator models convergence delay, not full internet routing tables.',
+    },
   },
   {
     id: 'cache',
@@ -509,6 +526,23 @@ export const GLOSSARY: GlossaryEntry[] = [
     see: ['worker', 'backlog', 'async'],
   },
   {
+    id: 'queue-delivery-retries',
+    term: 'About retries',
+    short: 'N retries means N additional attempts after the first',
+    why: 'In this simulator, N retries allows up to N + 1 total delivery attempts, without adding a caller retry budget. Amazon SQS hides a received message for its visibility timeout; if it is not deleted it can be received again, and an optional dead-letter queue redrive policy uses maxReceiveCount (receive count, not this simulator’s retry count). This relay/retry abstraction is not full SQS: it does not model its visibility timer or automatic exponential backoff.',
+    category: 'component',
+    sources: [
+      {
+        label: 'AWS: SQS visibility timeout',
+        href: 'https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html',
+      },
+      {
+        label: 'AWS: dead-letter queue redrive policy',
+        href: 'https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html#policies-for-dead-letter-queues',
+      },
+    ],
+  },
+  {
     id: 'async',
     term: 'Asynchronous',
     short: 'Answering before the work is finished',
@@ -520,11 +554,11 @@ export const GLOSSARY: GlossaryEntry[] = [
   {
     id: 'worker',
     term: 'Worker',
-    short: 'Processes queued work in the background',
-    why: 'Workers set the drain rate. If they are slower than arrivals, the backlog grows without limit no matter how big the queue is.',
+    short: 'VM-backed worker role, with VM instances',
+    why: 'Workers set the queue drain rate. The VM-backed role is design intent: this engine measures abstract instance concurrency pools, not real VM provisioning or cross-host isolation. Distinct VM-specific versus Pod-specific runtime behavior remains deferred.',
     category: 'component',
     intro: {
-      what: 'A background program that takes jobs off a queue and does them, one after another.',
+      what: 'A VM-backed background worker, with VM instances: abstract concurrency pools. Host runtime behavior remains deferred, including cross-host isolation.',
       example: 'A Celery or Sidekiq worker process.',
       useWhen:
         'Paired with a queue, for slow jobs nobody should wait on, like resizing photos.',
@@ -689,11 +723,11 @@ export const GLOSSARY: GlossaryEntry[] = [
   {
     id: 'service',
     term: 'Service',
-    short: 'A server that handles requests and calls its dependencies',
-    why: 'The ordinary building block of a system. It waits for every dependency it calls before it can answer, so it is only ever as fast as its slowest one.',
+    short: 'Containerized application role, with Pod replicas',
+    why: 'It waits for every dependency it calls before answering. The containerized role is design intent: this engine measures abstract replica concurrency pools, not Kubernetes scheduling, real VM provisioning or cross-host isolation. Distinct Pod-specific versus VM-specific runtime behavior remains deferred.',
     category: 'component',
     intro: {
-      what: 'A program on a server that handles requests, often by calling a database or other services.',
+      what: 'A containerized application, with Pod replicas: abstract concurrency pools. Host runtime behavior remains deferred, including cross-host isolation.',
       example: "The Node.js, Python or Java backend behind an app's API.",
       useWhen:
         'You need code that does the real work of a request: checking a login, building a page, placing an order.',
@@ -1165,6 +1199,14 @@ export const GLOSSARY: GlossaryEntry[] = [
     category: 'capacity',
     aliases: ['hops', 'depth'],
     see: ['graphdb'],
+  },
+  {
+    id: 'vector-query-latency',
+    term: 'Vector query latency',
+    short: 'Mean query service time in ms, not recall accuracy',
+    why: 'The current window averages completed queries, including index-size and recall costs. It excludes queueing and downstream response time. With no completed queries, there is no measurement yet. Recall target is a separate configured accuracy/cost trade-off, not an observed accuracy score.',
+    category: 'capacity',
+    see: ['recall', 'service-time', 'vectordb'],
   },
   {
     id: 'recall',

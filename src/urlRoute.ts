@@ -9,14 +9,14 @@ import { ID_PARAM } from './share/store';
 export const CHALLENGE_PARAM = 'challenge';
 export const EXAMPLE_PARAM = 'example';
 
-/** Catalog navigation never installs a worked design over the current canvas. */
+/** Old catalog links now preselect the Examples picker without installing a graph. */
 export function parseUseCaseRoute(search: string): {
   open: boolean;
   id: string | null;
 } {
   const query = new URLSearchParams(search);
   return {
-    open: query.get('view') === 'use-case-designs',
+    open: ['examples', 'designs', 'use-case-designs'].includes(query.get('view') ?? ''),
     id: query.get('case')?.trim() || null,
   };
 }
@@ -26,8 +26,12 @@ export function buildUseCaseHref(href: string, id: string | null): string {
   if (id === null) {
     url.searchParams.delete('view');
     url.searchParams.delete('case');
+    url.searchParams.delete('starter');
+    url.searchParams.delete('variant');
   } else {
-    url.searchParams.set('view', 'use-case-designs');
+    url.searchParams.delete('starter');
+    url.searchParams.delete('variant');
+    url.searchParams.set('view', 'examples');
     if (id) url.searchParams.set('case', id);
     else url.searchParams.delete('case');
   }

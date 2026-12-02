@@ -78,6 +78,9 @@ export function runDesign(
 }
 
 export const REASON_WORDS: Record<FailureReason, string> = {
+  'payload-too-large': 'exceeded the decompressed payload limit (HTTP 413)',
+  bandwidth: 'exceeded network link bandwidth',
+  oom: 'ran out of component memory',
   error: 'failed on their own (errorRate)',
   shed: 'were turned away by a full queue',
   timeout: 'timed out',

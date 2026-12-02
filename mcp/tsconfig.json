@@ -17,5 +17,12 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "scripts", "widget", "vite.config.ts"]
+  "include": [
+    "src",
+    "scripts",
+    "widget",
+    "vite.config.ts",
+    "../src/learn/native-learning.d.ts",
+    "../src/practice/native-catalog.d.ts"
+  ]
 }

@@ -146,6 +146,7 @@ export function formatRateBare(rps: number | null | undefined): string {
   if (v < 10) return trim(v.toFixed(1));
   if (v < 1000) return `${Math.round(v)}`;
   if (v < 10_000) return `${trim((v / 1000).toFixed(1))}k`;
+  if (v >= 1_000_000) return `${trim((v / 1_000_000).toFixed(1))}M`;
   return `${Math.round(v / 1000)}k`;
 }
 
@@ -302,4 +303,41 @@ export function formatShareDown(fraction: number | null | undefined): string {
   const pct = Math.floor(v * 1000 + 1e-9) / 10;
   if (!Number.isFinite(pct)) return NA;
   return `${trim(pct.toFixed(1))}%`;
+}
+
+export const PAYLOAD_FIELD_LABELS: Record<string, string> = {
+  kind: 'Distribution shape',
+  requestBytes: 'Request size',
+  responseBytes: 'Reply size',
+  minRequestBytes: 'Minimum request',
+  maxRequestBytes: 'Maximum request',
+  minResponseBytes: 'Minimum reply',
+  maxResponseBytes: 'Maximum reply',
+  medianRequestBytes: 'Median request',
+  medianResponseBytes: 'Median reply',
+  sigma: 'Lognormal sigma',
+  smallShare: 'Small packet share',
+  smallRequestBytes: 'Small request',
+  smallResponseBytes: 'Small reply',
+  largeRequestBytes: 'Large request',
+  largeResponseBytes: 'Large reply',
+};
+
+export function formatPayloadBytes(bytes: number): string {
+  if (bytes >= 1024 ** 4) return `${(bytes / 1024 ** 4).toFixed(2)} TiB`;
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GiB`;
+  return bytes >= 1048576
+    ? `${(bytes / 1048576).toFixed(2)} MiB`
+    : `${(bytes / 1024).toFixed(2)} KiB`;
+}
+
+export function memoryUsageFraction(
+  usedPerInstanceMb: number | null | undefined,
+  limitMb: number | null | undefined,
+): number | undefined {
+  const used = finite(usedPerInstanceMb);
+  const limit = finite(limitMb);
+  return used !== null && used >= 0 && limit !== null && limit > 0
+    ? used / limit
+    : undefined;
 }

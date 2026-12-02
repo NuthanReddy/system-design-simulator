@@ -4,18 +4,17 @@ import { h, ico, clear, lessonOf } from './dom.js';
 import { setOverlayHost, toast, clearToasts, closeAllModals } from './overlay.js';
 import { transitionScreen } from './motion.js';
 import { createPersonalDesigns } from '../../core/personal-designs.js';
+import { canonicalNativeHash, nativeInnerRoute, createSimulatorModebar, experimentFromAttempt, nativeFree, rememberNativeWorkspace } from './simulator-workspace.js';
+import { workspaceLinks } from './workspace-navigation.js';
+import { createSimulatorExamples } from './simulator-examples.js';
+import { integratedLearnTarget } from '../../core/learn-route.js';
 
 const TABS = [
-  { id: 'simulator', label: 'Simulator', icon: 'ui.sandbox', href: '../' },
-  { id: 'learn', label: 'Learn', icon: 'ui.learn', href: '#/learn' },
-  { id: 'practice', label: 'Practice', icon: 'ui.practice', href: '#/practice' },
-  { id: 'designs', label: 'Use-case designs', icon: 'ui.editorial', href: '#/designs' },
-  { id: 'challenge', label: 'Challenge', icon: 'ui.challenge', href: '#/challenge' },
-  { id: 'sandbox', label: 'Sandbox', icon: 'ui.sandbox', href: '#/sandbox' },
-  { id: 'guides', label: 'Guides', icon: 'ui.editorial', href: 'guides/' },
+  { id: 'learn', label: 'Learn', icon: 'ui.learn', href: workspaceLinks().learn },
+  { id: 'simulator', label: 'Simulator', icon: 'ui.sandbox', href: workspaceLinks().simulator },
 ];
 
-const LOGO = `<svg viewBox="0 0 32 32" width="36" height="36" aria-hidden="true" focusable="false"><rect x="2" y="2" width="28" height="28" rx="6" fill="#141414"/><path d="M11 14 20 10M11 18l9 4" stroke="#FFF4E0" stroke-width="2"/><circle cx="8.5" cy="16" r="3.5" fill="#FFC93C"/><circle cx="23" cy="8.5" r="3.5" fill="#FF5B3A"/><circle cx="23" cy="23.5" r="3.5" fill="#2D5BFF"/></svg>`;
+const LOGO = `<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="6" fill="#2158b5"/><path d="M8 9h16M8 16h10M8 23h16M22 14v5" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round"/></svg>`;
 
 function parseHash(s) {
   const raw = String(s || '').replace(/^#\/?/, '');
@@ -35,7 +34,7 @@ export function mountShell(rootEl, ctx) {
   const settingsLink = h('a', { class: 'sh-icon-btn', href: '#/settings', 'aria-label': 'Settings', title: 'Settings' }, ico('ui.settings', 20));
   const nav = h('nav', { class: 'sh-nav', 'aria-label': 'Sections' },
     TABS.map((t) => h('a', { class: 'sh-tab', href: t.href, dataset: { tab: t.id } }, ico(t.icon, 20), h('span', { class: 'sh-tab-label', text: t.label }))));
-  const brand = h('a', { class: 'sh-brand', href: '#/', 'aria-label': 'System Design Lab home' }, h('span', { class: 'sh-brand-mark', html: LOGO }), h('span', { class: 'sh-brand-name', text: 'System Design Lab' }));
+  const brand = h('a', { class: 'sh-brand', href: '#/', 'aria-label': 'System Design Simulator home' }, h('span', { class: 'sh-brand-mark', html: LOGO }), h('span', { class: 'sh-brand-name', text: 'System Design Simulator' }));
   // Optional account button; stays empty and hidden when sign-in is not available.
   const accountSlot = h('div', { class: 'sh-account', hidden: true });
   const bar = h('header', { class: 'sh-topbar' }, brand, h('div', { class: 'sh-actions' }, accountSlot, soundBtn, settingsLink));
@@ -44,11 +43,30 @@ export function mountShell(rootEl, ctx) {
   };
   attachAccount();
   const main = h('main', { class: 'sh-main', id: 'sh-main', tabindex: '-1' });
+  const examples = createSimulatorExamples(ctx, () => view?.beforeLeave?.() !== false);
+  nav.addEventListener('click', event => {
+    const link = event.target?.closest?.('a');
+    if (link && !link.getAttribute('href')?.startsWith('#') && view?.beforeLeave?.() === false) event.preventDefault();
+  });
+  ctx.openExamples = selection => examples.open(selection);
+  const modebar = createSimulatorModebar(ctx, {
+    getController: () => view?.play?.controller,
+    beforeLeave: () => view?.beforeLeave?.() !== false,
+    openExamples: () => examples.open(),
+    openExperiment(route, options) {
+      const copy = experimentFromAttempt(ctx, view?.play?.controller, route, options);
+      router.go(nativeFree(copy.id));
+    },
+  });
+  ctx.openNativeExperiment = () => {
+    const copy = experimentFromAttempt(ctx, view?.play?.controller, router.current());
+    router.go(nativeFree(copy.id));
+  };
   const skip = h('a', { class: 'sh-skip', href: '#sh-main', onclick: (e) => { e.preventDefault(); main.focus(); } }, 'Skip to content');
-  const shell = h('div', { class: 'sh-shell' }, skip, bar, nav, main);
+  const shell = h('div', { class: 'sh-shell', 'data-original-chrome': 'true' }, skip, bar, nav, modebar.el, main);
   // The intro is full screen but keeps the section bar on phones, so there is always a way out.
   const setImmersive = (on) => { shell.dataset.immersive = on ? '1' : '0'; overlayEl.dataset.immersive = on ? '1' : '0'; shell.dataset.nav = on && view && view.nav ? '1' : '0'; };
-  main.addEventListener('sh:immersive', () => setImmersive(view && view.immersive));
+  main.addEventListener('sh:immersive', () => { setImmersive(view && view.immersive); modebar.update(router.current()); });
   let attached = false;
   function attach() {
     if (attached) return;
@@ -87,6 +105,8 @@ export function mountShell(rootEl, ctx) {
   let lastKey = null;
   let viewId = null;
   let routeTrail = [];
+  let cachedPractice = null;
+  let shownFull = null;
 
   // Each page's code loads when its route opens. `prep` fetches the one problem or lesson file the page needs.
   const { content } = ctx;
@@ -101,7 +121,7 @@ export function mountShell(rootEl, ctx) {
     intro: () => ({ load: () => import('./lesson-page.js'), prep: () => content.ensureLesson('intro'), make: (m, host, r) => m.renderIntro(host, ctx, r) }),
     learn: (r) => (r.parts[1]
       ? { load: () => import('./lesson-page.js'), prep: () => content.ensureLesson(r.parts[1]), make: (m, host) => m.renderLesson(host, ctx, r) }
-      : { load: () => import('./learn.js'), make: (m, host) => m.renderLearn(host, ctx, r) }),
+      : { load: () => import('./learn.js'), prep: () => content.ensureLessons(), make: (m, host) => m.renderLearn(host, ctx, r) }),
     practice: (r) => (r.parts[1]
       ? { load: () => import('./problem-page.js'), prep: () => content.ensureProblem(r.parts[1]), make: (m, host) => m.renderProblem(host, ctx, r) }
       : { load: () => import('./practice.js'), make: (m, host) => m.renderPractice(host, ctx, r) }),
@@ -111,6 +131,19 @@ export function mountShell(rootEl, ctx) {
     sandbox: (r) => ({ load: () => import('./sandbox.js'), make: (m, host) => m.renderSandbox(host, ctx, r) }),
     designs: (r) => ({ load: () => import('./designs.js'), make: (m, host) => m.renderDesigns(host, ctx, r) }),
     settings: () => ({ load: () => import('./settings.js'), make: (m, host) => ({ destroy: m.renderSettings(host, ctx) }) }),
+  };
+  routes.simulator = r => {
+    const inner = nativeInnerRoute(r);
+    const spec = routes[inner.parts[0]]?.(inner);
+    if (!spec) return undefined;
+    return { ...spec, make(m, host) {
+      const result = spec.make(m, host, inner) || {};
+      if (result.update) {
+        const update = result.update.bind(result);
+        result.update = next => update(nativeInnerRoute(next));
+      }
+      return result;
+    } };
   };
   let seq = 0;
   let pending = Promise.resolve();
@@ -124,6 +157,15 @@ export function mountShell(rootEl, ctx) {
 
   function show(routeIn, opts = {}) {
     const r = typeof routeIn === 'string' ? parseHash(routeIn) : routeIn || router.current();
+    const integratedTarget = integratedLearnTarget(new URL('#' + r.path + '?' + new URLSearchParams(r.query || {}), location.href).href);
+    if (integratedTarget) {
+      if (view?.beforeLeave && !view.beforeLeave()) {
+        router.replace('#' + lastKey.replace(/\?$/, '')); return;
+      }
+      document.documentElement.classList.add('sd-booting'); location.replace(integratedTarget); return;
+    }
+    const canonical = canonicalNativeHash(r, ctx.store);
+    if (canonical) { router.replace(canonical); return; }
     // #/signin is the address of the sign-in panel: the readable pages link to it. It opens the front page and then the panel.
     if (r.parts[0] === 'signin') {
       router.replace('#/');
@@ -139,7 +181,7 @@ export function mountShell(rootEl, ctx) {
     }
     const full = r.path + '?' + new URLSearchParams(r.query || {}).toString();
     if (!opts.force && full === lastKey) return;
-    if (r.parts[0] === 'designs' && viewId?.split('/')[1] !== 'designs' && view?.play?.controller) {
+    if (r.parts[0] === 'simulator' && r.parts[1] === 'designs' && viewId !== '/simulator/designs' && view?.play?.controller) {
       const controller = view.play.controller;
       try {
         createPersonalDesigns().backupWorkspace({
@@ -164,7 +206,11 @@ export function mountShell(rootEl, ctx) {
       main.removeAttribute('aria-busy');
       pending = Promise.resolve();
       view.update(r);
+      shownFull = full;
       setImmersive(view.immersive);
+      modebar.update(r);
+      if (r.parts[0] === 'simulator') rememberNativeWorkspace(ctx.store, r);
+      nav.querySelector('[data-tab="simulator"]').href = workspaceLinks().simulator;
       return;
     }
     const route = routes[r.parts[0] || ''];
@@ -182,21 +228,43 @@ export function mountShell(rootEl, ctx) {
       await transitionScreen(() => {
         if (mine !== seq) return;
         closeAllModals();
-        if (view?.destroy) { try { view.destroy(); } catch { /* optional */ } }
+        const restored = cachedPractice?.full === full ? cachedPractice : null;
+        if (view?.keepForExperiment && r.parts[0] === 'simulator' && r.parts[1] === 'free') {
+          if (cachedPractice) { try { cachedPractice.view.destroy?.(); } catch { /* optional */ } }
+          view.pauseForLeave?.();
+          cachedPractice = { key: viewId, full: shownFull, view, page: main.firstElementChild };
+          cachedPractice.page?.remove();
+        } else if (view?.destroy) { try { view.destroy(); } catch { /* optional */ } }
+        if (!restored && r.parts[0] === 'simulator' && ['practice', 'daily'].includes(r.parts[1]) && cachedPractice) {
+          cachedPractice.view.destroy?.(); cachedPractice = null;
+        }
         view = null; viewId = key;
         if (returning) routeTrail.length = trailIndex + 1;
         else if (routeTrail.at(-1) !== key) routeTrail.push(key);
         clear(main); main.scrollTop = 0; main.removeAttribute('aria-busy');
+        if (['learn', 'intro'].includes(r.parts[0])) shell.dataset.workspace = r.parts[1] || r.parts[0] === 'intro' ? 'lesson' : 'learn';
+        else if (r.parts[0] === 'simulator') shell.dataset.workspace = 'simulator';
+        else delete shell.dataset.workspace;
         const tab = r.parts[0] === 'beat' ? 'challenge' : ['intro', 'drill'].includes(r.parts[0]) ? 'learn' : r.parts[0];
         nav.querySelectorAll('.sh-tab').forEach(a => {
           if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
         });
         // the first view has nothing to slide in from: on the front page it must look exactly like the page that was already there
         const page = h('div', { class: 'sh-view' + (document.documentElement.dataset.transitioning ? ' sh-view--native' : '') + (!previous && !r.parts.length ? ' sh-view--still' : '') }); main.append(page);
-        try { view = error || !spec ? (page.append(notFound(error ? 'This page could not load. Check your connection and try again.' : undefined)), {}) : spec.make(mod, page, r) || {}; }
+        try {
+          if (restored) { page.replaceWith(restored.page); view = restored.view; cachedPractice = null; }
+          else view = error || !spec ? (page.append(notFound(error ? 'This page could not load. Check your connection and try again.' : undefined)), {}) : spec.make(mod, page, r) || {};
+        }
         catch (err) { metrics.reportError(err, 'shell.js'); console.error(err); page.append(notFound('Something went wrong drawing this page.')); view = {}; }
         attach();
+        shownFull = full;
         finish(opts);
+        modebar.update(r);
+        if (r.parts[0] === 'simulator') rememberNativeWorkspace(ctx.store, r);
+        nav.querySelector('[data-tab="simulator"]').href = workspaceLinks().simulator;
+        const mounted = view;
+        mounted.play?.ready?.then(() => { if (mounted === view) modebar.update(router.current()); });
+        if (r.parts[0] === 'simulator' && (r.query.example || r.query.examples === '1')) examples.open({ caseId: r.query.example, variantId: r.query.variant });
       }, { reduced: !previous || ctx.reducedMotion(), direction: returning || depth(previous) > depth(key) ? 'back' : 'forward' });
     })();
   }
@@ -204,7 +272,7 @@ export function mountShell(rootEl, ctx) {
   function finish(opts) {
     const immersive = !!view.immersive;
     setImmersive(immersive);
-    document.title = (view.title ? view.title + ' | ' : '') + 'System Design Lab';
+    document.title = (view.title ? view.title + ' | ' : '') + 'System Design Simulator';
     if (opts.focus !== false && !immersive) main.focus({ preventScroll: true });
   }
 
@@ -252,7 +320,7 @@ export function mountShell(rootEl, ctx) {
         const loading = pending;
         await loading;
         if (loading !== pending) continue;
-        if (prepareLesson) view?.preparePlay?.();
+        if (prepareLesson) { if (view?.preparePlay) view.preparePlay(); else view?.play?.prepare?.(); }
         const play = view?.play;
         const controller = play ? await play.ready : null;
         // Navigation may replace a host while its modules or canvas are loading.
@@ -263,8 +331,10 @@ export function mountShell(rootEl, ctx) {
     hasPlay: () => !!(view && view.play),
     settled: () => pending,
     destroy() {
+      examples.destroy();
       offs.forEach((o) => { try { o(); } catch { /* ignore */ } });
       if (view && view.destroy) { try { view.destroy(); } catch { /* ignore */ } }
+      cachedPractice?.view.destroy?.();
       closeAllModals();
       clear(rootEl);
     },

@@ -36,6 +36,7 @@ export function VendorPanel({ nodeId, kind, config, onChange }: VendorPanelProps
   if (!vendor || !mapping) return null;
 
   const sizes = mapping.sizes ?? [];
+  const partitioned = kind === 'db' && config.databaseSharding === 1;
   const sizeable = isSizedKind(kind) && sizes.length > 0;
 
   return (
@@ -44,7 +45,14 @@ export function VendorPanel({ nodeId, kind, config, onChange }: VendorPanelProps
       <p className="vp-product">{mapping.product}</p>
       {mapping.note && <p className="vp-note">{mapping.note}</p>}
 
-      {sizes.length > 0 && (
+      {partitioned && (
+        <p className="vp-derived">
+          This product mapping is context only. Generic key partitions do not model a
+          distributed version of this product, and product-size presets do not configure
+          their capacity. Use Shards and Slots per shard in Database behavior.
+        </p>
+      )}
+      {sizes.length > 0 && !partitioned && (
         <>
           <label className="vp-field">
             <span className="vp-label">Size</span>
@@ -77,7 +85,6 @@ export function VendorPanel({ nodeId, kind, config, onChange }: VendorPanelProps
                 <option key={s.name} value={s.name}>
                   {s.name}
                   {s.vcpu ? ` · ${s.vcpu} vCPU` : ''} · {s.memory} {s.memoryUnit}
-                  {s.pricePerHour ? ` · $${s.pricePerHour}/h` : ''}
                 </option>
               ))}
             </select>
@@ -86,23 +93,23 @@ export function VendorPanel({ nodeId, kind, config, onChange }: VendorPanelProps
           {sizeable ? (
             <p className="vp-derived">{DERIVED_NOTE}</p>
           ) : (
-            /* A size is shown for its published specs and its price, but
+            /* A size is shown for its published resource specs, but
                nothing about it changes the simulation, and saying so is
                better than letting a reader assume the picker did something. */
             <p className="vp-derived">
-              These sizes are for their published specs and prices. This kind is not
+              These sizes are for their published resource specs. This kind is not
               limited by an instance size, so picking one changes nothing in the
               simulation.
             </p>
           )}
 
           <p className="vp-source">
-            Specs and prices published by {vendor.label}
+            Resource specs published by {vendor.label}
             {vendor.region ? ` for ${vendor.region}` : ''}.{' '}
             <a href={sizes[0]!.source} target="_blank" rel="noreferrer noopener">
               Source
             </a>
-            {sizes[0]!.pricedOn ? `, read ${sizes[0]!.pricedOn}` : ''}.
+            .
           </p>
         </>
       )}

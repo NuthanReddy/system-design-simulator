@@ -1,6 +1,17 @@
+import type { HostControls, HostControlStats } from './host-controls';
+import type { QueueDeliveryRetry } from './queue-delivery';
+import type { SimulationRuntimeStatus } from './traffic-limits';
+import type { PacketSizeDistribution, PayloadCompressionConfig } from './packet-size';
+export type {
+  PacketSizeDistribution,
+  PayloadCompressionConfig,
+  CompressionCodecPreset,
+} from './packet-size';
+
 export type NodeKind =
   | 'client'
   | 'lb'
+  | 'anycast'
   | 'service'
   | 'cache'
   | 'db'
@@ -35,6 +46,34 @@ export type NodeKind =
 
 /** Tunable knobs per node kind. Not every field applies to every kind. */
 export interface NodeConfig {
+  memoryMb?: number;
+  maxDecompressedPayloadMb?: number;
+  baseMemoryMb?: number;
+  memoryWorkingSetMultiplier?: number;
+  memoryPerReqKb?: number;
+  metric?: 'cpu' | 'memory' | 'cpu-or-memory';
+  targetMemoryUtil?: number;
+  /** Omitted category retains the historical load-balancer model. */
+  lbCategory?: 'l4' | 'l7' | 'dns';
+  lbIpFilter?: boolean;
+  lbDdosMitigation?: boolean;
+  lbHeaderFilter?: boolean;
+  lbWafEnabled?: boolean;
+  lbRateLimitEnabled?: boolean;
+  lbRoutingMode?: 'weighted' | 'least-loaded' | 'affinity';
+  /** DNS-category resolver cache TTL, default 30000ms. */
+  dnsTtlMs?: number;
+  /** Anycast admission scrubbing; no Internet AS/path tables are simulated. */
+  ddosMitigation?: boolean;
+  /** Client traffic fractions; omitted is zero. Combined fraction is at most one. */
+  badIpFraction?: number;
+  badHeaderFraction?: number;
+  /** Opt-in PostgreSQL17 heap/B-tree revision1.0: 1 indexed equality, 2 forced scan. */
+  postgresProfile?: import('./postgres-profile').PostgresProfile;
+  /** Explicit opt-in host-owned controls. Omitted preserves legacy components. */
+  hostControls?: HostControls;
+  /** Queue-only opt-in relay/retry delivery using the existing retryqueue kernel. */
+  deliveryRetry?: QueueDeliveryRetry;
   /** Opt-in region identifier, 0..999. Unset means no placement network profile. */
   placementRegion?: number;
   /** Availability-zone identifier within placementRegion, 0..999. Default 0. */
@@ -328,6 +367,8 @@ export interface NodeConfig {
    * each shard is an independent queue-and-servers unit. Floored to >= 1.
    */
   shardCount: number;
+  /** Opt-in generic key-partitioned Database; absent preserves legacy behavior. */
+  databaseSharding?: 0 | 1;
   /**
    * Parallel request slots *per shard*. Total capacity across the node is
    * `shardCount * shardCapacity`, but a single shard can only ever use its
@@ -670,6 +711,8 @@ export interface SimNode {
 }
 
 export interface SimEdge {
+  /** Full-duplex line rate in Gbps; omitted is unlimited. */
+  bandwidthGbps?: number;
   id: string;
   from: string;
   to: string;
@@ -735,6 +778,8 @@ export interface SimEdge {
 }
 
 export interface Topology {
+  payloadCompression?: PayloadCompressionConfig;
+  packetSize?: PacketSizeDistribution;
   nodes: SimNode[];
   edges: SimEdge[];
   /** Versioned, opt-in browser-local chaos experiment configuration; never auto-started on import. */
@@ -768,6 +813,26 @@ export interface Topology {
 
 /** Rolling stats for one node over the last window. */
 export interface NodeStats {
+  normalErrorRate?: number;
+  memoryMb?: number;
+  memoryUsedMb?: number;
+  memoryUsedPerInstanceMb?: number;
+  memoryUtilization?: number;
+  oomRate?: number;
+  payloadTooLargeRate?: number;
+  watchedMetric?: 'cpu' | 'memory' | 'cpu-or-memory';
+  watchedMemoryUtil?: number;
+  memorySetpoint?: number;
+  memoryUnconfigured?: boolean;
+  memoryBaselineLimited?: boolean;
+  filteredRate?: number;
+  forwardedRate?: number;
+  healthyPops?: number;
+  routesTotal?: number;
+  routesActive?: number;
+  routesConverging?: number;
+  postgres?: import('./postgres-profile').PostgresStats;
+  hostControls?: HostControlStats;
   /**
    * Requests currently being served: doing this node's own work. A slot held
    * while waiting on a downstream call is not in it; see waitingOnDownstream.
@@ -1400,6 +1465,8 @@ export interface NodeStats {
 
 /** End-to-end results measured at the client. */
 export interface SystemStats {
+  offeredGbps?: number;
+  servedGbps?: number;
   timeMs: number;
   offeredRps: number;
   goodputRps: number;
@@ -1479,6 +1546,9 @@ export const BULKHEAD_MODES: readonly BulkheadMode[] = ['reject', 'wait'];
 export const DEFAULT_TRAFFIC_PERIOD_S = 60;
 
 export type FailureReason =
+  | 'payload-too-large'
+  | 'bandwidth'
+  | 'oom'
   | 'error'
   | 'shed'
   | 'timeout'
@@ -1513,7 +1583,13 @@ export type FailureReason =
  * lossRate snapshots byte for byte as it did before the reason existed.
  * Read it with `?? 0`.
  */
-export type FailureCounts = Record<Exclude<FailureReason, 'packet-loss'>, number> & {
+export type FailureCounts = Record<
+  Exclude<FailureReason, 'packet-loss' | 'bandwidth' | 'oom' | 'payload-too-large'>,
+  number
+> & {
+  bandwidth?: number;
+  oom?: number;
+  'payload-too-large'?: number;
   'packet-loss'?: number;
 };
 
@@ -1718,6 +1794,8 @@ export interface ActiveFailure {
  * because the injected fault is the more specific truth about that wire.
  */
 export type EdgeState =
+  /** Anycast route removed after the modeled BGP convergence delay. */
+  | 'withdrawn'
   /** Cut by an injected 'partition' failure. Nothing crosses it at all. */
   | 'cut'
   /**
@@ -1736,6 +1814,8 @@ export type EdgeState =
   | 'idle';
 
 export interface SimSnapshot {
+  /** Present after bounded-work yields or simulator memory pressure, not an app fault. */
+  runtime?: SimulationRuntimeStatus;
   system: SystemStats;
   /** The opt-in experiment's actual event/measurement history, separate from manual faults. */
   chaos?: import('./chaos').ChaosReport;
@@ -1753,6 +1833,20 @@ export interface SimSnapshot {
       roundTripMs: number;
       arrivedRps: number;
       answeredRps: number;
+      bandwidthGbps?: number;
+      requestGbps?: number;
+      responseGbps?: number;
+      /** Peak direction, not the sum: links are full duplex. */
+      throughputGbps?: number;
+      bandwidthUtil?: number;
+      txQueueWaitMs?: number;
+      bandwidthDropRate?: number;
+      requestBytesOffered?: number;
+      responseBytesOffered?: number;
+      requestBytesSerialized?: number;
+      responseBytesSerialized?: number;
+      requestBytesAccepted?: number;
+      responseBytesAccepted?: number;
     }
   >;
   /**
@@ -1798,11 +1892,9 @@ export interface SimSnapshot {
    */
   loopStops?: Record<string, number>;
   /**
-   * Requests turned away because the engine already held as many live
-   * requests as it ever will (`MAX_LIVE_REQUESTS`). Each is a 'shed' in
-   * `failuresByReason` and in the totals; this says which of those the
-   * engine itself refused rather than any part of the design. Absent until
-   * one is, for the reason `duplicating` is.
+   * Legacy retained snapshots may contain simulator-ceiling sheds.
+   * New runs stop with runtime.modelLimited instead of booking memory
+   * protection as an application failure.
    */
   ceilingSheds?: number;
   /**
@@ -1889,9 +1981,13 @@ export interface RunTally {
   failuresByReason: Partial<Record<FailureReason, number>>;
   /**
    * End-to-end ms of every success, in the order they finished, measured as
-   * the client measured it. `length === completed`. A copy the caller owns.
+   * the client measured it. `length === completed` unless latencyComplete
+   * is false; beyond bounded recorder capacity these are only an exact
+   * prefix, not a full-window percentile sample. A copy the caller owns.
    */
   latencies: Float64Array;
+  /** False when the exact bounded successful-latency recorder reached its capacity. */
+  latencyComplete?: boolean;
   /**
    * Writes acknowledged inside the window before they were safe: by a
    * write-behind cache, or by a store that answers before its writes reach
@@ -1927,6 +2023,7 @@ export interface RouteTally {
   failuresByReason: Partial<Record<FailureReason, number>>;
   /** End-to-end ms of this client's successes, in the order they finished. */
   latencies: Float64Array;
+  latencyComplete?: boolean;
 }
 
 /**

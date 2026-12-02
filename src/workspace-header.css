@@ -1,0 +1,206 @@
+.app[data-navigation='canvas'] .app-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-rows: auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  top: 0;
+  left: 0;
+  right: 0;
+  overflow: visible;
+  background: var(--surface);
+  border-bottom: var(--bw) solid var(--border);
+}
+.app[data-navigation='canvas'] .app-bar[inert]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--scrim);
+  pointer-events: none;
+}
+.app[data-navigation='canvas'] .app-island-brand {
+  display: flex;
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 44px;
+  box-shadow: none;
+}
+.workspace-context {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  pointer-events: auto;
+}
+.workspace-context-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+  line-height: 1.2;
+}
+.workspace-product {
+  font-weight: var(--fw-med);
+}
+.workspace-mode {
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-return {
+  flex: none;
+  min-height: 44px;
+  gap: 4px;
+  font-size: var(--fs-sm);
+}
+.workspace-return-text {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app[data-navigation='canvas'] .toolbar-stages {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  display: flex;
+  gap: 4px;
+  pointer-events: auto;
+}
+.app[data-navigation='canvas'] .toolbar-stages[hidden] {
+  display: none;
+}
+.app[data-navigation='canvas'] :is(.toolbar-stages, .toolbar-destinations) .btn {
+  min-height: 44px;
+  font-size: 12px;
+  padding: 6px 8px;
+  white-space: nowrap;
+}
+.workspace-header-right {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  pointer-events: auto;
+}
+.workspace-destinations-group {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.app[data-navigation='canvas'] .toolbar-destinations {
+  display: flex;
+  gap: 2px;
+}
+.app[data-navigation='canvas'] .toolbar-destinations a {
+  text-decoration: none;
+}
+.app[data-navigation='canvas'] .workspace-browse {
+  display: none;
+}
+.app[data-navigation='canvas'] .workspace-header-right .app-island-menu {
+  display: flex;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 0 0 6px;
+  border: 0;
+  border-left: var(--bw) solid var(--border);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  gap: 4px;
+}
+.app[data-navigation='canvas'] .app-share-btn:not(.app-chaos-btn) {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+}
+.app[data-navigation='canvas'] .app-menu-btn {
+  width: 44px;
+  height: 44px;
+}
+.app[data-navigation='canvas'] :is(.app-brand, .app-source-link, .app-saved) {
+  display: none;
+}
+.app[data-navigation='canvas'] .primary-evaluate .chal {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+}
+@media (max-width: 1100px) {
+  .app[data-navigation='canvas'] .app-bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .app[data-navigation='canvas'] .workspace-header-right {
+    grid-column: 2;
+    grid-row: 1;
+    gap: 4px;
+  }
+  .app[data-navigation='canvas'] .toolbar-destinations {
+    display: none;
+  }
+  .app[data-navigation='canvas'] .workspace-browse {
+    display: inline-flex;
+    min-height: 44px;
+    padding: 6px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .app[data-navigation='canvas'] .workspace-header-right .app-island-menu {
+    border: 0;
+    padding: 0;
+  }
+  .app[data-navigation='canvas'] .toolbar-stages {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .app[data-navigation='canvas'] .toolbar-stages .btn {
+    width: 100%;
+    white-space: normal;
+    line-height: 1.2;
+    padding: 4px;
+  }
+  .app[data-navigation='canvas'] .app-history {
+    display: none;
+  }
+}
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .app[data-navigation='canvas'] .workspace-context {
+    flex: 1;
+    gap: 2px;
+  }
+  .app[data-navigation='canvas'] .workspace-product {
+    font-size: 12px;
+  }
+  .app[data-navigation='canvas'] .workspace-mode {
+    font-size: 10px;
+  }
+  .app[data-navigation='canvas'] .workspace-return {
+    min-width: 44px;
+    width: 44px;
+    padding: 0;
+  }
+  .workspace-return-text {
+    display: none;
+  }
+  .app[data-navigation='canvas'] .app-share-label {
+    display: none;
+  }
+}

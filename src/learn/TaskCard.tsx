@@ -42,6 +42,19 @@ export interface TaskCardProps {
    */
   takeFocus: boolean;
   onFocusTaken: () => void;
+  onBuild?: () => void;
+  onRun?: () => void;
+  onInspectWorkload?: (keyboard: boolean) => void;
+  onCheck?: () => void;
+  canCheck?: boolean;
+  limitations?: readonly string[];
+  saveError?: string;
+  unmetCondition?: string;
+  decisions?: Record<string, string>;
+  onDecision?: (key: string, value: string) => void;
+  observation?: string;
+  onReturnToLesson?: () => void;
+  onChecklistLayout?: () => void;
 }
 
 /** "Set it to 560", "Select Database": a step's button, or null when it is moot. */
@@ -53,6 +66,10 @@ function actionOf(
 ): (TaskAction & { label: string }) | null {
   const a = step.action;
   if (!a) return null;
+  if (a.kind === 'build') return { ...a, label: 'Open Build' };
+  if (a.kind === 'run') return { ...a, label: 'Run / pause the design' };
+  if (a.kind === 'inspect-workload')
+    return { ...a, label: 'Inspect workload controls' };
   if (a.kind === 'load') {
     const now = snapshot ? probeValue({ of: 'load' }, topology, snapshot) : null;
     return now === a.rps
@@ -87,6 +104,19 @@ export function TaskCard({
   onOpenPath,
   takeFocus,
   onFocusTaken,
+  onBuild,
+  onRun,
+  onInspectWorkload,
+  onCheck,
+  canCheck,
+  limitations,
+  saveError,
+  unmetCondition,
+  decisions,
+  onDecision,
+  observation,
+  onReturnToLesson,
+  onChecklistLayout,
 }: TaskCardProps) {
   const { task } = view;
   const ringRef = useRef<Element | null>(null);
@@ -148,8 +178,11 @@ export function TaskCard({
   const hiddenNow = view.hidden || squeezed;
   useEffect(() => {
     if (!takeFocus) return;
-    (hiddenNow ? chipRef.current : cardRef.current)?.focus({ preventScroll: true });
-    onFocusTaken();
+    const frame = requestAnimationFrame(() => {
+      (hiddenNow ? chipRef.current : cardRef.current)?.focus({ preventScroll: true });
+      onFocusTaken();
+    });
+    return () => cancelAnimationFrame(frame);
   }, [takeFocus, hiddenNow, onFocusTaken]);
   useEffect(
     () => () => {
@@ -192,6 +225,7 @@ export function TaskCard({
       <section
         ref={cardRef}
         className="card-float task-card"
+        data-primary={!!onCheck}
         data-spot-avoid
         aria-labelledby="task-title"
         tabIndex={-1}
@@ -219,8 +253,21 @@ export function TaskCard({
               What you learned
             </h2>
             <p className="task-learned">{task.learned}</p>
+            {observation && (
+              <p className="task-note" role="status">
+                Recorded observation: {observation}
+              </p>
+            )}
             <div className="card-float-actions">
-              {next ? (
+              {onReturnToLesson ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={onReturnToLesson}
+                >
+                  Return to lesson / Continue reading
+                </button>
+              ) : next ? (
                 <button
                   type="button"
                   className="btn btn-sm btn-primary"
@@ -244,6 +291,15 @@ export function TaskCard({
             <h2 id="task-title" className="card-float-title">
               {task.goal}
             </h2>
+            {saveError && <p role="alert">{saveError}</p>}
+            {limitations && (
+              <details className="task-note">
+                <summary>Imported model and grade limits</summary>
+                {limitations.map((note) => (
+                  <p key={note}>{note}</p>
+                ))}
+              </details>
+            )}
             {view.kind === 'stale' ? (
               <>
                 <p className="task-note">
@@ -319,27 +375,101 @@ export function TaskCard({
                             <span className="num">{holdMs / 1000}</span> seconds
                           </span>
                         ) : null}
-                        {state === 'now' && action ? (
-                          <span className="task-act">
+                        {state === 'now' && step.criteria && (
+                          <span className="task-note task-criteria">
+                            Check: {step.criteria}
+                          </span>
+                        )}
+                        {state === 'now' && unmetCondition && (
+                          <span className="task-note" role="status">
+                            {unmetCondition}
+                          </span>
+                        )}
+                        {state === 'now' && step.review && (
+                          <label className="task-review">
+                            Self-review, not simulated proof
+                            <span className="task-note">{step.review.prompt}</span>
+                            <textarea
+                              aria-label="Scenario design decision"
+                              rows={3}
+                              value={decisions?.[step.review.key] ?? ''}
+                              onChange={(event) =>
+                                onDecision?.(step.review!.key, event.target.value)
+                              }
+                            />
+                          </label>
+                        )}
+                        <span className="task-controls">
+                          {state === 'now' && action ? (
+                            <span className="task-act">
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                onClick={(e) => {
+                                  // detail is 0 for a click made with Enter or Space.
+                                  refocusRef.current = e.detail === 0;
+                                  if (action.kind === 'load') onSetLoad(action.rps);
+                                  else if (action.kind === 'build') onBuild?.();
+                                  else if (action.kind === 'run') onRun?.();
+                                  else if (action.kind === 'inspect-workload') {
+                                    refocusRef.current = false;
+                                    onInspectWorkload?.(e.detail === 0);
+                                  } else onSelect(action.node);
+                                }}
+                              >
+                                {action.label}
+                              </button>
+                            </span>
+                          ) : null}
+                          {state === 'now' && onCheck && (
                             <button
                               type="button"
-                              className="btn btn-sm btn-primary"
-                              onClick={(e) => {
-                                // detail is 0 for a click made with Enter or Space.
-                                refocusRef.current = e.detail === 0;
-                                if (action.kind === 'load') onSetLoad(action.rps);
-                                else onSelect(action.node);
+                              className="btn btn-sm"
+                              aria-label={
+                                step.review
+                                  ? 'Save self-review & continue'
+                                  : 'Check task & continue'
+                              }
+                              disabled={!canCheck}
+                              onClick={() => {
+                                refocusRef.current = true;
+                                onCheck();
                               }}
                             >
-                              {action.label}
+                              <span className="task-check-long">
+                                {step.review
+                                  ? 'Save self-review & continue'
+                                  : 'Check task & continue'}
+                              </span>
+                              <span className="task-check-short" aria-hidden="true">
+                                {step.review ? 'Save review' : 'Check & continue'}
+                              </span>
                             </button>
-                          </span>
-                        ) : null}
+                          )}
+                        </span>
+                        {state === 'now' && (observation || action?.kind === 'run') && (
+                          <p className="task-note task-observation" role="status">
+                            {observation || 'No observed samples yet. Run the design to collect evidence.'}
+                          </p>
+                        )}
                       </span>
                     </li>
                   );
                 })}
               </ol>
+            )}
+            {!!onCheck && (
+              <details className="task-checklist" onToggle={onChecklistLayout}>
+                <summary>Read full checklist and criteria</summary>
+                <ol>
+                  {task.steps.map((step, i) => (
+                    <li key={i}>
+                      <p>{step.text}</p>
+                      <p className="task-note">{step.criteria}</p>
+                    </li>
+                  ))}
+                </ol>
+              </details>
             )}
           </>
         )}

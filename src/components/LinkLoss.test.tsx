@@ -174,17 +174,17 @@ describe('packet loss control', () => {
     mount();
     press(hit('node', 'payments'));
     expect(container.textContent).not.toContain('Requests lost on the way');
-    press(hit('edge', 'breaker->payments'));
+    press(hit('edge', 'api->payments'));
     expect(lossSelect().value).toBe(String(DEFAULT_LOSS_RATE));
     expect(container.textContent).toContain('Delivers every request sent across it.');
   });
 
   it('Set loss writes the edge and the engine drops at that rate', () => {
     const engine = mount();
-    press(hit('edge', 'breaker->payments'));
+    press(hit('edge', 'api->payments'));
     choose(lossSelect(), 0.25);
     press(setLoss());
-    expect(lossOn('breaker->payments')).toBe(0.25);
+    expect(lossOn('api->payments')).toBe(0.25);
     expect(container.textContent).toContain(
       'Losing 25% of the requests sent across it.',
     );
@@ -200,12 +200,12 @@ describe('packet loss control', () => {
 
   it('None removes the field, so the design is as it was', () => {
     mount();
-    press(hit('edge', 'breaker->payments'));
+    press(hit('edge', 'api->payments'));
     press(setLoss());
-    expect(lossOn('breaker->payments')).toBe(DEFAULT_LOSS_RATE);
+    expect(lossOn('api->payments')).toBe(DEFAULT_LOSS_RATE);
     choose(lossSelect(), 0);
     press(setLoss());
-    const edge = current.edges.find((e) => e.id === 'breaker->payments');
+    const edge = current.edges.find((e) => e.id === 'api->payments');
     expect(edge && 'lossRate' in edge).toBe(false);
   });
 
@@ -214,11 +214,11 @@ describe('packet loss control', () => {
     if (!preset) throw new Error('circuit-breaker preset missing');
     const topology = structuredClone(preset.topology);
     topology.edges = topology.edges.map((e) =>
-      e.id === 'api->breaker' ? { ...e, lossRate: 0.03 } : e,
+      e.id === 'api->payments' ? { ...e, lossRate: 0.03 } : e,
     );
     const engine = new Engine(topology);
     act(() => root.render(<Harness engine={engine} initial={topology} />));
-    press(hit('edge', 'api->breaker'));
+    press(hit('edge', 'api->payments'));
     expect(lossSelect().value).toBe('0.03');
     expect(setLoss().getAttribute('aria-disabled')).toBe('true');
   });

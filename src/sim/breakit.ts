@@ -10,6 +10,7 @@ import {
 import { isCorrectnessGoal, isRouteGoal } from './challenge';
 import type { Goal } from './challenge';
 import { Engine } from './engine';
+import type { SimulationRuntimeStatus } from './traffic-limits';
 import {
   CORRECTNESS_SETTLE_MS,
   KEPT_UP_FLOOR,
@@ -183,6 +184,7 @@ export const DEFAULT_OPTIONS: BreakOptions = {
 
 /** One seed's run, measured over the window. */
 export interface SeedRun {
+  runtimeLimits?: SimulationRuntimeStatus;
   seed: number;
   arrived: number;
   completed: number;
@@ -437,7 +439,8 @@ export function runLengthMs(goal: Goal): number {
 function* stepTo(engine: Engine, untilMs: number): Generator<void, void, void> {
   let frames = 0;
   while (untilMs - engine.now > 1e-9) {
-    engine.advance(Math.min(BREAK_FRAME_MS, untilMs - engine.now));
+    const progress = engine.advance(Math.min(BREAK_FRAME_MS, untilMs - engine.now));
+    if (progress.status === 'memory-pressure') return;
     if (++frames % SLICE_FRAMES === 0) yield;
   }
 }
@@ -461,7 +464,16 @@ export function* playSeed(
   const tally = engine.readTally();
   // Started above, and nothing here resets the engine.
   if (tally === null) throw new Error('tally missing after a run');
-  return measureSeed(goal, tally, seed, engine.readOpLog());
+  const measured = measureSeed(goal, tally, seed, engine.readOpLog());
+  const runtimeLimits = engine.runtimeStatus();
+  return runtimeLimits.modelLimited
+    ? {
+        ...measured,
+        actual: null,
+        outcome: 'falling-behind',
+        runtimeLimits,
+      }
+    : measured;
 }
 
 /**
@@ -504,10 +516,13 @@ export function measureSeed(
       break;
     case 'p99':
     case 'p95':
-      actual = nearestRank(
-        part.latencies.slice().sort(),
-        goal.metric === 'p99' ? 0.99 : 0.95,
-      );
+      actual =
+        part.latencies.length < part.completed
+          ? null
+          : nearestRank(
+              part.latencies.slice().sort(),
+              goal.metric === 'p99' ? 0.99 : 0.95,
+            );
       break;
     case 'lostWrites':
       actual = tally.writesAcked - tally.writesLanded;
@@ -767,7 +782,11 @@ export function retriesTowardCharges(t: Topology): boolean {
     if (!leads.has(e.to)) return false;
     const from = byId.get(e.from);
     return (
-      from !== undefined && (from.config.retries > 0 || from.kind === 'retryqueue')
+      from !== undefined && (
+        (from.kind !== 'queue' && from.config.retries > 0) || from.kind === 'retryqueue' ||
+        (from.config.deliveryRetry?.enabled && from.config.deliveryRetry.config.retries > 0) ||
+        (from.config.hostControls?.sidecar?.enabled && from.config.hostControls.sidecar.config.retries > 0)
+      )
     );
   });
 }
@@ -807,7 +826,7 @@ export function breakTargets(t: Topology, goal: Goal, opts: BreakOptions): Targe
     if (whole && allowed.has('crash')) kinds.push('crash');
     if (
       allowed.has('crash-instance') &&
-      canCrashOneInstance(n.kind) &&
+      canCrashOneInstance(n.kind, n.config) &&
       (n.config.instances ?? 1) > 1
     ) {
       kinds.push('crash-instance');

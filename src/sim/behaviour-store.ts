@@ -33,6 +33,7 @@ import type { NodeStats } from './types';
 import type { BehaviourCtx, NodeStateLike, ReqLike } from './engine-types';
 import type { AdmitAction, ComponentBehaviour } from './behaviour';
 import { log2, pow } from './fdlibm';
+import { admitPostgres, decoratePostgres, discardPostgres, initPostgres, postgresLoad } from './behaviour-postgres';
 
 /** Keyspace the engine draws request keys from; mirrored here for sizing. */
 const KEYSPACE = 64;
@@ -451,17 +452,30 @@ const db: ComponentBehaviour = {
   creditsJoinCompletion: true,
   hasDisk: true,
 
-  initState: (): DbExt => ({ ...initPool(), writers: 0 }),
+  initState: (state): unknown => state.config.postgresProfile
+    ? initPostgres(state) : ({ ...initPool(), writers: 0 } satisfies DbExt),
 
-  onDiscard: discardPool,
+  onDiscard(ctx,state) {
+    if (state.config.postgresProfile) discardPostgres(ctx,state);
+    else discardPool(ctx,state);
+  },
   onAdmit(ctx, state, req): AdmitAction {
+    if (state.config.postgresProfile) return admitPostgres(ctx,state,req);
     return poolAdmit(ctx, state, req, dbClassify, dbStart, dbDrained);
   },
 
-  onTick: reportPool,
-  load: poolLoad,
+  onTick(ctx,state) {
+    if (state.config.postgresProfile) {
+      ctx.reportOccupancy(state, (state.ext as {busy:number}).busy, ctx.effectiveCapacity(state));
+    } else reportPool(ctx,state);
+  },
+  load: (ctx,state) => state.config.postgresProfile ? postgresLoad(ctx,state) : poolLoad(ctx,state),
 
   decorateStats(ctx, state, stats: NodeStats): void {
+    if (state.config.postgresProfile) {
+      decoratePostgres(ctx,state,stats);
+      return;
+    }
     decoratePool(state, stats);
     const writes = ctx.counterRate(state, 'write');
     stats.readRate = ctx.counterRate(state, 'read');

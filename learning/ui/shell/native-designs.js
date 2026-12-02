@@ -17,11 +17,11 @@ export async function nativeDesignIndex(content) {
 }
 
 export function designHash(entry) {
-  return '#/designs?' + new URLSearchParams({ case: entry.caseId, variant: entry.variantId });
+  return '#/simulator/practice?' + new URLSearchParams({ example: entry.caseId, variant: entry.variantId });
 }
 
 export function copyHash(id) {
-  return '#/designs?' + new URLSearchParams({ copy: id });
+  return '#/simulator/free/' + encodeURIComponent(id);
 }
 
 export function personalProblem(problem) {
@@ -38,10 +38,12 @@ export function operationShare(share) {
   return `${Number((share * 100).toPrecision(6))}%`;
 }
 
-export function applyPersonalContext(problem, fields, catalog) {
+export function applyPersonalContext(problem, fields, catalog, { hideBudget = false } = {}) {
   const input = JSON.parse(fields.context);
   if (!plainObject(input) || !plainObject(input.requirements)) throw new Error('Native context and requirements must be plain objects.');
   const req = input.requirements;
+  if (hideBudget && Object.hasOwn(req, 'budgetPerMonth')) throw new Error('Financial fields are preserved but are not editable in this workspace.');
+  if (hideBudget && input.goal?.metric === 'cost') throw new Error('Financial goals are deferred; edit non-financial goals only.');
   const present = (object, key) => Object.hasOwn(object, key);
   const finite = (value, min, max = Infinity) => Number.isFinite(value) && value >= min && value <= max;
   const request = id => id !== 'attack' && catalog.requestById.has(id);
@@ -50,7 +52,7 @@ export function applyPersonalContext(problem, fields, catalog) {
   const clock = value => typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
   const regions = new Set(catalog.world.regions.map(r => r.id));
   if (!map(req.mix, request) || !Object.values(req.mix).some(value => value > 0) ||
-      !finite(req.peakRps, 0) || fields.budget.trim() === '' || !finite(Number(fields.budget), 0) ||
+      !finite(req.peakRps, 0) || (!hideBudget && (fields.budget.trim() === '' || !finite(Number(fields.budget), 0))) ||
       !finite(req.availability, 0, 1) || !map(req.latencyP99Ms, id => id === 'default' || request(id), true) ||
       (present(req, 'queueDeadlineSec') && !map(req.queueDeadlineSec, request, true)) ||
       (present(req, 'queueLimitMin') && !finite(req.queueLimitMin, Number.MIN_VALUE)) ||
@@ -103,7 +105,7 @@ export function applyPersonalContext(problem, fields, catalog) {
     return Object.fromEntries(Object.entries(value).map(([id, share]) => [id, share / sum]));
   };
   const nextReq = { ...req, mix: normalize(req.mix), userRegions: normalize(req.userRegions ?? { [req.homeRegion || 'us']: 1 }),
-    budgetPerMonth: Number(fields.budget) };
+    ...(hideBudget ? (Object.hasOwn(problem.requirements, 'budgetPerMonth') ? { budgetPerMonth: problem.requirements.budgetPerMonth } : {}) : { budgetPerMonth: Number(fields.budget) }) };
   const nextTraffic = { ...traffic, ...(traffic.sources ? { sources: normalize(traffic.sources) } : {}) };
   const nativeContextKeys = [...new Set([...(Array.isArray(problem.nativeContextKeys) ? problem.nativeContextKeys : []),
     ...Object.keys(input).filter(key => !['requirements', 'traffic', 'events'].includes(key))])];
@@ -111,9 +113,26 @@ export function applyPersonalContext(problem, fields, catalog) {
     ...(nativeContextKeys.length ? { nativeContextKeys } : {}) }));
 }
 
-export function personalContextInput(problem) {
-  return { ...Object.fromEntries((problem.nativeContextKeys || []).map(key => [key, problem[key]])),
-    requirements: problem.requirements, traffic: problem.traffic, events: problem.events };
+export function personalContextInput(problem, { hideBudget = false } = {}) {
+  const input = JSON.parse(JSON.stringify({ ...Object.fromEntries((problem.nativeContextKeys || []).map(key => [key, problem[key]])),
+    requirements: problem.requirements, traffic: problem.traffic, events: problem.events }));
+  if (hideBudget) delete input.requirements.budgetPerMonth;
+  if (hideBudget && input.goal?.metric === 'cost') delete input.goal;
+  return input;
+}
+
+export function personalContextDraft(problem, draft) {
+  const applied = JSON.stringify(personalContextInput(problem, { hideBudget: true }), null, 2);
+  if (!draft) return { text: applied };
+  try {
+    const input = JSON.parse(draft);
+    if (plainObject(input?.requirements)) delete input.requirements.budgetPerMonth;
+    if (input?.goal?.metric === 'cost') delete input.goal;
+    return { text: JSON.stringify(input, null, 2) };
+  } catch {
+    if (!/"budgetPerMonth"\s*:|"metric"\s*:\s*"cost"/.test(draft)) return { text: draft };
+    return { text: applied, notice: 'Your unfinished legacy context is retained in local recovery data. Applied non-financial values are shown because financial controls are deferred.' };
+  }
 }
 
 export function plainObject(value) {

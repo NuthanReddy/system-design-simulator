@@ -74,7 +74,12 @@ const status = () => document.querySelector('.ins-fault-status')?.textContent ??
 const toast = () => document.querySelector('.app-toast')?.textContent ?? '';
 
 function selectService(): void {
+  const close = document.querySelector<HTMLButtonElement>(
+    'button[aria-label="Close Chaos lab"]',
+  );
+  if (close) press(close);
   press(document.querySelector('[data-hit="node"][data-id="mine-svc"]')!);
+  press(must('Open in Chaos lab'));
 }
 
 /** A shortcut, bound by physical key the way the app reads it. */
@@ -144,6 +149,7 @@ describe('a fault control', () => {
     selectService();
     press(must('Crash'));
     // A discrete design edit after the crash.
+    press(must('Close Chaos lab'));
     key('KeyD', { ctrlKey: true });
     expect(document.querySelectorAll('[data-hit="node"]').length).toBe(3);
     press(must('Undo'));
@@ -195,6 +201,7 @@ describe('a fault on a design opened from a share link', () => {
     expect(nodes()).toBe(shared.nodes.length);
 
     press(document.querySelector('[data-hit="node"][data-kind="db"]')!);
+    press(must('Open in Chaos lab'));
     press(must('Crash'));
     press(must('Undo'));
     press(must('Redo'));

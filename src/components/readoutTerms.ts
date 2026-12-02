@@ -59,7 +59,7 @@ const BY_KIND: Partial<Record<NodeKind, Readonly<Record<string, string>>>> = {
   lambda: { cold: 'cold-start', warm: 'cold-start', refused: 'throttled' },
   searchindex: { stale: 'stale-search' },
   graphdb: { query: 'traversal-depth' },
-  vectordb: { query: 'recall' },
+  vectordb: { 'query latency': 'vector-query-latency' },
   ratelimiter: { refused: 'throttled' },
   apigateway: { refused: 'throttled' },
   breaker: { refused: 'rejected' },

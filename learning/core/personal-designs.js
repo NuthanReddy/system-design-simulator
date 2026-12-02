@@ -84,6 +84,25 @@ export function createPersonalDesigns(storage = globalThis.localStorage, makeId 
         return copy;
       });
     },
+    createFromAttempt(graph, problem, origin) {
+      if (!record(graph) || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges) ||
+          !record(problem) || !record(origin) || origin.kind !== 'practice-attempt' ||
+          typeof origin.key !== 'string' || typeof origin.href !== 'string' ||
+          !/^#\/simulator\/(?:practice|daily)(?:\/[a-zA-Z0-9_.%-]+)*(?:\?[^#]*)?$/.test(origin.href) ||
+          /%(?:2f|5c)/i.test(origin.href.split('?')[0])) {
+        throw new Error('Unsupported practice copy or return route; existing work was not replaced.');
+      }
+      return transact(data => {
+        backup(data);
+        const id = makeId();
+        if (!id || data.copies[id]) throw new Error('Personal copy ID collision.');
+        const copy = { id, caseId: problem.id, name: 'Your practice graph', problem: clone(problem),
+          graph: clone(graph), origin: clone(origin), savedAt: Date.now() };
+        data.copies[id] = copy;
+        data.active = id;
+        return copy;
+      });
+    },
     activate(id) {
       return transact(data => {
         if (!data.copies[id]) throw new Error('This personal copy is not on this browser.');
@@ -103,12 +122,17 @@ export function createPersonalDesigns(storage = globalThis.localStorage, makeId 
         return copy;
       });
     },
-    revise(id, graph, problem) {
+    revise(id, graph, problem, { preserveOpaqueFields = false } = {}) {
       return transact(data => {
         if (!data.copies[id]) throw new Error('Personal copy is missing.');
         appendBackup(data, { copy: data.copies[id] });
         Object.assign(data.copies[id], { graph: clone(graph), problem: clone(problem), savedAt: Date.now() });
-        delete data.copies[id].fieldDraft;
+        if (preserveOpaqueFields && data.copies[id].fieldDraft) {
+          const draft = data.copies[id].fieldDraft;
+          const opaque = Object.fromEntries(Object.entries(draft).filter(([key]) => !['brief', 'context'].includes(key)));
+          if (draft.context) opaque.previousContext ||= draft.context;
+          data.copies[id].fieldDraft = opaque;
+        } else delete data.copies[id].fieldDraft;
         return data.copies[id];
       });
     },

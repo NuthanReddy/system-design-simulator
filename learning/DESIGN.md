@@ -1,5 +1,279 @@
 # System Designer
 
+## Unified Learn catalog and native practice boundary
+
+The primary Learn library can now read the real ten ordered learning paths
+(51 steps: 27 measured example tasks, 18 challenges, six incident stories),
+82 native practice briefs, the actual seeded daily challenge, and 40 authored
+diagnostic mechanisms. The existing 41-lesson catalog remains separate in code,
+not duplicated in identity or storage. Incident recovery briefs stay attached
+to their stories rather than appearing twice. No learner prerequisites or
+completion credit are inferred from opening an item.
+
+`src/practice/scenario-catalog.ts` exposes answer-free synchronous metadata,
+selected fixed requirements, read-only legacy progress, and existing opaque
+native attempt records. It creates no attempts and writes no grades. Monetary
+requirements are omitted from presentation, not erased from historical records.
+Stored native attempts contain graphs and stage/history, not resumable engine
+clocks: stored resume starts at clock zero. The primary simulator's measured run,
+its early captures, native flow estimates, and completed native-day grades remain
+distinct evidence domains. Current `native.assessments.v1` goal verdicts take
+precedence over legacy score progress. Legacy scores/stars remain separate
+historical fields; absent checks or unknown policy versions cannot become passes.
+
+Native practice selection opens the genuine fixed brief only; an explicit
+Start native design or Resume action can launch `RootPracticeWorkspace` beneath
+the existing primary toolbar. Its React graph and native knob controls use all
+99 actual native element types and the original connection/coercion rules.
+Run/Pause operates the original native engine through its complete seeded day.
+Evaluate retains that actual day’s graph, goal checks, logical-flow hourly
+timeline and per-type evidence. It never renders the inherited native page,
+converts native types to primary kinds, or substitutes primary-run measurements.
+The existing 41 lessons and primary path/incident/challenge runtimes remain
+separate from this native activity.
+
+Launching or explicitly resuming creates a distinct native working record with
+lineage to an unchanged source attempt, and a native latest-attempt pointer.
+Browsing, cancelled loading and read-only selection create nothing. Same-mounted
+Pause/Resume retains the exact native clock; persisted resumes restore graph and
+history at clock zero, visibly disclosed. Stage browsing cannot reset or grade a
+day. An explicit Revise action starts a fresh native trial while retaining the
+last completed result. Only a complete actual native day records native-goals-v1;
+legacy score progress and primary session/measurement records are not written.
+Save failures and unrenderable/unsupported saved graphs stay explicit.
+
+Daily activities now use the actual `dailyFor` cycle and `applyVariant` event
+changes, in native `challenge` mode with the exact `daily-YYYY-MM-DD` seed.
+They share the native graph/day workspace, not canonical Practice identity:
+dated source records, working branches, latest pointers and official goal keys
+stay separate. The date and its event variation are visible in the fixed brief.
+
+Diagnostic activities run the original `buildPool`/`pickRound` mechanisms in
+Learn under the same toolbar, without a simulator stage or engine. A selected
+mechanism anchors the review alongside actually studied or introductory lessons;
+sets shorter than ten distinct mechanisms are disclosed, never padded with
+duplicates. A committed prediction opens choices, an actual response opens its
+explanation, and one skip defers the question rather than awarding credit.
+Saved partial rounds resume their exact choices/predictions in a separate
+working branch. Only completion merges the original aggregate drill
+best/rounds/days history, preserving unknown fields and earlier days. Stable
+round IDs prevent retry/resume from counting a completed round twice. Neither
+lesson completion nor native/primary scenario grades are written by diagnostics.
+Save failures and unreadable history remain explicit.
+Legacy Practice, daily, and drill hashes forward before native chrome to the
+corresponding primary Learn collection/item with a strict query allowlist.
+The unified discovery and primary action presentation are owned by the primary
+UI integration; the remaining inherited native renderer is not claimed redesigned.
+
+## Active scope: Learn inside the primary simulator
+
+The React `RootLearnWorkspace` is content within the existing root simulator,
+not another app shell, iframe, native page mount, or secondary canvas. It uses
+the incumbent root typography, surface/control/focus tokens, measured toolbar
+clearance, and light/dark colors. A grouped, searchable topic navigator selects
+a named preview; one Start/Resume action opens its actual lesson. Topic arrows
+use one tab stop; narrow layouts can reach the preview without traversing all
+41 rows.
+
+All 41 licensed lessons remain. Reading, numbers, committed predictions,
+quizzes, defense/reveal/self-review, transfer calculations, and model controls
+are React-owned presentations of the existing content and logic. Figure models
+use their pure `initial/update/view` transitions with React controls and measured
+observations, not legacy SVG skins. Quorum observations include per-replica
+versions. Authored demo/intro exercises use an isolated instance of the existing
+lesson engine with explicit Run, insertion, connection, and node-option controls;
+they do not import or overwrite the primary design. Intro tasks check actual
+paths and event/day completion. Skipped demos do not claim passed goals.
+
+Legacy `hotpath.v1.lessons`, `lessonPositions`, and scenario `progress` remain
+compatible. New interaction drafts use `hotpath.v1.rootLearnWork.<id>`. Completion
+requires actual committed/check/reveal interactions; a deep-linked takeaway does
+not fabricate it. Writes reload current legacy scenario progress before merging.
+The full original MIT notice is available within Learn, without depending on an
+external license route.
+
+Canonical root URLs: `?workspace=learn`, preview `topic=<id>`, opened lesson
+`lesson=<id>&step=<zero-based>`, with `q` preserved. Legacy Learn/intro hashes
+forward in the document head before native chrome paints. Static readable lesson
+forwarding/no-JS bodies and physical Guides retirement belong to the generator
+owner. Native Guides navigation and article-return advertising are retired;
+old attempt metadata remains untouched.
+
+Root activity wiring owns the still-mounted primary canvas/engine and exact
+Return URL/focus. This is a source-only integration: production builds, compiled
+first paint, touch layout, and the coordinator's named reviewer acceptance are
+not claimed by these component tests. Native Practice, personal Designs,
+Sandbox, and remaining static/home presentation are inherited surfaces, not a
+claimed whole-site redesign. The records below describe earlier native work;
+their former live Guide-return behavior is superseded by retirement.
+
+## Source-only functional handoff: four-stage native workspace
+
+**Canonical navigation correction:** global Simulator and generic Experiment
+freely target the primary root `?paused=1&workspace=resume`, without preset,
+example, share or native graph conversion parameters. Native attempts are saved
+before leaving. Native-only personal copying remains an explicitly labeled
+separate action; its graph, draft, origin return and repeat-copy identity survive.
+The root consumer owns primary-session restoration and its TTL-zero regression.
+
+The shared standard guided entry now begins with an upfront authored contract,
+including the URL-shortener workload and success criteria. Its workbench is lazy:
+no component library, canvas, HUD, question tally or Numbers gate mounts before
+Design. The public stages are Set requirements → Design → Simulate → Evaluate;
+private lifecycle IDs and existing attempt fields remain compatible. Explicit
+Interview exercises retain their separate teaching interaction.
+
+Guide context accepts only the five matching `*-walkthrough` case pairs. Guide
+alone opens requirements; `stage=design|simulate|evaluate` is presentation-only.
+Return links use the matching guide and current public-stage anchor. No arbitrary
+return URL, automatic run or attempt reset is introduced. Completed native
+evidence is retained before edits/reruns; continuous Sandbox preview is explicitly
+not represented as a completed assessment.
+
+Nonhome boot masks the entire prerendered shell persistently, without a timer
+revealing Home under another route. Actual startup failure presents an explicit
+error; home/no-JavaScript reading remains intact. The boot head sits outside site
+generation markers. Focused source tests and lint pass; this source batch has not
+been compiled or browser-approved. Ports 4173 and 4191 remain pinned. Static
+articles, canonical teaching/scoring, root event-engine implementation and
+license notices are outside this batch; further styling is paused.
+
+## Active implementation scope: original Learn workspace
+
+The current application's Learn route (`learning/#/learn`) now uses an **original
+systems-study workspace**, not the inherited chapter-card gallery. This is a
+bounded first slice, not an entire-site redesign. The existing teaching content,
+41 lessons, attribution and MIT notices remain licensed upstream material.
+
+**Direction implemented:** compact System Design Simulator chrome and a new product
+mark; a searchable topic navigator with grouped lesson rows; one selected,
+named lesson preview showing its actual summary, duration and step outline;
+one Start, Resume or Revisit action naming that lesson. Opening a track only
+browses its rows. There is no ambiguous “Explore deeper lessons” launch.
+Search covers all tracks, titles, summaries and teaching-step text, with matching
+counts, a clear action and an explicit empty state. The preview never advertises
+a generic demo: format labels come from actual step kinds.
+
+**Built tokens and composition:** system UI font; neutral canvas `#f5f6f8`,
+white reading surface, text `#202b3c` / `#465367`, interaction blue `#2158b5`,
+one-pixel separators and 4–6px control corners. Desktop uses a scrollable topic
+rail beside an open reading preview. Mobile puts search and the selected preview
+first, with an explicitly expandable, bounded lesson navigator. No cartoon scene
+tiles, eyebrows, cream/yellow offset-card chrome, neon or decorative architecture
+are part of this new workspace. The existing teaching diagrams remain content.
+This is the shared theme foundation for Learn and Simulator's guided/free modes:
+one typography, spacing, navigation, button/form, focus and
+status vocabulary, not four mode-specific skins. The selected navigation item
+identifies the active mode; Learn's named entry is its primary action. Future
+consumers identify guided scenarios as fixed-goal assessment and Free as editable,
+ungraded experimentation. Goals, observed results and partial evidence remain
+distinct. Shared chrome is adopted; inherited canvas internals are not a claimed
+complete renderer redesign.
+
+**Wayfinding and state:** safe query-string serialization preserves search and
+selection across reloads and history. Lesson links remain `#/learn/<id>`; the
+guided first system remains `#/intro`. Lesson entry records a device-local step
+bookmark through the existing guarded store, independently of completion.
+Browsing does not mark lessons started or completed. Return links restore the
+named selection and search; Resume uses the bookmark. The intro truthfully
+restarts its guided build, rather than promising restoration of a live simulation.
+Bookmarks are UI convenience, not account-synced progress or a new progress
+contract. Existing completion, prediction gates and scoring are unchanged.
+Keyboard users have visible focus, native search/disclosure/links, a preview
+jump, Enter from search and arrow/Home/End movement among visible lesson rows.
+
+### Simulator consolidation: native contract
+
+Simulator is now the single destination for **Practice a scenario** (fixed
+authored workload/goals, native case day and versioned per-goal debrief) and **Experiment
+freely** (editable, ungraded). The bank renders directly; repeat entry resumes
+a validated workspace bookmark rather than requiring another chooser. **Examples**
+is the single picker, not a separate gallery: it reuses the native 82-case /
+93-variant index and the root adapter's actual 27 starters plus one distinct
+event worked example. The three overlapping event references are attached to
+their existing starters, not duplicated. Worked architectures require explicit
+spoiler acknowledgement and only create a new personal Free copy. Daily is nested guided
+practice. There are no competing top-level Practice, Sandbox, Designs or Challenge
+tabs in the application chrome. Learn remains a distinct mode.
+
+Canonical native routes are `#/simulator/practice[/case-id]`,
+`#/simulator/free[/personal-copy-id]`, `#/simulator/practice?example=...` and
+`#/simulator/daily[/date]`. Existing Practice, play, Sandbox (including save slots
+and shared payloads), Designs/copy, Challenge and beat links are aliases. Explicit
+`#/simulator?mode=practice` opens the bank; `mode=experiment` resumes native free
+work. Runtime IDs/scoring implementations remain separate and unchanged. New
+guided attempts use the fixed authored scenario, not the automatic lighter
+first-day warm-up; an existing saved warm-up is retained when restoring its draft.
+
+**Financial scope is deferred.** Active financial controls, prices, cloud quotes
+and financial debriefs are hidden/unmounted, not deleted from stored work or
+source research. Native organized runs explicitly use `native-goals-v1`:
+availability, existing latency checks and existing safety/promise/proof checks,
+excluding cost. A goal-only record goes to `native.assessments.v1`, never the
+legacy 1,000-point progress/competitive score stores. Canonical scorers and
+history remain intact. Missing latency evidence is unavailable, not a zero-ms
+pass. Root resource slots and business duplicate-charge correctness are not
+financial budgets and keep their existing assessment.
+
+The inherited native immediate deck is not fulfillment of primary canvas
+incident/container requirements. Only truthful queued/onset/expiry and
+no-success-latency UX corrections are included here. No proposed native
+incident policy, telemetry model or primary container engine is activated.
+
+**Own practice → free boundary:** the mode action snapshots the current native
+graph exactly (including IDs, edges, positions, knobs and locks), saves the guided
+draft, and makes a browser-local personal copy with `origin.kind =
+"practice-attempt"`. No editorial, correctness answer, authored `expect`, or
+event-engine conversion is imported or revealed. Personal workload/goals and
+graph edits are isolated, and free runs display measurements rather than a
+Practice score; they emit no official attempt/result/score/unlock writes.
+An already linked experiment is resumed without overwriting graph or unapplied
+field edits. Another copy is made only by the explicitly named action. Existing
+atomic local save/backups and storage-refusal guards remain in use.
+Unfinished non-financial JSON stays editable exactly as typed after return/reload.
+Legacy financial drafts remain opaque recovery data; they are not silently
+reactivated as editable budgets. Named worked copies retain their variant identity.
+
+One in-tab guided attempt is retained while visiting its experiment, with the
+native runtime paused and keyboard input disabled while detached. Return restores
+that same attempt without auto-running. Graph, seed, step, revealed questions,
+estimates, prediction and completed results also have a guarded local draft for
+reloads. A running simulator clock/backlog is **not** serialised across reloads;
+the restored graph and answers start in editing with an explicit explanation and
+require a fresh day to be started. This is not a claim of live-run persistence.
+
+**Shared root/native interface:** `ui/shell/workspace-navigation.js` and its `.d.ts`
+export `workspaceLinks(baseHref?)` → `{learn, simulator, practice, experiment,
+designs, guides}` and `rememberWorkspace(mode, relativeHref)` → boolean.
+Modes are `practice` / `experiment`. One local bookmark
+`system-design-simulator.workspace.v1` stores `{version:1, mode, href}`. Only
+allowlisted root/learning relative destinations are accepted; external and
+traversal destinations are rejected. Root free return uses `BASE_URL +
+"?paused=1"` (its autosaved draft), not an old example/share source URL.
+`ui/shell/workspace-theme.css` exposes `--workspace-*` font, surface, text,
+border, interaction, semantic status, radius, gap and control-height tokens and
+the shared `.workspace-modebar`/`.workspace-mode` components. These are one theme,
+not separate engine skins.
+
+**Remaining inherited surfaces:** Home and static reading/gallery routes,
+scenario-bank grouping, native canvas drawing/inspector/HUD internals, native
+graded debrief details, worked reference diagrams, Settings/account panels,
+lesson experiment/prediction/quiz/transfer internals and the intro teaching
+workbench. Their identity/entry/purpose chrome is updated where relevant, but
+their internals are **not** claimed as completely redesigned. Root event-engine
+UI consumption is owned by the integrator; native personal free remains native.
+The following historical document is not a global replacement claim or current
+deployment contract.
+
+**Focused validation:** run `node --test learning/tests/native-designs.mjs
+learning/tests/native-backups.mjs learning/tests/simulator-workspace.mjs
+learning/tests/learn-workspace.mjs` for source contracts. Browser journeys require
+the combined production build and an explicitly supplied `LEARN_BASE` pointing
+to its `/learning/` URL: `learning/tests/learn-workspace-ui.mjs` and
+`learning/tests/simulator-workspace-ui.mjs`. `native-designs-ui.mjs` is a
+compatibility entrypoint for the current Simulator journey, not the removed
+gallery/financial interface or a standalone raw-source server.
+
 **Build the system. Survive the day. See why it held.**
 
 System Designer is a free, open-source browser game where you design real systems, from a URL shortener to a bank ledger to a concert ticket drop, then fast-forward through a traffic day full of viral spikes, outages and retry storms. Every request flows through your design as light you can watch, and a plain-words debrief shows what held, what broke, what it cost per month, and why.

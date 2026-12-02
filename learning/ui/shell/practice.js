@@ -3,10 +3,11 @@ import { completionState } from '../play/completion.js';
 import { h, ico, clear, append, buildHash, groupsOf, groupIdOf, lessonOf, diffBadge, stars, GROUP_ICON, DIFF_ORDER } from './dom.js';
 import { nextProblem } from './home.js';
 import { sceneMarkup } from '../../assets/scenes/index.js';
+import { nativePractice } from './simulator-workspace.js';
 
 const DIFFS = ['Easy', 'Medium', 'Hard'];
 const STATUSES = [['new', 'New'], ['tried', 'Tried'], ['solved', 'Solved']];
-const SORTS = [['suggested', 'Suggested order'], ['difficulty', 'Difficulty'], ['title', 'Title'], ['score', 'Best score']];
+const SORTS = [['suggested', 'Suggested order'], ['difficulty', 'Difficulty'], ['title', 'Title'], ['score', 'Legacy best score']];
 
 // Named study paths: each is a filter on what a problem teaches, so new problems join them on their own.
 const SETS = [
@@ -62,7 +63,8 @@ export function renderPractice(host, ctx, route) {
 
   // A passed warm-up is not a saved score, but it marks the problem as tried.
   const warmed = (p) => { try { return !!(ctx.store?.get('warmups', {}) || {})[p.id] && !ctx.progress.get(p.id); } catch { return false; } };
-  const statusOf = (p) => { const r = ctx.progress.get(p.id); return !r ? (warmed(p) ? 'tried' : 'new') : r.solvedAt ? 'solved' : 'tried'; };
+  const assessmentOf = p => (ctx.store.get('native.assessments.v1', {}) || {})[`practice:${p.id}:practice`];
+  const statusOf = (p) => { const assessment = assessmentOf(p); if (assessment) return assessment.last?.verdict === 'met' ? 'solved' : 'tried'; const r = ctx.progress.get(p.id); return !r ? (warmed(p) ? 'tried' : 'new') : r.solvedAt ? 'solved' : 'tried'; };
 
   function matches(p) {
     if (st.d.size && !st.d.has(p.difficulty)) return false;
@@ -158,14 +160,16 @@ export function renderPractice(host, ctx, route) {
 
   function card(p) {
     const r = ctx.progress.get(p.id);
+    const assessment = assessmentOf(p);
     const status = statusOf(p);
-    return h('li', null, h('a', { class: 'sh-card sh-card--link sh-prob', href: '#/practice/' + p.id, dataset: { status, diff: p.difficulty } },
+    return h('li', null, h('a', { class: 'sh-card sh-card--link sh-prob', href: nativePractice(p.id), dataset: { status, diff: p.difficulty } },
       h('span', { class: 'sh-prob-top' }, diffBadge(p.difficulty),
-        status === 'solved' ? h('span', { class: 'sh-prob-state is-ok' }, ico('ui.check', 14), completionState(p, {}, null, r).label) : status === 'tried' ? h('span', { class: 'sh-prob-state' + (warmed(p) ? ' is-ok' : '') }, warmed(p) ? ico('ui.check', 14) : null, warmed(p) ? 'Warm-up passed' : 'Tried') : null),
+        assessment ? h('span', { class: 'sh-prob-state' + (assessment.last?.verdict === 'met' ? ' is-ok' : ''), text: `Goals ${assessment.last?.verdict || 'checked'} · v1` })
+          : status === 'solved' ? h('span', { class: 'sh-prob-state is-ok' }, ico('ui.check', 14), completionState(p, {}, null, r).label) : status === 'tried' ? h('span', { class: 'sh-prob-state' + (warmed(p) ? ' is-ok' : '') }, warmed(p) ? ico('ui.check', 14) : null, warmed(p) ? 'Warm-up passed' : 'Tried') : null),
       h('span', { class: 'sh-prob-title', text: p.title }),
       h('span', { class: 'sh-prob-like', text: p.like || '' }),
       h('span', { class: 'sh-prob-tags' }, (p.concepts || []).slice(0, 3).map((c) => h('span', { class: 'sh-tag', text: conceptName(c) }))),
-      h('span', { class: 'sh-prob-foot' }, stars(r?.stars || 0), r ? h('span', { class: 'sh-prob-score' }, h('span', { class: 'sh-num', text: String(r.bestScore) }), ' / 1000') : h('span', { class: 'sh-muted', text: warmed(p) ? 'Now play the real day' : 'Not tried' }))));
+      h('span', { class: 'sh-prob-foot' }, stars(r?.stars || 0), r?.bestScore != null ? h('span', { class: 'sh-prob-score' }, 'Legacy ', h('span', { class: 'sh-num', text: String(r.bestScore) }), ' / 1000') : h('span', { class: 'sh-muted', text: assessment ? `${assessment.attempts} goal trial${assessment.attempts === 1 ? '' : 's'}` : warmed(p) ? 'Now play the real day' : 'Not tried' }))));
   }
 
   function renderResults() {
@@ -246,11 +250,10 @@ export function renderPractice(host, ctx, route) {
 
   const head = h('header', { class: 'sh-page-head' },
     h('div', null,
-      h('p', { class: 'sh-eyebrow', text: 'Practice' }),
-      h('h1', { class: 'sh-h1', text: 'Problem bank' }),
+      h('h1', { class: 'sh-h1', text: 'Practice a scenario' }),
       h('p', { class: 'sh-lead sh-lead--sm', text: 'Pick a problem, build your design, then survive a full day of traffic.' })),
     h('div', { class: 'sh-progress-pill', role: 'img', 'aria-label': `${stats.solved} of ${problems.length} solved, ${stats.stars} stars` },
-      h('span', { class: 'sh-progress-num', text: `${stats.solved}/${problems.length}` }), h('span', { text: 'solved' }), h('span', { class: 'sh-progress-stars' }, ico('ui.star', 14), String(stats.stars))));
+      h('span', { class: 'sh-progress-num', text: `${stats.solved}/${problems.length}` }), h('span', { text: 'legacy solved' }), h('span', { class: 'sh-progress-stars' }, ico('ui.star', 14), String(stats.stars))));
 
   // Random: a problem from what the filters show, preferring ones not yet solved.
   const randomBtn = h('button', { type: 'button', class: 'sh-btn', 'aria-label': 'Open a random problem from this list', onclick: () => {
@@ -259,7 +262,7 @@ export function renderPractice(host, ctx, route) {
     const fresh = pool.filter((p) => statusOf(p) !== 'solved');
     const from = fresh.length ? fresh : pool;
     const pick = from[Math.floor(Math.random() * from.length)];
-    location.hash = '#/practice/' + pick.id;
+    location.hash = nativePractice(pick.id);
   } }, ico('ui.restart', 16), 'Random');
   const tools = h('div', { class: 'sh-tools' },
     h('label', { class: 'sh-search' }, ico('ui.search', 18), search),
@@ -269,7 +272,7 @@ export function renderPractice(host, ctx, route) {
   renderAll();
 
   return {
-    title: 'Practice',
+    title: 'Simulator · Practice a scenario',
     update(r) {
       const next = parseState(r.query);
       const ser = JSON.stringify(toQuery(next));

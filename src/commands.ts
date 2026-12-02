@@ -10,6 +10,7 @@
  * ------------------------------------------------------------------ */
 
 export type CommandGroup =
+  | 'Destinations'
   | 'Run'
   | 'Faults'
   | 'Add'

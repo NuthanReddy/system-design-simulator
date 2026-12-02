@@ -18,6 +18,5 @@ export const interviewTopics = [
 export const readingLinks = [
   ['problems/', 'Browse system design practice problems'],
   ['learn/', 'Read the system design lessons'],
-  ['guides/', 'Follow system design walkthroughs'],
   ...interviewTopics.map(([id, title]) => [`interview/${id}/`, title])
 ];

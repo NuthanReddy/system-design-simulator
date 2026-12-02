@@ -5,7 +5,7 @@ import type {
   ReqLike,
   StoreVersion,
 } from './engine-types';
-import type { NodeConfig, SimEdge } from './types';
+import type { NodeConfig, SimEdge, Topology } from './types';
 
 interface Entry {
   value: StoreVersion;
@@ -33,12 +33,16 @@ const nonnegative = (value: number | undefined, fallback: number) =>
 const memory = (state: NodeStateLike) => state.ext as CacheState;
 const writePolicy = (state: NodeStateLike) =>
   state.config.cacheWritePolicy ?? 'write-through';
-const ttl = (state: NodeStateLike) => nonnegative(state.config.cacheTtlMs, 5000);
-const isDatabase = (ctx: BehaviourCtx, edge: SimEdge) =>
+export const DEFAULT_CACHE_TTL_MS = 5000;
+export const effectiveCacheTtlMs = (config: NodeConfig) =>
+  nonnegative(config.cacheTtlMs, DEFAULT_CACHE_TTL_MS);
+const ttl = (state: NodeStateLike) => effectiveCacheTtlMs(state.config);
+type OriginContext = Pick<BehaviourCtx, 'nodeState'>;
+const isDatabase = (ctx: OriginContext, edge: SimEdge) =>
   ctx.nodeState(edge.to)?.kind === 'db';
 
 function originEdge(
-  ctx: BehaviourCtx,
+  ctx: OriginContext,
   state: NodeStateLike,
   req?: ReqLike,
   owner?: NodeStateLike,
@@ -74,6 +78,38 @@ function originEdge(
   }
   if (own.length === 1) return own[0];
   return undefined;
+}
+
+export interface CacheOriginInfo {
+  names: readonly string[];
+  eligible: number;
+  unavailable: number;
+}
+
+/** Read-only topology eligibility, not a cache request or a runtime observation. */
+export function inspectCacheOrigin(
+  ctx: OriginContext,
+  topology: Pick<Topology, 'nodes'>,
+  id: string,
+): CacheOriginInfo | undefined {
+  const state = ctx.nodeState(id);
+  if (!state || state.kind !== 'cache' || !enabled(state.config)) return undefined;
+  const parents = topology.nodes.flatMap((node) => {
+    const parent = ctx.nodeState(node.id);
+    return parent?.out.some((edge) => edge.to === id) ? [parent] : [];
+  });
+  const routes = parents.length
+    ? parents.map((parent) => originEdge(ctx, state, undefined, parent))
+    : [originEdge(ctx, state)];
+  const origins = [...new Set(routes.flatMap((edge) => (edge ? [edge.to] : [])))];
+  const eligible = routes.filter((edge) => edge !== undefined).length;
+  return {
+    names: origins.map(
+      (origin) => topology.nodes.find((node) => node.id === origin)?.label ?? origin,
+    ),
+    eligible,
+    unavailable: routes.length - eligible,
+  };
 }
 
 /** A managed cache owns its database branch; unrelated dependencies still fan out. */

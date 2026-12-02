@@ -1,0 +1,157 @@
+.ex-root {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-5);
+}
+.ex-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  animation: ex-scrim-in var(--dur-slow) var(--ease-out);
+}
+.ex-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  width: min(980px, 100%);
+  max-height: min(720px, 100%);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--sp-5);
+  background: var(--surface);
+  border: var(--bw) solid var(--border-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg);
+  outline: none;
+  animation: ex-card-in var(--dur-slow) var(--ease-out);
+}
+.ex-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: start;
+  gap: var(--sp-2);
+  flex: none;
+  margin: calc(var(--sp-5) * -1) calc(var(--sp-5) * -1) 0;
+  padding: var(--sp-3) var(--sp-5);
+  border-bottom: var(--bw) solid var(--border);
+}
+.ex-head .picker-close {
+  grid-column: 2;
+  grid-row: 1;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+}
+.ex-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: var(--sp-2);
+}
+.ex-title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-med);
+  line-height: var(--lh-num);
+  letter-spacing: var(--tr-lg);
+  color: var(--text);
+}
+.ex-sub {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-dim);
+}
+.ex-search {
+  flex: none;
+  min-width: 0;
+}
+.ex-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  overscroll-behavior: contain;
+}
+.ex-scroll > * {
+  flex: none;
+}
+.ex-root.is-closing .ex-card {
+  animation: ex-card-out var(--dur-base) var(--ease) forwards;
+}
+.ex-root.is-closing .ex-scrim {
+  animation: ex-scrim-out var(--dur-base) var(--ease) forwards;
+}
+@keyframes ex-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes ex-card-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes ex-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ex-scrim-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .ex-root {
+    place-items: end stretch;
+    padding: 0;
+  }
+  .ex-card {
+    width: 100%;
+    max-height: calc(100dvh - max(var(--sp-7), env(safe-area-inset-top, 0px)));
+    padding: var(--sp-3);
+    padding-bottom: calc(var(--sp-3) + env(safe-area-inset-bottom, 0px));
+    border-bottom: 0;
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    animation: app-sheet-in var(--dur-base) var(--ease-out);
+  }
+  .ex-head {
+    margin: calc(var(--sp-3) * -1) calc(var(--sp-3) * -1) 0;
+    padding: var(--sp-3);
+  }
+  .ex-root.is-closing .ex-card {
+    animation: app-sheet-out var(--dur-base) var(--ease) forwards;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ex-card,
+  .ex-scrim,
+  .ex-root.is-closing .ex-card,
+  .ex-root.is-closing .ex-scrim {
+    animation-duration: 0.01ms;
+  }
+}

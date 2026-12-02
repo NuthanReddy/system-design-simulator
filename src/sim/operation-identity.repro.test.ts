@@ -142,7 +142,7 @@ function run(t: Topology, seed = 7) {
   };
 }
 
-describe('M-01 deterministic operation identity reproduction (not a fix)', () => {
+describe('M-01 operation identity: replica regression and remaining characterization', () => {
   const kinds = ['replica', 'searchindex', 'timeseriesdb'] as const;
   const cases = kinds.flatMap((kind) => [0, 1].map((read) => ({ kind, read })));
 
@@ -166,7 +166,7 @@ describe('M-01 deterministic operation identity reproduction (not a fix)', () =>
       for (const c of result.classifications) {
         expect(c).toEqual({
           node: 'target',
-          local: !write,
+          local: kind === 'replica' ? write : !write,
           preserved: write,
           locked: true,
         });
@@ -174,18 +174,12 @@ describe('M-01 deterministic operation identity reproduction (not a fix)', () =>
       expect(result.failed).toBe(0);
 
       if (kind === 'replica') {
-        // Identity-consistent expectation: all 17 complete and both pools drain.
-        // Actual: admission takes one pool; completion releases the OTHER pool.
-        // freshReads=0 excludes intentional freshness fallback to the primary.
-        const completed = write ? 8 : 4;
-        expect(result.completed).toBe(completed);
-        expect(result.dbCompleted).toBe(completed);
-        expect(result.queued).toBe(17 - completed);
-        expect(result.readBusy).toBe(write ? 8 : 0);
-        expect(result.writeBusy).toBe(write ? 0 : 4);
-        expect(result.counters).toEqual(
-          write ? { freshRead: 8 } : { freshRead: 4, primaryRead: 4 },
-        );
+        expect(result.completed).toBe(17);
+        expect(result.dbCompleted).toBe(17);
+        expect(result.queued).toBe(0);
+        expect(result.readBusy).toBe(0);
+        expect(result.writeBusy).toBe(0);
+        expect(result.counters).toEqual(write ? {} : { freshRead: 17 });
       } else {
         expect(result.completed).toBe(17);
         expect(result.queued).toBe(0);
@@ -322,19 +316,19 @@ describe('M-01 deterministic operation identity reproduction (not a fix)', () =>
         ),
       );
       expect(result.ingress).toHaveLength(17);
-      expect(result.classifications.map((c) => Number(c.local)).join('')).toBe(
-        '11100001100100111',
-      );
-      expect(
-        result.classifications.filter((c) => c.local !== c.preserved),
-      ).toHaveLength(6);
+      if (kind === 'replica') {
+        expect(result.classifications.every((c) => c.local === c.preserved)).toBe(true);
+      } else {
+        expect(result.classifications.map((c) => Number(c.local)).join('')).toBe(
+          '11100001100100111',
+        );
+        expect(result.classifications.filter((c) => c.local !== c.preserved)).toHaveLength(6);
+      }
       expect(result.completed).toBe(17);
       if (kind === 'replica') {
-        // Even when completion counts look healthy, the pools retain phantom
-        // occupants after the 1000ms drain: expected 0/0, actual 2/1.
-        expect(result.readBusy).toBe(2);
-        expect(result.writeBusy).toBe(1);
-        expect(result.counters).toEqual({ freshRead: 11, primaryRead: 3 });
+        expect(result.readBusy).toBe(0);
+        expect(result.writeBusy).toBe(0);
+        expect(result.counters).toEqual({ freshRead: result.ingress.filter((write) => !write).length });
       }
     },
   );

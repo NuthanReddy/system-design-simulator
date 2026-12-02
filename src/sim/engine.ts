@@ -4,6 +4,7 @@ import {
   flushesLater,
   type ComponentBehaviour,
 } from './behaviour';
+import { resyncAutoscalerTarget } from './behaviour-control';
 import type {
   BehaviourCtx,
   NodeStateLike,
@@ -12,6 +13,12 @@ import type {
 } from './engine-types';
 import { UnflushedWrites } from './durability';
 import {
+  compilePostgresOperations,
+  PostgresConfigError,
+  validatePostgresConfig,
+} from './postgres-profile';
+import type { OperationModel } from './operation-model';
+import {
   planChaos,
   type ChaosConfig,
   type ChaosEvent,
@@ -19,13 +26,52 @@ import {
   type ChaosReport,
 } from './chaos';
 import { MinHeap, type Timed } from './heap';
-import { crossingDelay, linkProfile } from './network';
+import {
+  crossingDelay,
+  linkProfile,
+  LinkSerializer,
+  validateBandwidthEdges,
+} from './network';
+import {
+  DEFAULT_PACKET_SIZE,
+  parsePacketSizeDistribution,
+  samplePacketSize,
+  type PacketSizeDistribution,
+  type PayloadCompressionConfig,
+  parsePayloadCompressionConfig,
+  normalizePayloadCompression,
+  decompressedPayloadBytes,
+  codecCpuMs,
+} from './packet-size';
+import { memoryBaselineMb, requestMemoryBytes } from './memory';
 import { OpLogRecorder, type OpLog, type OpLogOptions } from './oplog';
 import { cos, exp, pow } from './fdlibm';
 import { sanitizeFaults } from './faults';
 import { effectiveKeySkew, KEYSPACE, keyForDraw } from './keys';
 import { Rng } from './random';
+import { RunMeasurementCapture } from './run-measurement';
+import type { AdvanceProgress, SimulationRuntimeStatus } from './traffic-limits';
+import { MAX_RECORDED_LATENCIES } from './traffic-limits';
+import { applyQueueDeliveryConfig, queueBehaviourKind } from './queue-delivery';
+import {
+  HostControlRuntime,
+  cloneNodeConfig,
+  hostNetworkConfig,
+  validateHostConfig,
+} from './host-controls';
 import { DEFAULT_SEED, sanitizeSeed } from './seed';
+import {
+  OfferedTrafficClock,
+  parseRunTrafficSpec,
+  parseTrafficSurgeInput,
+  trafficTarget,
+  trafficTargetVolume,
+  type RunTrafficSpec,
+  type TrafficManualSurgeEntry,
+  type TrafficRunSummary,
+  type TrafficSurgeAck,
+  type TrafficSurgeInput,
+} from './traffic-profile';
 import {
   EDGE_OUTCOME_SLOTS,
   EO_CUT,
@@ -80,6 +126,8 @@ import type {
 const MAX_DELTA_MS = 100;
 /** Hard ceiling on events processed per advance() call. */
 const MAX_EVENTS_PER_ADVANCE = 60000;
+const HIGH_DEMAND_EVENTS_PER_ADVANCE = 4096;
+const HIGH_DEMAND_RPS = 100000;
 /** How long a 'restart' with no `downMs` of its own stays down. */
 export const RESTART_DOWN_MS = 2000;
 /** How long a 'pause' with no `pauseMs` of its own lasts. */
@@ -138,6 +186,8 @@ const HISTORY_MAX = 240;
 const RETRY_BASE_BACKOFF_MS = 25;
 /** Guard so a runaway topology cannot allocate unbounded requests. */
 export const MAX_LIVE_REQUESTS = 200000;
+// Stop before the allocation ceiling, leaving room for one bounded fan-out/batch.
+const MEMORY_PRESSURE_REQUESTS = MAX_LIVE_REQUESTS - 12000;
 /**
  * Shared empty vector for every kind that is not partitioned. snapshot() runs
  * at 10Hz over every node; handing them all one frozen array avoids an
@@ -175,6 +225,9 @@ const EV_HERD = 11;
 const EV_HERD_CALLER = 12;
 const EV_NETWORK_ANSWER = 13;
 const EV_CHAOS = 14;
+const EV_OFFERED_TRAFFIC = 15;
+const EV_HOST_DEPENDENCY_READY = 16;
+const EV_BANDWIDTH_DONE = 17;
 
 interface Ev extends Timed {
   time: number;
@@ -206,6 +259,15 @@ interface LoopBudget {
 }
 
 interface Req {
+  attackTracking?: { blocked: boolean; leaked: boolean };
+  payloadCompression?: PayloadCompressionConfig;
+  pullingAt?: NodeState;
+  bufferSourceId?: string;
+  requestBytes?: number;
+  responseBytes?: number;
+  memAt?: NodeState;
+  memBytes?: number;
+  trafficClass?: 'normal' | 'bad-ip' | 'bad-header';
   networkSentAt?: number;
   networkRequestMs?: number;
   /** Unique-per-incarnation id; bumped on every reuse so stale timers die. */
@@ -330,6 +392,7 @@ interface Req {
   /** True when this request is a write. Classified once, inherited downstream. */
   isWrite: boolean;
   operationClassified?: boolean;
+  sourceOperationId?: string;
   valueVersion?: StoreVersion;
   relayAcked?: boolean;
   cacheWriteToken?: number;
@@ -405,6 +468,7 @@ function outcomeSlot(ok: boolean, reason: FailureReason): number {
     case 'partitioned':
       return EO_CUT;
     case 'shed':
+    case 'oom':
     case 'conn-refused':
     case 'bulkhead-full':
     case 'throttled':
@@ -704,9 +768,15 @@ function tallyRoute(t: Tally, clientId: string): TallyCounts {
 }
 
 function tallyLatency(t: TallyCounts, ms: number): void {
+  if (t.completed >= MAX_RECORDED_LATENCIES) {
+    t.completed++;
+    return;
+  }
   if (t.completed === t.latencies.length) {
     // Doubling keeps the copies to about one per element over a whole run.
-    const grown = new Float64Array(t.latencies.length * 2);
+    const grown = new Float64Array(
+      Math.min(MAX_RECORDED_LATENCIES, t.latencies.length * 2),
+    );
     grown.set(t.latencies);
     t.latencies = grown;
   }
@@ -819,6 +889,10 @@ interface ParkedEv {
  * ------------------------------------------------------------------ */
 
 interface NodeState {
+  pullingInFlight?: number;
+  memoryReservedBytes?: number;
+  memoryUtilization?: number;
+  controls: HostControlRuntime | null;
   id: string;
   kind: SimNode['kind'];
   /**
@@ -1023,9 +1097,44 @@ interface NodeState {
  * ------------------------------------------------------------------ */
 
 export class Engine implements BehaviourCtx {
+  private postgresOperations: OperationModel | undefined;
+  private keyedDatabaseTraffic = false;
+
+  readOperationModel(): OperationModel | undefined {
+    return this.postgresOperations
+      ? structuredClone(this.postgresOperations)
+      : undefined;
+  }
   private topology: Topology;
   private seed: number;
   private rng: Rng;
+  private packetRng!: Rng;
+  private payloadModelEnabled = false;
+  private sysOfferedBytes = new RateCounter();
+  private sysServedBytes = new RateCounter();
+  private linkSerializers = new Map<
+    string,
+    {
+      clock: LinkSerializer;
+      fwd: RateCounter;
+      rev: RateCounter;
+      wait: RateCounter;
+      accepted: RateCounter;
+      offered: RateCounter;
+      dropped: RateCounter;
+      requestBytesOffered: number;
+      responseBytesOffered: number;
+      requestBytesSerialized: number;
+      responseBytesSerialized: number;
+      requestBytesAccepted: number;
+      responseBytesAccepted: number;
+    }
+  >();
+  private serialSequence = 0;
+  private serialJobs = new Map<
+    number,
+    { edgeId: string; bytes: number; reverse: boolean; clock: LinkSerializer }
+  >();
 
   /** Current simulated time in ms. Part of BehaviourCtx; never written from outside. */
   now = 0;
@@ -1037,6 +1146,11 @@ export class Engine implements BehaviourCtx {
   private trackCacheVersions = false;
   private clientIds: string[] = [];
   private nextArrivalGeneration = 1;
+  private trafficSpec: RunTrafficSpec | null = null;
+  private trafficClock: OfferedTrafficClock | null = null;
+  private trafficAtS = 0;
+  private trafficGeneration = 0;
+  private trafficJournal: TrafficManualSurgeEntry[] = [];
   /**
    * Nodes whose behaviour declares onTick. Kept as a separate list so the
    * per-advance walk costs nothing at all while no such kind exists.
@@ -1058,8 +1172,11 @@ export class Engine implements BehaviourCtx {
   private snapLoopStops: Record<string, number> = {};
   private freeEv: Ev[] = [];
   private liveRequests = 0;
-  /** Requests turned away because `MAX_LIVE_REQUESTS` were already live. */
-  private ceilingSheds = 0;
+  private unmodeledOffered = 0;
+  private lastAdvance: AdvanceProgress | null = null;
+  private eventBudgetYields = 0;
+  private memoryPressureStops = 0;
+  private advanceOffers = 0;
 
   /** Root-level (end-to-end) measurements. */
   private sysLatency = new LatencyRing();
@@ -1076,6 +1193,7 @@ export class Engine implements BehaviourCtx {
   private tally: Tally | null = null;
   /** The last tally stopped, kept for readTally() until the next starts. */
   private tallyStopped: Tally | null = null;
+  private runMeasurement: RunMeasurementCapture | null = null;
   /** The operation log, or null, tested the same way the tally is. */
   private opLog: OpLogRecorder | null = null;
   /** The store whose crash `loseWrite` is reporting. */
@@ -1126,6 +1244,7 @@ export class Engine implements BehaviourCtx {
    * Rebuilt whenever faults or the topology change.
    */
   private cutEdges = new Set<string>();
+  private cutSinceMs = new Map<string, number>();
   /** Reused snapshot array for active failures. */
   private snapFailures: ActiveFailure[] = [];
   /**
@@ -1157,6 +1276,16 @@ export class Engine implements BehaviourCtx {
   private pausedCount = 0;
   /** Answers a paused caller is about to be handed, by the call that gave them. */
   private pausedAnswers = new Map<Req, ParkedEv>();
+  private optionalRetryFailures = new WeakMap<
+    Req,
+    {
+      token: number;
+      attempt: number;
+      reason: FailureReason;
+      latencyMs: number;
+      scheduledAtMs: number;
+    }
+  >();
   private chaosReport: ChaosReport | null = null;
   private chaosGeneration = 0;
   private chaosActive: {
@@ -1219,8 +1348,8 @@ export class Engine implements BehaviourCtx {
    * run and wrong for reset(): rebuilding from the mutated topology would
    * restart the simulation at whatever capacity the controller happened to
    * have reached, so the same seed would not replay. Recording the authored
-   * value at construction -- and at every setTopology, which is the only other
-   * time the student states an intent -- lets reset() put it back.
+   * value at construction and every setTopology, and updating it on manual
+   * config edits, lets reset() and autoscaler disable put it back.
    */
   private authoredCapacity = new Map<string, number>();
   /** Same, for the per-shard knob a sharded store is scaled through. */
@@ -1239,9 +1368,23 @@ export class Engine implements BehaviourCtx {
    * carry one.
    */
   constructor(topology: Topology, seed?: number) {
+    validateBandwidthEdges(topology.edges);
+    if (
+      topology.payloadCompression !== undefined &&
+      !parsePayloadCompressionConfig(topology.payloadCompression)
+    )
+      throw new Error('Invalid payload compression.');
+    if (
+      topology.packetSize !== undefined &&
+      !parsePacketSizeDistribution(topology.packetSize)
+    )
+      throw new Error('Invalid packet size distribution.');
+    for (const node of topology.nodes) validateHostConfig(node.kind, node.config);
     this.seed = (seed ?? sanitizeSeed(topology.seed) ?? DEFAULT_SEED) >>> 0;
     this.rng = new Rng(this.seed);
+    this.packetRng = new Rng(this.seed ^ 0x5041434b);
     this.topology = cloneTopology(topology);
+    this.refreshPayloadModel();
     this.recordAuthoredCapacity();
     this.buildNodes(null);
     this.loadSchedule(sortedSchedule(topology.faults));
@@ -1269,9 +1412,8 @@ export class Engine implements BehaviourCtx {
 
   /**
    * The authored value of whichever knob a kind scales along, or undefined when
-   * the preset left it unset. The hot-swap preserve rule in buildNodes() reads
-   * this to tell a controller write (which moves state.config but not the
-   * authored map) from a student edit (which moves both).
+   * the preset left it unset. Controller writes move state.config but not
+   * these maps, so reset and disabling a controller can restore authored intent.
    */
   private authoredScale(
     nodeId: string,
@@ -1284,15 +1426,238 @@ export class Engine implements BehaviourCtx {
 
   /* ---------------- public API ---------------- */
 
-  setTopology(t: Topology): void {
-    this.stopChaos(
-      'Design changed. Review the remedy, then rerun the same experiment.',
+  /** Live authored edit; existing calls retain their sampled payloads. */
+  setPacketSize(dist: PacketSizeDistribution | null): void {
+    const parsed = dist === null ? null : parsePacketSizeDistribution(dist);
+    if (dist !== null && !parsed) throw new Error('Invalid packet size distribution.');
+    if (parsed) this.topology.packetSize = parsed;
+    else delete this.topology.packetSize;
+    if (this.trafficSpec) {
+      if (parsed) this.trafficSpec.profile.packetSize = structuredClone(parsed);
+      else delete this.trafficSpec.profile.packetSize;
+    }
+    this.refreshPayloadModel();
+  }
+
+  private payloadEnabled(): boolean {
+    return this.payloadModelEnabled;
+  }
+  setPayloadCompression(value: PayloadCompressionConfig | null): void {
+    const parsed = value === null ? undefined : parsePayloadCompressionConfig(value);
+    if (parsed === null) throw new Error('Invalid payload compression.');
+    const normalized = normalizePayloadCompression(parsed);
+    if (normalized) this.topology.payloadCompression = normalized;
+    else delete this.topology.payloadCompression;
+    if (this.trafficSpec) {
+      delete this.trafficSpec.payloadCompression;
+      if (normalized)
+        this.trafficSpec.profile.payloadCompression = structuredClone(normalized);
+      else delete this.trafficSpec.profile.payloadCompression;
+    }
+    this.refreshPayloadModel();
+  }
+  payloadCompressionConfig(): PayloadCompressionConfig | null {
+    return (
+      normalizePayloadCompression(
+        this.trafficSpec?.payloadCompression ??
+          this.trafficSpec?.profile.payloadCompression ??
+          this.topology.payloadCompression,
+      ) ?? null
     );
+  }
+  private refreshPayloadModel(): void {
+    this.payloadModelEnabled =
+      this.payloadCompressionConfig() !== null ||
+      this.trafficSpec?.profile.packetSize !== undefined ||
+      this.topology.packetSize !== undefined ||
+      this.topology.edges.some((e) => e.bandwidthGbps !== undefined) ||
+      this.topology.nodes.some(
+        (n) =>
+          n.config.memoryMb !== undefined ||
+          n.config.maxDecompressedPayloadMb !== undefined,
+      );
+  }
+  /** Actual current payload model, including the opt-in limit fallback. */
+  packetSizeDistribution(): PacketSizeDistribution | null {
+    return this.payloadEnabled()
+      ? structuredClone(
+          this.trafficSpec?.profile.packetSize ??
+            this.topology.packetSize ??
+            DEFAULT_PACKET_SIZE,
+        )
+      : null;
+  }
+
+  private serialize(edge: SimEdge, bytes: number, reverse: boolean): number | null {
+    if (edge.bandwidthGbps === undefined) {
+      if (this.payloadEnabled())
+        this.runMeasurement?.payloadTransferred(this.now, bytes);
+      return 0;
+    }
+    let c = this.linkSerializers.get(edge.id);
+    if (!c) {
+      c = {
+        clock: new LinkSerializer(),
+        fwd: new RateCounter(),
+        rev: new RateCounter(),
+        wait: new RateCounter(),
+        accepted: new RateCounter(),
+        offered: new RateCounter(),
+        dropped: new RateCounter(),
+        requestBytesOffered: 0,
+        responseBytesOffered: 0,
+        requestBytesSerialized: 0,
+        responseBytesSerialized: 0,
+        requestBytesAccepted: 0,
+        responseBytesAccepted: 0,
+      };
+      this.linkSerializers.set(edge.id, c);
+    }
+    c.offered.add(this.now, 1);
+    if (reverse) c.responseBytesOffered += bytes;
+    else c.requestBytesOffered += bytes;
+    const tx = c.clock.transmit(this.now, bytes, edge.bandwidthGbps, reverse);
+    if (!tx) {
+      c.dropped.add(this.now, 1);
+      return null;
+    }
+    c.wait.add(this.now, tx.waitMs);
+    c.accepted.add(this.now, 1);
+    if (reverse) c.responseBytesAccepted += bytes;
+    else c.requestBytesAccepted += bytes;
+    const serialId = ++this.serialSequence;
+    this.serialJobs.set(serialId, { edgeId: edge.id, bytes, reverse, clock: c.clock });
+    this.push(this.now + tx.delayMs, EV_BANDWIDTH_DONE, edge.id, null, serialId);
+    return tx.delayMs;
+  }
+
+  private liveMemoryInstances(state: NodeState): number {
+    const fault = this.faults.get(state.id);
+    return fault && this.downBy(fault, state)
+      ? 0
+      : Math.max(0, this.effectiveInstances(state) - state.instancesDown);
+  }
+  private memoryUsedBytes(state: NodeState): number {
+    return (
+      this.liveMemoryInstances(state) *
+        memoryBaselineMb(state.config, state.kind) *
+        1048576 +
+      (state.memoryReservedBytes ?? 0)
+    );
+  }
+  private releaseMemory(req: Req): void {
+    if (!req.memAt) return;
+    const state = req.memAt;
+    state.memoryReservedBytes = Math.max(
+      0,
+      (state.memoryReservedBytes ?? 0) - (req.memBytes ?? 0),
+    );
+    req.memAt = undefined;
+    req.memBytes = undefined;
+    if (state.behaviour.pullsFromQueues && !state.discarded && !state.pollScheduled) {
+      state.pollScheduled = true;
+      this.push(this.now, EV_WORKER_POLL, state.id, null, 0);
+    }
+  }
+  private reserveMemory(state: NodeState, req: Req): boolean {
+    if (state.kind !== 'service' && state.kind !== 'worker') return true;
+    if (req.attackTracking && !req.attackTracking.leaked) {
+      req.attackTracking.leaked = true;
+      this.runMeasurement?.attackLeaked(this.now);
+    }
+    const expanded = decompressedPayloadBytes(
+      req.requestBytes ?? 4096,
+      req.responseBytes ?? 16384,
+      req.payloadCompression,
+    );
+    if (
+      state.config.maxDecompressedPayloadMb !== undefined &&
+      expanded.requestBytes + expanded.responseBytes >
+        state.config.maxDecompressedPayloadMb * 1048576
+    ) {
+      this.countCustom(state, 'payload-too-large', 1);
+      this.reject(state, req, 'payload-too-large', 0);
+      return false;
+    }
+    if (state.config.memoryMb === undefined || req.memAt) return true;
+    const bytes = requestMemoryBytes(
+      state.config,
+      req.requestBytes ?? 4096,
+      req.responseBytes ?? 16384,
+      req.payloadCompression,
+    );
+    if (
+      this.memoryUsedBytes(state) + bytes >
+      this.liveMemoryInstances(state) * state.config.memoryMb * 1048576
+    ) {
+      this.countCustom(state, 'ooms', 1);
+      this.reject(state, req, 'oom', 0);
+      return false;
+    }
+    req.memAt = state;
+    req.memBytes = bytes;
+    state.memoryReservedBytes = (state.memoryReservedBytes ?? 0) + bytes;
+    return true;
+  }
+  memoryUtilizationOf(nodeId: string): number | null {
+    const state = this.nodes.get(nodeId);
+    return state?.config.memoryMb === undefined ? null : (state.memoryUtilization ?? 0);
+  }
+  private initializeMemoryObservation(state: NodeState): void {
+    if (state.config.memoryMb === undefined) {
+      delete state.memoryUtilization;
+      return;
+    }
+    if (state.memoryUtilization !== undefined) return;
+    const limit = this.liveMemoryInstances(state) * state.config.memoryMb * 1048576;
+    state.memoryUtilization = limit > 0 ? this.memoryUsedBytes(state) / limit : 0;
+  }
+
+  /** Display-only edit: stable runtime IDs and every modeled input remain. */
+  renameNode(id: string, label: string): boolean {
+    const node = this.topology.nodes.find((candidate) => candidate.id === id);
+    if (!node || typeof label !== 'string') return false;
+    node.label = label;
+    return true;
+  }
+
+  setTopology(t: Topology): void {
+    validateBandwidthEdges(t.edges);
+    if (
+      t.payloadCompression !== undefined &&
+      !parsePayloadCompressionConfig(t.payloadCompression)
+    )
+      throw new Error('Invalid payload compression.');
+    if (t.packetSize !== undefined && !parsePacketSizeDistribution(t.packetSize))
+      throw new Error('Invalid packet size distribution.');
+    compilePostgresOperations(t);
+    for (const node of t.nodes) validateHostConfig(node.kind, node.config);
+    const modeled = (topology: Topology) =>
+      JSON.stringify({
+        nodes: topology.nodes.map(({ id, kind, config }) => ({ id, kind, config })),
+        edges: topology.edges,
+      });
+    if (modeled(this.exportTopology()) !== modeled(t))
+      this.stopChaos(
+        'Design changed. Review the remedy, then rerun the same experiment.',
+      );
     const previous = this.nodes;
+    const previousAuthored = {
+      instances: new Map(this.authoredInstances),
+      shardCapacity: new Map(this.authoredShardCapacity),
+    };
     const wasDown = this.instanceCrashState();
     this.topology = cloneTopology(t);
+    this.refreshPayloadModel();
+    for (const id of this.linkSerializers.keys())
+      if (!t.edges.some((e) => e.id === id && e.bandwidthGbps !== undefined))
+        this.linkSerializers.delete(id);
+    for (const id of this.networkTiming.keys())
+      if (!t.edges.some((e) => e.id === id)) this.networkTiming.delete(id);
+    for (const [id, job] of this.serialJobs)
+      if (!this.linkSerializers.has(job.edgeId)) this.serialJobs.delete(id);
     this.recordAuthoredCapacity();
-    this.buildNodes(previous);
+    this.buildNodes(previous, previousAuthored);
     // Faults survive a topology edit, but a whole-node partition names its
     // edges implicitly, so the flattened set has to be recomputed against the
     // new wiring. A fault on a node that no longer exists is dropped, and so
@@ -1305,7 +1670,8 @@ export class Engine implements BehaviourCtx {
       // machine left down, so its fault goes the way a removed node's does.
       if (
         !state ||
-        (fault.kind === 'crash-instance' && !canCrashOneInstance(state.kind))
+        (fault.kind === 'crash-instance' &&
+          !canCrashOneInstance(state.kind, state.config))
       ) {
         this.faults.delete(nodeId);
         // What it held while stopped goes back on the queue, where a node
@@ -1422,6 +1788,51 @@ export class Engine implements BehaviourCtx {
 
   updateNodeConfig(id: string, patch: Partial<NodeConfig>): void {
     const node = this.topology.nodes.find((n) => n.id === id);
+    const nextOperations =
+      this.postgresOperations &&
+      node?.kind === 'client' &&
+      patch.readFraction !== undefined
+        ? compilePostgresOperations({
+            ...this.topology,
+            nodes: this.topology.nodes.map((candidate) =>
+              candidate.id === id
+                ? { ...candidate, config: { ...candidate.config, ...patch } }
+                : candidate,
+            ),
+          })
+        : undefined;
+    if (node) {
+      validatePostgresConfig(node.kind, { ...node.config, ...patch });
+      if (
+        Object.hasOwn(patch, 'postgresProfile') &&
+        patch.postgresProfile !== node.config.postgresProfile
+      )
+        throw new Error(
+          'Change PostgreSQL profiles through a confirmed topology reset.',
+        );
+      if (
+        Object.hasOwn(patch, 'databaseSharding') &&
+        patch.databaseSharding !== node.config.databaseSharding
+      )
+        throw new PostgresConfigError(
+          'Change Database sharding through a confirmed topology reset.',
+        );
+      if (
+        (this.postgresOperations || this.keyedDatabaseTraffic) &&
+        node.kind === 'client' &&
+        patch.readFraction !== undefined &&
+        (!Number.isFinite(patch.readFraction) ||
+          patch.readFraction < 0 ||
+          patch.readFraction > 1)
+      )
+        throw new PostgresConfigError('Ingress reads must be a fraction from 0 to 1.');
+      validateHostConfig(node.kind, { ...node.config, ...patch });
+      validateTrafficFractions({ ...node.config, ...patch });
+      if (patch.hostControls !== undefined)
+        patch = { ...patch, hostControls: structuredClone(patch.hostControls) };
+      if (patch.deliveryRetry !== undefined)
+        patch = { ...patch, deliveryRetry: structuredClone(patch.deliveryRetry) };
+    }
     if (
       node &&
       (Object.keys(patch) as (keyof NodeConfig)[]).some(
@@ -1433,6 +1844,8 @@ export class Engine implements BehaviourCtx {
       );
     }
     if (node) Object.assign(node.config, patch);
+    this.refreshPayloadModel();
+    if (nextOperations) this.postgresOperations = nextOperations;
     if (patch.cacheReadPolicy !== undefined) {
       this.trackCacheVersions = this.topology.nodes.some(
         (candidate) =>
@@ -1461,9 +1874,32 @@ export class Engine implements BehaviourCtx {
     const wasDown = fault !== undefined && this.downBy(fault, state);
     const wasRamp = state.config.traffic === 'ramp';
     Object.assign(state.config, patch);
+    this.initializeMemoryObservation(state);
+    if (state.kind === 'lb' && Object.hasOwn(patch, 'lbCategory')) {
+      this.buildNodes(this.nodes);
+      return;
+    }
+    if (node && state.kind === 'queue') {
+      state.config.retries = node.config.retries;
+      applyQueueDeliveryConfig(state.kind, state.config);
+      const next = behaviourFor(queueBehaviourKind(state.kind, state.config));
+      if (next !== state.behaviour) {
+        this.buildNodes(this.nodes);
+        return;
+      }
+    }
+    this.syncHostControls(state);
+    if (state.controls?.hasAutoscaler && !this.tickNodes.includes(state))
+      this.tickNodes.push(state);
     syncDedupe(state);
     if (!wasRamp && state.config.traffic === 'ramp') state.rampFromMs = this.now;
     this.refitInstanceCrash(state, wasDown);
+    if (
+      (state.behaviour.scaleField === 'instances' && patch.instances !== undefined) ||
+      (state.behaviour.scaleField === 'shardCapacity' &&
+        patch.shardCapacity !== undefined)
+    )
+      this.resyncScalersFor(id);
     // A herd switched on, or its cycle moved, keeps its own clock from now
     // rather than waiting for the next arrival, which at a low rate can be
     // seconds away.
@@ -1513,7 +1949,8 @@ export class Engine implements BehaviourCtx {
   injectFailure(nodeId: string, kind: FailureKind, opts: FailureOpts = {}): boolean {
     const state = this.nodes.get(nodeId);
     if (!state) return false;
-    if (kind === 'crash-instance' && !canCrashOneInstance(state.kind)) return false;
+    if (kind === 'crash-instance' && !canCrashOneInstance(state.kind, state.config))
+      return false;
 
     // A new fault replaces a pause, so the node carries on first and then
     // takes the new one, the way a stalled process is still a process.
@@ -1540,6 +1977,12 @@ export class Engine implements BehaviourCtx {
       pause: null,
     };
     this.faults.set(nodeId, fault);
+    this.runMeasurement?.intervention({
+      atMs: this.now,
+      kind: 'fault-injected',
+      targetId: nodeId,
+      detail: `Applied ${kind} to ${nodeId}; factor ${fault.factor}, error fraction ${fault.rate}.`,
+    });
     state.instancesDown = kind === 'crash-instance' ? 1 : 0;
     this.rebuildCutEdges();
 
@@ -1572,6 +2015,12 @@ export class Engine implements BehaviourCtx {
     const fault = this.faults.get(nodeId);
     if (fault === undefined) return;
     this.faults.delete(nodeId);
+    this.runMeasurement?.intervention({
+      atMs: this.now,
+      kind: 'fault-cleared',
+      targetId: nodeId,
+      detail: `Removed ${fault.kind} from ${nodeId}; this does not establish request recovery.`,
+    });
     if (fault.pause !== null) this.endPause(nodeId, fault);
     this.rebuildCutEdges();
     const state = this.nodes.get(nodeId);
@@ -1652,6 +2101,7 @@ export class Engine implements BehaviourCtx {
       case EV_WORKER_POLL:
       case EV_RETRY:
       case EV_BEHAVIOUR_WAKE:
+      case EV_HOST_DEPENDENCY_READY:
       case EV_PAUSE_ADMIT:
         break;
       case EV_PAUSE_ANSWER: {
@@ -1719,6 +2169,12 @@ export class Engine implements BehaviourCtx {
     if (this.severed.has(edgeId)) return false;
     if (!this.topology.edges.some((e) => e.id === edgeId)) return false;
     this.severed.add(edgeId);
+    this.runMeasurement?.intervention({
+      atMs: this.now,
+      kind: 'edge-cut',
+      targetId: edgeId,
+      detail: `Cut edge ${edgeId}.`,
+    });
     this.cutVersions.set(edgeId, (this.cutVersions.get(edgeId) ?? 0) + 1);
     this.rebuildCutEdges();
     return true;
@@ -1731,6 +2187,12 @@ export class Engine implements BehaviourCtx {
    */
   restoreEdge(edgeId: string): boolean {
     if (!this.severed.delete(edgeId)) return false;
+    this.runMeasurement?.intervention({
+      atMs: this.now,
+      kind: 'edge-restored',
+      targetId: edgeId,
+      detail: `Restored edge ${edgeId}; request recovery is not established.`,
+    });
     this.cutVersions.set(edgeId, (this.cutVersions.get(edgeId) ?? 0) + 1);
     this.rebuildCutEdges();
     return true;
@@ -1766,12 +2228,26 @@ export class Engine implements BehaviourCtx {
     const r = Math.min(1, rate);
     if (this.dupEdges.get(edgeId)?.rate === r) return false;
     this.dupEdges.set(edgeId, { edgeId, rate: r, sinceMs: this.now, delivered: 0 });
+    this.runMeasurement?.intervention({
+      atMs: this.now,
+      kind: 'edge-duplicating',
+      targetId: edgeId,
+      detail: `Applied duplicate-delivery fraction ${r} to ${edgeId}.`,
+    });
     return true;
   }
 
   /** Stop an edge delivering anything twice. Returns false when it was not. */
   undupEdge(edgeId: string): boolean {
-    return this.dupEdges.delete(edgeId);
+    const removed = this.dupEdges.delete(edgeId);
+    if (removed)
+      this.runMeasurement?.intervention({
+        atMs: this.now,
+        kind: 'edge-duplication-cleared',
+        targetId: edgeId,
+        detail: `Stopped duplicate delivery on ${edgeId}.`,
+      });
+    return removed;
   }
 
   /** Edges delivering some requests twice right now, as copies. */
@@ -1791,12 +2267,26 @@ export class Engine implements BehaviourCtx {
     if (this.replyCut.has(edgeId)) return false;
     if (!this.topology.edges.some((e) => e.id === edgeId)) return false;
     this.replyCut.set(edgeId, { edgeId, sinceMs: this.now, lost: 0 });
+    this.runMeasurement?.intervention({
+      atMs: this.now,
+      kind: 'replies-cut',
+      targetId: edgeId,
+      detail: `Cut replies on ${edgeId}.`,
+    });
     return true;
   }
 
   /** Let answers back across an edge again. Returns false when they were not lost. */
   restoreReplies(edgeId: string): boolean {
-    return this.replyCut.delete(edgeId);
+    const removed = this.replyCut.delete(edgeId);
+    if (removed)
+      this.runMeasurement?.intervention({
+        atMs: this.now,
+        kind: 'replies-restored',
+        targetId: edgeId,
+        detail: `Restored replies on ${edgeId}; stranded callers can remain.`,
+      });
+    return removed;
   }
 
   /** Edges losing their answers right now, as copies. */
@@ -1978,6 +2468,144 @@ export class Engine implements BehaviourCtx {
     return this.seed;
   }
 
+  /**
+   * Explicit measured-run restart, not an auto-start or topology mutation.
+   * Opt-in aggregate demand replaces all legacy generators for this run.
+   * Null restarts the unchanged legacy workload. reset() replays the selection.
+   */
+  beginTrafficRun(input: RunTrafficSpec | null): void {
+    const spec = input === null ? null : parseRunTrafficSpec(input);
+    if (input !== null && !spec)
+      throw new Error('Invalid v1 traffic run specification.');
+    if (
+      spec &&
+      spec.clients.some((client) => {
+        const state = this.nodes.get(client.id);
+        return !state || state.kind !== 'client' || !state.behaviour.generatesLoad;
+      })
+    )
+      throw new Error('Traffic sources must explicitly select existing client nodes.');
+    this.trafficSpec = spec;
+    this.refreshPayloadModel();
+    if (spec && spec.profile.packetSize === undefined && this.payloadEnabled())
+      spec.profile.packetSize = this.packetSizeDistribution()!;
+    this.reset();
+  }
+
+  /** Captured run inputs are separate from exportTopology()/legacy shares. */
+  readTrafficSpec(): RunTrafficSpec | null {
+    return this.trafficSpec ? structuredClone(this.trafficSpec) : null;
+  }
+
+  readTrafficJournal(): TrafficManualSurgeEntry[] {
+    return structuredClone(this.trafficJournal);
+  }
+
+  /**
+   * Add current-time demand only to an explicitly active profile. Re-arming a
+   * pending arrival consumes a different RNG path than compiling this overlay
+   * at t=0, so the journal is not advertised as an initial-spec exact replay.
+   */
+  addTrafficSurge(input: TrafficSurgeInput): TrafficSurgeAck {
+    const clock = this.trafficClock;
+    const spec = this.trafficSpec;
+    if (!clock || !spec)
+      return {
+        ok: false,
+        code: 'profile-inactive',
+        error: 'Start an explicitly configured traffic-profile run first.',
+      };
+    const eligible = spec.clients.filter((client) => {
+      const state = this.nodes.get(client.id);
+      return state?.kind === 'client' && state.behaviour.generatesLoad;
+    });
+    if (eligible.length === 0)
+      return {
+        ok: false,
+        code: 'no-eligible-client',
+        error: 'No captured traffic client is still eligible.',
+      };
+    if (eligible.length !== spec.clients.length)
+      return {
+        ok: false,
+        code: 'sources-changed',
+        error: 'Captured traffic sources changed; start a fresh run.',
+      };
+    const surge = parseTrafficSurgeInput(input);
+    if (!surge)
+      return {
+        ok: false,
+        code: 'invalid-surge',
+        error: 'Supply bounded positive extra req/s and duration in SIM seconds.',
+      };
+    const endsAtMs = this.now + surge.durationS * 1000;
+    if (this.now >= spec.durationS * 1000 || endsAtMs > spec.durationS * 1000)
+      return {
+        ok: false,
+        code: 'outside-run',
+        error: 'The entire surge must fit inside the captured run window.',
+      };
+    if (!clock.canAddSurge(surge.extraRps))
+      return {
+        ok: false,
+        code: 'traffic-limit',
+        error: 'The bounded traffic rate or overlay journal limit would be exceeded.',
+      };
+    const entry: TrafficManualSurgeEntry = {
+      version: 1,
+      id: `manual-${this.trafficJournal.length + 1}`,
+      appliedAtMs: this.now,
+      endsAtMs,
+      extraRps: surge.extraRps,
+      targetClientIds: eligible.map((client) => client.id),
+    };
+    this.trafficJournal.push(entry);
+    this.runMeasurement?.intervention({
+      atMs: this.now,
+      kind: 'surge-applied',
+      trafficSurge: entry,
+      detail: `Applied offered target +${entry.extraRps} req/s until ${entry.endsAtMs} ms to ${entry.targetClientIds.join(', ')}; not an observed arrival count; dynamic replay required.`,
+    });
+    clock.addSurge(entry);
+    this.trafficGeneration++;
+    this.scheduleOfferedTraffic(this.now / 1000);
+    return {
+      ok: true,
+      appliedAtMs: entry.appliedAtMs,
+      endsAtMs,
+      extraRps: entry.extraRps,
+      targetClientIds: [...entry.targetClientIds],
+      journalEntry: structuredClone(entry),
+      replay: 'dynamic-application-required',
+    };
+  }
+
+  trafficSummary(): TrafficRunSummary | null {
+    const spec = this.trafficSpec;
+    if (!spec) return null;
+    return {
+      version: 1,
+      spec: structuredClone(spec),
+      fromMs: 0,
+      toMs: this.now,
+      target: trafficTarget(spec, this.now / 1000, this.trafficJournal),
+      targetVolume: trafficTargetVolume(
+        spec,
+        0,
+        Math.min(this.now / 1000, spec.durationS),
+        this.trafficJournal,
+      ),
+      actualOffered: this.totalRequests,
+      actualServed: this.routes().reduce((sum, route) => sum + route.totalCompleted, 0),
+      actualFailed: this.totalFailed,
+      manualSurges: this.readTrafficJournal(),
+      replayStatus:
+        this.trafficJournal.length > 0
+          ? 'manual-journal-requires-dynamic-replay'
+          : 'captured-spec',
+    };
+  }
+
   /** Explicitly restarts the design's seeded workload and saved manual schedule. */
   startChaos(config: ChaosConfig): { ok: true } | { ok: false; error: string } {
     const plan = planChaos(this.topology, config);
@@ -2061,7 +2689,7 @@ export class Engine implements BehaviourCtx {
     const completed = c.completed + c.failed;
     const latencies = c.latencies.slice(0, c.completed).sort();
     const p99Ms =
-      c.completed > 0
+      c.completed > 0 && c.completed <= MAX_RECORDED_LATENCIES
         ? latencies[Math.max(0, Math.ceil(c.completed * 0.99) - 1)]
         : null;
     const errorRate = completed > 0 ? c.failed / completed : 0;
@@ -2201,6 +2829,19 @@ export class Engine implements BehaviourCtx {
     };
   }
 
+  startRunMeasurement(id: string, durationMs: number): RunMeasurementCapture {
+    const capture = new RunMeasurementCapture(id, this.now, durationMs);
+    this.runMeasurement?.stop(this.now, 'A new measurement started.', true);
+    this.runMeasurement = capture;
+    if (this.payloadEnabled()) {
+      capture.payloadOffered(this.now, 0);
+      capture.payloadServed(this.now, 0);
+      capture.payloadTransferred(this.now, 0);
+    }
+    if (this.payloadCompressionConfig()) capture.payloadDecompressed(this.now, 0);
+    return capture;
+  }
+
   /** Stop recording. What was recorded stays readable until the next start. */
   stopTally(): void {
     const t = this.tally;
@@ -2226,6 +2867,7 @@ export class Engine implements BehaviourCtx {
       failed: t.failed,
       failuresByReason: { ...t.failures },
       latencies: t.latencies.slice(0, t.completed),
+      ...(t.completed > MAX_RECORDED_LATENCIES ? { latencyComplete: false } : {}),
       writesAcked: t.writesAcked,
       writesLanded: t.writesLanded,
       jobsQueued: t.jobsQueued,
@@ -2239,6 +2881,7 @@ export class Engine implements BehaviourCtx {
             failed: r.failed,
             failuresByReason: { ...r.failures },
             latencies: r.latencies.slice(0, r.completed),
+            ...(r.completed > MAX_RECORDED_LATENCIES ? { latencyComplete: false } : {}),
           },
         ]),
       ),
@@ -2325,6 +2968,11 @@ export class Engine implements BehaviourCtx {
     const state = this.nodes.get(nodeId);
     if (!state) return;
     state.behaviour.onCrash?.(this, state);
+    state.controls?.crash();
+    this.heap.each((ev) => {
+      if (ev.req?.memAt === state && ev.req.token === ev.token)
+        this.releaseMemory(ev.req);
+    });
 
     // A store that answered before its writes reached disk loses the ones
     // still in memory. Only here, where the whole store goes down: one
@@ -2477,6 +3125,10 @@ export class Engine implements BehaviourCtx {
       for (const edge of state.out) this.cutEdges.add(edge.id);
       for (const edge of state.ctrl) this.cutEdges.add(edge.id);
     }
+    for (const id of this.cutSinceMs.keys())
+      if (!this.cutEdges.has(id)) this.cutSinceMs.delete(id);
+    for (const id of this.cutEdges)
+      if (!this.cutSinceMs.has(id)) this.cutSinceMs.set(id, this.now);
   }
 
   /**
@@ -2545,41 +3197,145 @@ export class Engine implements BehaviourCtx {
     this.edgeOutcomes = next;
   }
 
-  advance(deltaMs: number): void {
-    if (!(deltaMs > 0)) return;
+  runtimeStatus(): SimulationRuntimeStatus {
+    return {
+      lastAdvance: this.lastAdvance ? { ...this.lastAdvance } : null,
+      eventBudgetYields: this.eventBudgetYields,
+      memoryPressureStops: this.memoryPressureStops,
+      unmodeledOffered: this.unmodeledOffered,
+      modelLimited: this.memoryPressureStops > 0 || this.unmodeledOffered > 0,
+    };
+  }
+
+  advance(deltaMs: number): AdvanceProgress {
+    const fromMs = this.now;
+    const profile = this.trafficSpec?.profile;
+    const base = profile?.version === 1 ? profile.baseline : undefined;
+    const demand =
+      profile?.version === 2
+        ? profile.functions.reduce((sum, fn) => {
+            if (!fn.enabled) return sum;
+            switch (fn.kind) {
+              case 'constant':
+              case 'surge':
+                return sum + fn.rps;
+              case 'linear':
+                return sum + Math.max(fn.startRps, fn.endRps);
+              case 'daily-bell':
+                return sum + fn.peakRps;
+              case 'sine':
+                return sum + fn.baseRps + fn.amplitudeRps;
+            }
+          }, 0)
+        : base
+          ? base.kind === 'steady'
+            ? base.rps
+            : base.peakRps
+          : this.clientIds.reduce((sum, id) => {
+              const state = this.nodes.get(id);
+              return (
+                sum + (state ? Math.max(state.config.rps, this.effectiveRps(state)) : 0)
+              );
+            }, 0);
+    const overlays = this.trafficSpec
+      ? (profile?.version === 1 ? profile.surges : []).reduce(
+          (sum, surge) => sum + surge.extraRps,
+          0,
+        ) +
+        this.trafficSpec.spikeSchedule.reduce((sum, surge) => sum + surge.extraRps, 0) +
+        this.trafficJournal.reduce((sum, surge) => sum + surge.extraRps, 0)
+      : 0;
+    const eventBudget =
+      demand + overlays > HIGH_DEMAND_RPS
+        ? HIGH_DEMAND_EVENTS_PER_ADVANCE
+        : MAX_EVENTS_PER_ADVANCE;
+    this.advanceOffers = 0;
+    if (!(deltaMs > 0) || !Number.isFinite(deltaMs)) {
+      const progress: AdvanceProgress = {
+        fromMs,
+        toMs: fromMs,
+        requestedDeltaMs: deltaMs,
+        boundedDeltaMs: 0,
+        advancedMs: 0,
+        eventsProcessed: 0,
+        eventBudget,
+        status: 'invalid-delta',
+        pendingEvents: this.heap.size,
+        liveRequests: this.liveRequests,
+        pendingAtCurrentTime:
+          (this.heap.peek()?.time ?? Infinity) <= this.now ||
+          this.nextFaultMs <= this.now,
+      };
+      this.lastAdvance = progress;
+      return { ...progress };
+    }
     const dt = Math.min(deltaMs, MAX_DELTA_MS);
     const target = this.now + dt;
-    let budget = MAX_EVENTS_PER_ADVANCE;
+    let processed = 0;
+    let status: AdvanceProgress['status'] = 'complete';
 
     for (;;) {
       const next = this.heap.peek();
+      if (this.liveRequests >= MEMORY_PRESSURE_REQUESTS) {
+        status = 'memory-pressure';
+        this.memoryPressureStops++;
+        break;
+      }
+      if (processed >= eventBudget || this.advanceOffers >= eventBudget) {
+        if ((next && next.time <= target) || this.nextFaultMs < target) {
+          status = 'event-budget';
+          this.eventBudgetYields++;
+        }
+        break;
+      }
       // A scheduled fault lands after every event due at its own millisecond
       // and before the first one after it. One due exactly at `target` waits
       // for the tail below instead, which is where a fault the student clicks
       // between two frames lands, so a recording and its replay agree.
       if (this.nextFaultMs < target && (!next || this.nextFaultMs < next.time)) {
         this.applyDueFaults();
+        processed++;
         continue;
       }
       if (!next || next.time > target) break;
-      if (budget-- <= 0) break;
       const ev = this.heap.pop()!;
       // Integrate utilization up to this event before state changes.
       this.now = ev.time;
       this.dispatch(ev);
       this.releaseEv(ev);
+      processed++;
     }
 
-    this.now = target;
+    // Owed events stay on the heap. Never publish or integrate time beyond them.
+    if (status === 'complete') this.now = target;
     this.integrateAll();
-    if (this.tickNodes.length > 0) this.runTicks(dt);
+    const advancedMs = this.now - fromMs;
+    if (this.tickNodes.length > 0 && advancedMs > 0)
+      this.runTicks(status === 'complete' ? dt : advancedMs);
     this.maybeRecordHistory();
     // Skipped when the event budget ran out: events are still owed before
     // `target`, and a fault applied now would jump ahead of them.
-    if (budget > 0) {
+    if (status === 'complete') {
       while (this.nextFaultMs <= target) this.applyDueFaults();
       this.scheduleThroughMs = target;
     }
+    const progress: AdvanceProgress = {
+      fromMs,
+      toMs: this.now,
+      requestedDeltaMs: deltaMs,
+      boundedDeltaMs: dt,
+      advancedMs,
+      eventsProcessed: processed,
+      eventBudget,
+      status,
+      pendingEvents: this.heap.size,
+      liveRequests: this.liveRequests,
+      pendingAtCurrentTime:
+        (this.heap.peek()?.time ?? Infinity) <= this.now ||
+        this.nextFaultMs <= this.now,
+    };
+    this.lastAdvance = progress;
+    return { ...progress };
   }
 
   /**
@@ -2633,6 +3389,10 @@ export class Engine implements BehaviourCtx {
       totalFailed: this.totalFailed,
     };
     const failRate = this.sysFailed.rate(now);
+    if (this.payloadEnabled()) {
+      system.offeredGbps = (this.sysOfferedBytes.rate(now) * 8) / 1e9;
+      system.servedGbps = (this.sysServedBytes.rate(now) * 8) / 1e9;
+    }
     const done = system.goodputRps + failRate;
     system.errorRate = done > 0 ? failRate / done : 0;
 
@@ -2703,11 +3463,31 @@ export class Engine implements BehaviourCtx {
       entry.throughput = completions;
       entry.arrivalRate = state.arrivals.rate(now);
       entry.utilization = state.utilization;
+      if (state.config.maxDecompressedPayloadMb !== undefined)
+        entry.payloadTooLargeRate = this.counterRate(state, 'payload-too-large');
+      if (state.config.memoryMb !== undefined) {
+        const live = this.liveMemoryInstances(state);
+        const used = this.memoryUsedBytes(state) / 1048576;
+        entry.memoryMb = state.config.memoryMb;
+        entry.memoryUsedMb = used;
+        entry.memoryUsedPerInstanceMb = live > 0 ? used / live : 0;
+        entry.memoryUtilization = state.memoryUtilization ?? 0;
+        entry.oomRate = this.counterRate(state, 'ooms');
+      }
       entry.p50 = this.nodePctScratch[0];
       entry.p95 = this.nodePctScratch[1];
       entry.p99 = this.nodePctScratch[2];
       entry.errorRate =
         resolved > 0 ? (errorsPerSec + shedRate + timeoutRate) / resolved : 0;
+      if (
+        (state.kind === 'client' || state.kind === 'lb' || state.kind === 'anycast') &&
+        this.counterRate(state, 'attack-settled') > 0
+      ) {
+        const normal = this.counterRate(state, 'normal-settled');
+        entry.errorRate =
+          normal > 0 ? this.counterRate(state, 'normal-failed') / normal : 0;
+        entry.normalErrorRate = entry.errorRate;
+      }
       entry.shedRate = shedRate;
       entry.timeoutRate = timeoutRate;
       entry.hitRate = hits + misses > 0 ? hits / (hits + misses) : 0;
@@ -2719,6 +3499,9 @@ export class Engine implements BehaviourCtx {
       if (state.behaviour.decorateStats) {
         state.behaviour.decorateStats(this, state, entry);
       }
+      if (state.controls && state.config.hostControls !== undefined)
+        entry.hostControls = state.controls.stats();
+      else delete entry.hostControls;
       // Only on a store that has answered before its disk had a write, or is
       // set to, so a design that never does snapshots as it always has.
       if (state.unflushed !== null || flushesLater(state)) {
@@ -2767,7 +3550,10 @@ export class Engine implements BehaviourCtx {
       nodes: nodeOut,
       history: this.history,
       edgeFlow: edgeOut,
-      ...(this.networkTiming.size > 0 ? { network: this.snapshotNetwork() } : {}),
+      ...(this.networkTiming.size > 0 ||
+      this.topology.edges.some((e) => e.bandwidthGbps !== undefined)
+        ? { network: this.snapshotNetwork() }
+        : {}),
       edgeState: this.snapshotEdgeState(edgeOut),
       failuresByReason: this.failures,
       activeFailures: this.snapshotFailures(),
@@ -2776,7 +3562,9 @@ export class Engine implements BehaviourCtx {
       ...(this.replyCut.size > 0 ? { repliesCut: this.activeReplyCuts() } : {}),
       ...(this.stranded.size > 0 ? strandedField(this.strandedReplies()) : {}),
       ...(this.loopStopped ? { loopStops: this.snapshotLoopStops() } : {}),
-      ...(this.ceilingSheds > 0 ? { ceilingSheds: this.ceilingSheds } : {}),
+      ...(this.eventBudgetYields > 0 || this.memoryPressureStops > 0
+        ? { runtime: this.runtimeStatus() }
+        : {}),
     };
   }
 
@@ -2823,6 +3611,37 @@ export class Engine implements BehaviourCtx {
         roundTripMs: answered > 0 ? timing.elapsed.rate(this.now) / answered : 0,
         arrivedRps: arrived,
         answeredRps: answered,
+      };
+    }
+    for (const edge of this.topology.edges) {
+      if (edge.bandwidthGbps === undefined) continue;
+      const c = this.linkSerializers.get(edge.id);
+      const requestGbps = ((c?.fwd.rate(this.now) ?? 0) * 8) / 1e9;
+      const responseGbps = ((c?.rev.rate(this.now) ?? 0) * 8) / 1e9;
+      out[edge.id] = {
+        ...(out[edge.id] ?? {
+          requestMs: 0,
+          responseMs: 0,
+          roundTripMs: 0,
+          arrivedRps: 0,
+          answeredRps: 0,
+        }),
+        bandwidthGbps: edge.bandwidthGbps,
+        requestGbps,
+        responseGbps,
+        throughputGbps: Math.max(requestGbps, responseGbps),
+        bandwidthUtil: Math.max(requestGbps, responseGbps) / edge.bandwidthGbps,
+        txQueueWaitMs:
+          c && c.accepted.rate(this.now) > 0
+            ? c.wait.rate(this.now) / c.accepted.rate(this.now)
+            : 0,
+        bandwidthDropRate: c?.dropped.rate(this.now) ?? 0,
+        requestBytesOffered: c?.requestBytesOffered ?? 0,
+        responseBytesOffered: c?.responseBytesOffered ?? 0,
+        requestBytesSerialized: c?.requestBytesSerialized ?? 0,
+        responseBytesSerialized: c?.responseBytesSerialized ?? 0,
+        requestBytesAccepted: c?.requestBytesAccepted ?? 0,
+        responseBytesAccepted: c?.responseBytesAccepted ?? 0,
       };
     }
     return out;
@@ -2905,11 +3724,15 @@ export class Engine implements BehaviourCtx {
       const hook = state.behaviour.edgeStateFor;
       for (let i = 0; i < state.out.length; i++) {
         const edge = state.out[i];
+        const declared = hook ? hook(this, state, edge, i) : null;
+        if (declared === 'withdrawn') {
+          out[edge.id] = declared;
+          continue;
+        }
         if (this.cutEdges.size > 0 && this.cutEdges.has(edge.id)) {
           out[edge.id] = 'cut';
           continue;
         }
-        const declared = hook ? hook(this, state, edge, i) : null;
         if (declared !== null) {
           out[edge.id] = declared;
           continue;
@@ -2951,11 +3774,24 @@ export class Engine implements BehaviourCtx {
   }
 
   reset(): void {
+    this.packetRng = new Rng(this.seed ^ 0x5041434b);
+    this.linkSerializers.clear();
+    this.serialJobs.clear();
+    this.sysOfferedBytes.reset();
+    this.sysServedBytes.reset();
+    this.runMeasurement?.stop(this.now, 'Simulation reset.', true);
     this.stopChaos('Simulation reset.');
     this.chaosReport = null;
     this.cutVersions.clear();
     this.rng = new Rng(this.seed);
     this.now = 0;
+    this.trafficClock = this.trafficSpec
+      ? new OfferedTrafficClock(this.trafficSpec)
+      : null;
+    this.trafficAtS = 0;
+    this.trafficGeneration = 0;
+    this.trafficJournal = [];
+    this.optionalRetryFailures = new WeakMap();
     this.storeVersions.clear();
     this.seq = 0;
     this.nextArrivalGeneration = 1;
@@ -2963,7 +3799,10 @@ export class Engine implements BehaviourCtx {
     this.freeReq = null;
     this.freeEv.length = 0;
     this.liveRequests = 0;
-    this.ceilingSheds = 0;
+    this.unmodeledOffered = 0;
+    this.lastAdvance = null;
+    this.eventBudgetYields = 0;
+    this.memoryPressureStops = 0;
     this.loopStopped = false;
     this.sysLatency.reset();
     this.sysOffered.reset();
@@ -3015,6 +3854,7 @@ export class Engine implements BehaviourCtx {
     // is replayed from its first entry instead.
     this.faults.clear();
     this.severed.clear();
+    this.cutSinceMs.clear();
     this.cutEdges.clear();
     this.dupEdges.clear();
     this.replyCut.clear();
@@ -3046,11 +3886,24 @@ export class Engine implements BehaviourCtx {
       }
     }
     this.buildNodes(null);
+    if (this.trafficClock) this.scheduleOfferedTraffic(0);
   }
 
   /* ---------------- topology wiring ---------------- */
 
-  private buildNodes(previous: Map<string, NodeState> | null): void {
+  private buildNodes(
+    previous: Map<string, NodeState> | null,
+    previousAuthored = {
+      instances: this.authoredInstances,
+      shardCapacity: this.authoredShardCapacity,
+    },
+  ): void {
+    const previouslyControlled = this.autoscaledTargets(previous);
+    const authoredResizes = new Set<string>();
+    this.postgresOperations = compilePostgresOperations(this.topology);
+    this.keyedDatabaseTraffic = this.topology.nodes.some(
+      (node) => node.kind === 'db' && node.config.databaseSharding === 1,
+    );
     this.trackCacheVersions = this.topology.nodes.some(
       (node) =>
         node.kind === 'cache' &&
@@ -3062,28 +3915,44 @@ export class Engine implements BehaviourCtx {
     this.clientIds = [];
 
     for (const node of this.topology.nodes) {
+      validateTrafficFractions(node.config);
       const kept = previous?.get(node.id);
       let state: NodeState;
-      if (kept && kept.kind === node.kind) {
+      if (
+        kept &&
+        kept.kind === node.kind &&
+        kept.config.postgresProfile === node.config.postgresProfile &&
+        kept.config.databaseSharding === node.config.databaseSharding
+      ) {
         // Preserve in-flight work across a hot swap.
         state = kept;
-        // A controller (the autoscaler) writes its scale decision into
-        // state.config[scaleField] and into this.topology, but never into the
-        // authored map. `node.config` here is the shell topology's, which still
-        // carries the authored value, so `{ ...node.config }` would revert a
-        // live autoscaled fleet and leave the controller's target pointing at a
-        // size the node no longer has. Keep the live value whenever it diverges
-        // from authored. A student edit cannot be mistaken for a controller
-        // write: updateNodeConfig moves node.config, the authored map and
-        // state.config together, so it shows no divergence and flows through.
+        // Only an unchanged authored count can retain a controller's live
+        // divergence. Manual/undo/import resizes take precedence over runtime.
         const field = state.behaviour.scaleField;
+        const oldAuthored =
+          field === undefined ? undefined : previousAuthored[field].get(node.id);
+        if (field !== undefined && node.config[field] !== oldAuthored)
+          authoredResizes.add(node.id);
         const liveScale =
           field !== undefined &&
-          state.config[field] !== this.authoredScale(node.id, field)
+          state.config[field] !== oldAuthored &&
+          node.config[field] === oldAuthored
             ? state.config[field]
             : undefined;
         const wasRamp = state.config.traffic === 'ramp';
-        state.config = { ...node.config };
+        const nextBehaviour = behaviourFor(
+          queueBehaviourKind(node.kind, node.config),
+          node.config,
+        );
+        if (nextBehaviour !== state.behaviour) {
+          state.behaviour.onDiscard?.(this, state);
+          state.behaviour = nextBehaviour;
+          state.ext = null;
+        }
+        state.config = applyQueueDeliveryConfig(
+          node.kind,
+          cloneNodeConfig(node.config),
+        );
         if (!wasRamp && state.config.traffic === 'ramp') state.rampFromMs = this.now;
         if (field !== undefined && liveScale !== undefined) {
           state.config[field] = liveScale;
@@ -3181,18 +4050,41 @@ export class Engine implements BehaviourCtx {
     this.tickNodes = [];
     for (const state of this.nodes.values()) {
       state.pollScheduled = false;
+      this.initializeMemoryObservation(state);
       // Allocate behaviour-private state before anything can run. A node kept
       // across a hot swap keeps the state it already had, so an autoscaler
       // does not forget its cooldown because an unrelated node was moved.
       if (state.ext === null && state.behaviour.initState) {
         state.ext = state.behaviour.initState(state);
+        if (
+          state.kind === 'autoscaler' &&
+          state.config.metric !== undefined &&
+          state.config.metric !== 'cpu'
+        )
+          resyncAutoscalerTarget(this, state);
       }
+      this.syncHostControls(state);
       this.pumpQueue(state);
-      if (state.behaviour.onTick) this.tickNodes.push(state);
+      if (state.behaviour.onTick || state.controls?.hasAutoscaler)
+        this.tickNodes.push(state);
     }
+    const controlled = this.autoscaledTargets(this.nodes);
+    for (const id of previouslyControlled) {
+      if (controlled.has(id)) continue;
+      const state = this.nodes.get(id);
+      if (state) this.restoreAuthoredScale(state);
+    }
+    for (const id of authoredResizes) this.resyncScalersFor(id);
   }
 
   private discardNodeState(state: NodeState): void {
+    this.heap.each((ev) => {
+      if (ev.req?.pullingAt === state && ev.req.token === ev.token)
+        this.resolve(ev.req, false, 'no-route', 0);
+      if (ev.req?.memAt === state && ev.req.token === ev.token)
+        this.releaseMemory(ev.req);
+    });
+    state.controls?.dispose();
     // Parked requests lose their thread with the node; their callers hear
     // 'no-route' once the calls they made have answered.
     this.reclaimParked(state, 'no-route');
@@ -3213,6 +4105,35 @@ export class Engine implements BehaviourCtx {
   /* ---------------- event dispatch ---------------- */
 
   private dispatch(ev: Ev): void {
+    if (ev.kind === EV_BANDWIDTH_DONE) {
+      const job = this.serialJobs.get(ev.token);
+      this.serialJobs.delete(ev.token);
+      if (!job) return;
+      const c = this.linkSerializers.get(job.edgeId);
+      if (!c || c.clock !== job.clock) return;
+      if (job.reverse) {
+        c.responseBytesSerialized += job.bytes;
+        c.rev.add(this.now, job.bytes);
+      } else {
+        c.requestBytesSerialized += job.bytes;
+        c.fwd.add(this.now, job.bytes);
+      }
+      this.runMeasurement?.payloadTransferred(this.now, job.bytes);
+      return;
+    }
+    if (ev.kind === EV_OFFERED_TRAFFIC) {
+      const clock = this.trafficClock;
+      if (!clock || Math.floor(ev.token / 2) !== this.trafficGeneration) return;
+      const atS = this.trafficAtS;
+      const source = ev.token % 2 === 1 ? clock.accept(atS) : null;
+      this.scheduleOfferedTraffic(atS);
+      if (source) {
+        const state = this.nodes.get(source);
+        if (state?.kind === 'client' && state.behaviour.generatesLoad)
+          this.offerRequest(state, clock.acceptedTrafficClass);
+      }
+      return;
+    }
     if (ev.kind === EV_CHAOS) {
       if (ev.nodeId === String(this.chaosGeneration)) this.onChaosEvent(ev.token);
       return;
@@ -3267,12 +4188,14 @@ export class Engine implements BehaviourCtx {
         // now offered to the target. A caller that already gave up during the
         // crossing leaves a resolved request, which is dropped here.
         if (ev.req && ev.req.token === ev.token && !ev.req.resolved) {
+          this.releasePull(ev.req);
           if (ev.req.networkSentAt !== undefined && this.cutEdges.has(ev.req.viaEdge)) {
             this.resolve(ev.req, false, 'partitioned', 0);
           } else {
             this.recordNetworkArrival(ev.req);
             this.admit(state, ev.req);
           }
+          if (state.behaviour.pullsFromQueues) this.pumpWorker(state);
         }
         break;
       case EV_NETWORK_ANSWER:
@@ -3280,8 +4203,15 @@ export class Engine implements BehaviourCtx {
         break;
       case EV_BEHAVIOUR_WAKE:
         if (ev.req && ev.req.token === ev.token && !ev.req.resolved) {
-          state.behaviour.onWake?.(this, state, ev.req);
+          if (!state.controls?.wake(ev.req))
+            state.behaviour.onWake?.(this, state, ev.req);
         }
+        break;
+      case EV_HOST_DEPENDENCY_READY:
+        if (ev.req && ev.req.token === ev.token && !ev.req.resolved)
+          if (ev.req.lostReason !== null)
+            this.resolve(ev.req, false, ev.req.lostReason, ev.req.ownMs);
+          else this.dispatchDownstream(state, ev.req);
         break;
       case EV_FAULT_ENDS: {
         const fault = this.faults.get(ev.nodeId);
@@ -3320,6 +4250,9 @@ export class Engine implements BehaviourCtx {
     const req = ev.req;
     if (!req || req.token !== ev.token) return;
     switch (ev.kind) {
+      case EV_HOST_DEPENDENCY_READY:
+        if (!req.resolved) this.resolve(req, false, 'no-route', req.ownMs);
+        break;
       case EV_SERVICE_DONE:
       case EV_LINK_ARRIVE:
       case EV_PAUSE_ADMIT:
@@ -3344,7 +4277,21 @@ export class Engine implements BehaviourCtx {
 
   /* ---------------- client ---------------- */
 
+  private scheduleOfferedTraffic(afterS: number): void {
+    const next = this.trafficClock?.nextCandidate(afterS);
+    if (!next) return;
+    this.trafficAtS = next.atS;
+    this.push(
+      next.atS * 1000,
+      EV_OFFERED_TRAFFIC,
+      '',
+      null,
+      this.trafficGeneration * 2 + (next.arrival ? 1 : 0),
+    );
+  }
+
   private scheduleArrival(nodeId: string): void {
+    if (this.trafficSpec) return;
     const state = this.nodes.get(nodeId);
     if (!state || !state.behaviour.generatesLoad) return;
     const pattern = state.config.traffic;
@@ -3465,48 +4412,48 @@ export class Engine implements BehaviourCtx {
   }
 
   /** One request from this client, counted as offered and sent on its way. */
-  private offerRequest(state: NodeState): void {
-    /*
-     * Past the live-request ceiling the request is still OFFERED, and
-     * saying so is the whole point. Returning silently here left every
-     * rate reading zero while the design was maximally overloaded: a
-     * client sending a million a second reported "offered 0.0/s, served
-     * 0.0/s, 0.0% failed" beside a service pinned at 100% busy, which
-     * reads as an idle system rather than a drowning one.
-     *
-     * So it is counted and then shed. The ceiling is this engine
-     * protecting itself rather than anything the design did, but a
-     * request the system could not take IS a shed from the reader's
-     * side, and the alternative is a meter that lies at exactly the
-     * moment it matters most.
-     */
+  private offerRequest(
+    state: NodeState,
+    trafficClass?: 'normal' | 'bad-ip' | 'bad-header',
+  ): void {
+    this.advanceOffers++;
+    // An unusually large synchronous fan-out/batch can cross the advance
+    // watermark. Its generated arrivals remain unresolved/model-limited,
+    // never relabeled as the application's own rejected requests.
     if (this.liveRequests >= MAX_LIVE_REQUESTS) {
+      this.runMeasurement?.offer(this.now, null, trafficClass);
       this.totalRequests++;
       this.sysOffered.add(this.now, 1);
       state.arrivals.add(this.now, 1);
-      state.sheds.add(this.now, 1);
-      state.totalFailed++;
-      this.totalFailed++;
-      this.failures.shed++;
-      this.ceilingSheds++;
-      this.sysFailed.add(this.now, 1);
+      this.unmodeledOffered++;
+      this.memoryPressureStops++;
       const route = state.route;
-      if (route !== null) {
-        route.totalRequests++;
-        routeFailed(route, this.now, 'shed');
-      }
+      if (route !== null) route.totalRequests++;
       const tally = this.tally;
       if (tally !== null) {
         tally.arrived++;
-        tallyFailure(tally, 'shed');
-        const rt = tallyRoute(tally, state.id);
-        rt.arrived++;
-        tallyFailure(rt, 'shed');
+        tallyRoute(tally, state.id).arrived++;
       }
       return;
     }
 
     const root = this.acquireReq();
+    root.payloadCompression = this.payloadCompressionConfig() ?? undefined;
+    if (this.payloadEnabled()) {
+      const payload = samplePacketSize(
+        this.trafficSpec?.profile.packetSize ??
+          this.topology.packetSize ??
+          DEFAULT_PACKET_SIZE,
+        this.packetRng,
+      );
+      root.requestBytes = payload.requestBytes;
+      root.responseBytes = payload.responseBytes;
+      this.sysOfferedBytes.add(this.now, payload.requestBytes + payload.responseBytes);
+      this.runMeasurement?.payloadOffered(
+        this.now,
+        payload.requestBytes + payload.responseBytes,
+      );
+    }
     root.nodeId = state.id;
     root.parent = null;
     root.rootStartMs = this.now;
@@ -3520,7 +4467,23 @@ export class Engine implements BehaviourCtx {
     // whole chain agrees on which partition/record is being touched. One
     // draw whatever the skew, so the draws after it never move.
     root.key = keyForDraw(this.rng.next(), effectiveKeySkew(state.config.keySkew));
+    const badIp = state.config.badIpFraction ?? 0;
+    const badHeader = state.config.badHeaderFraction ?? 0;
+    if (trafficClass !== undefined) root.trafficClass = trafficClass;
+    else if (badIp + badHeader > 0) {
+      const draw = this.rng.next();
+      root.trafficClass =
+        draw < badIp ? 'bad-ip' : draw < badIp + badHeader ? 'bad-header' : 'normal';
+    }
     root.rid = ++this.ridSeq;
+    if (this.postgresOperations || this.keyedDatabaseTraffic) {
+      const isWrite = this.rng.next() >= (state.config.readFraction ?? 0.9);
+      this.classifyOperation(root, isWrite);
+      root.sourceOperationId = isWrite ? 'business.write' : 'business.read';
+    }
+    if (root.trafficClass === 'bad-ip' || root.trafficClass === 'bad-header')
+      root.attackTracking = { blocked: false, leaked: false };
+    this.runMeasurement?.offer(this.now, root.rid, root.trafficClass);
     root.path = 0;
     const log = this.opLog;
     if (log !== null) log.invoke(this.now, root.rid, state.id, root.key);
@@ -3553,6 +4516,20 @@ export class Engine implements BehaviourCtx {
    * for anything else every distinct downstream is called and joined.
    */
   private dispatchDownstream(state: NodeState, req: Req): void {
+    if (req.resolved) return;
+    if (req.lostReason !== null && req.pending <= 0) {
+      this.resolve(req, false, req.lostReason, req.ownMs);
+      return;
+    }
+    if (state.controls && state.out.length > 0) {
+      if (!state.controls.acquire(req)) return;
+      const delay = state.controls.dependencyDelay(req);
+      if (delay > 0) {
+        req.ownMs += delay;
+        this.push(this.now + delay, EV_HOST_DEPENDENCY_READY, state.id, req, req.token);
+        return;
+      }
+    }
     if (req.hop >= MAX_HOP_DEPTH) {
       this.stoppedInLoop(state);
       this.resolve(req, false, 'depth', req.ownMs);
@@ -3687,6 +4664,13 @@ export class Engine implements BehaviourCtx {
     edge: SimEdge,
     attempt: number,
   ): void {
+    const refusal = parentState.controls?.dependencyRejection(parent);
+    if (refusal) {
+      parentState.errors.add(this.now, 1);
+      parentState.totalFailed++;
+      this.childResolved(parent, false, refusal, 0);
+      return;
+    }
     const target = this.nodes.get(edge.to);
     if (!target) {
       this.childResolved(parent, false, 'no-route', 0);
@@ -3789,7 +4773,9 @@ export class Engine implements BehaviourCtx {
     child.detached = parent.detached;
     child.key = parent.key;
     child.isWrite = parent.isWrite;
+    child.trafficClass = parent.trafficClass;
     child.operationClassified = parent.operationClassified;
+    child.sourceOperationId = parent.sourceOperationId;
     child.rid = parent.rid;
     this.shareBudget(parent, child);
     // A call through a part that picks one way on is named by that part,
@@ -3833,7 +4819,9 @@ export class Engine implements BehaviourCtx {
       twin.detached = child.detached;
       twin.key = child.key;
       twin.isWrite = child.isWrite;
+      twin.trafficClass = child.trafficClass;
       twin.operationClassified = child.operationClassified;
+      twin.sourceOperationId = child.sourceOperationId;
       twin.rid = child.rid;
       twin.path = child.path;
       this.shareBudget(parent, twin);
@@ -3855,42 +4843,71 @@ export class Engine implements BehaviourCtx {
     // exactly as propagation delay does for a real caller.
     this.armTimeout(parentState, child);
 
-    // Link propagation delay. Absent (the case for every topology today) this
-    // is a plain synchronous admission and the event stream is unchanged.
-    // bandwidthRps is declared on SimEdge but not yet applied; the networking
-    // phase adds it alongside this delay.
-    // The first copy is offered first, and the second right behind it.
-    const profile = linkProfile(this.nodes.get(edge.from)?.config, target.config, edge);
-    const linkMs = crossingDelay(profile.requestMs, profile.jitterMs, () =>
+    // Unlimited links retain the original propagation/admission fast path.
+    // Limited links add independent FIFO byte serialization for each copy.
+    const profile = linkProfile(
+      hostNetworkConfig(this.nodes.get(edge.from)?.config),
+      hostNetworkConfig(target.config),
+      edge,
+    );
+    let linkMs = crossingDelay(profile.requestMs, profile.jitterMs, () =>
       this.rng.next(),
     );
+    const propagationMs = linkMs;
     const observed =
       profile.scope !== 'unplaced' ||
       edge.responseLatencyMs !== undefined ||
       edge.jitterMs !== undefined ||
       edge.responseLossRate !== undefined;
-    if (observed) {
-      child.networkSentAt = this.now;
-      child.networkRequestMs = linkMs;
-      if (twin !== null) {
-        twin.networkSentAt = this.now;
-        twin.networkRequestMs = linkMs;
+    const observeBandwidth = edge.bandwidthGbps !== undefined;
+    if (!observeBandwidth) {
+      if (this.payloadModelEnabled)
+        this.runMeasurement?.payloadTransferred(
+          this.now,
+          (child.requestBytes ?? 4096) * (twin === null ? 1 : 2),
+        );
+      if (observed) {
+        child.networkSentAt = this.now;
+        child.networkRequestMs = linkMs;
+        if (twin !== null) {
+          twin.networkSentAt = this.now;
+          twin.networkRequestMs = linkMs;
+        }
       }
-    }
-    if (linkMs > 0) {
-      this.push(this.now + linkMs, EV_LINK_ARRIVE, target.id, child, child.token);
+      if (linkMs > 0) {
+        this.push(this.now + linkMs, EV_LINK_ARRIVE, target.id, child, child.token);
+        if (twin !== null)
+          this.push(this.now + linkMs, EV_LINK_ARRIVE, target.id, twin, twin.token);
+        return;
+      }
+      this.recordNetworkArrival(child);
+      this.admit(target, child);
       if (twin !== null) {
-        this.push(this.now + linkMs, EV_LINK_ARRIVE, target.id, twin, twin.token);
+        this.recordNetworkArrival(twin);
+        this.admit(target, twin);
       }
       return;
     }
-
-    this.recordNetworkArrival(child);
-    this.admit(target, child);
-    if (twin !== null) {
-      this.recordNetworkArrival(twin);
-      this.admit(target, twin);
-    }
+    const deliver = (call: Req) => {
+      const tx = this.serialize(edge, call.requestBytes ?? 4096, false);
+      if (tx === null) {
+        this.resolve(call, false, 'bandwidth', 0);
+        return;
+      }
+      linkMs = propagationMs + tx;
+      if (observed || observeBandwidth) {
+        call.networkSentAt = this.now;
+        call.networkRequestMs = linkMs;
+      }
+      if (linkMs > 0)
+        this.push(this.now + linkMs, EV_LINK_ARRIVE, target.id, call, call.token);
+      else {
+        this.recordNetworkArrival(call);
+        this.admit(target, call);
+      }
+    };
+    deliver(child);
+    if (twin !== null) deliver(twin);
   }
 
   /* ---------------- admission ---------------- */
@@ -3961,6 +4978,14 @@ export class Engine implements BehaviourCtx {
    * at the door comes in once the node carries on, without arriving twice.
    */
   private enter(state: NodeState, req: Req): void {
+    if (
+      req.attackTracking &&
+      !req.attackTracking.leaked &&
+      (state.kind === 'service' || state.kind === 'worker' || state.kind === 'db')
+    ) {
+      req.attackTracking.leaked = true;
+      this.runMeasurement?.attackLeaked(this.now);
+    }
     // A crashed node accepts nothing. Checked before the behaviour runs, so a
     // crash takes a node out whatever kind it is, and the caller sees an
     // immediate failure it can retry (or that its breaker can count).
@@ -3979,6 +5004,8 @@ export class Engine implements BehaviourCtx {
       return;
     }
 
+    if (state.controls && !state.controls.admit(req)) return;
+    if (!this.reserveMemory(state, req)) return;
     const b = state.behaviour;
     const action = b.onAdmit ? b.onAdmit(this, state, req) : 'serve';
 
@@ -4072,7 +5099,26 @@ export class Engine implements BehaviourCtx {
    */
   private ownServiceMs(state: NodeState, req: Req, drawnMs: number): number {
     const factor = this.slowFactorOf(state);
-    const extra = req.extraServiceMs;
+    const compute = state.kind === 'service' || state.kind === 'worker';
+    const codec = compute
+      ? codecCpuMs(
+          req.requestBytes ?? 4096,
+          req.responseBytes ?? 16384,
+          req.payloadCompression,
+        )
+      : 0;
+    if (compute && req.payloadCompression) {
+      const expanded = decompressedPayloadBytes(
+        req.requestBytes ?? 4096,
+        req.responseBytes ?? 16384,
+        req.payloadCompression,
+      );
+      this.runMeasurement?.payloadDecompressed(
+        this.now,
+        expanded.requestBytes + expanded.responseBytes,
+      );
+    }
+    const extra = req.extraServiceMs + codec;
     const wait = req.extraWaitMs;
     req.extraServiceMs = 0;
     req.extraWaitMs = 0;
@@ -4107,12 +5153,19 @@ export class Engine implements BehaviourCtx {
     msg.rootStartMs = this.now;
     msg.enterMs = this.now;
     msg.hop = req.hop;
+    msg.trafficClass = req.trafficClass;
     msg.detached = true;
     msg.rid = req.rid;
     msg.path = req.path;
     this.shareBudget(req, msg);
     // The caller hears yes now, so a job that fails later fails where no
     // client sees it. The tally counts those for a check to see.
+    if (this.postgresOperations || this.keyedDatabaseTraffic) {
+      msg.key = req.key;
+      msg.isWrite = req.isWrite;
+      msg.operationClassified = req.operationClassified;
+      msg.sourceOperationId = req.sourceOperationId;
+    }
     const tally = this.tally;
     if (tally !== null) {
       tally.jobsQueued++;
@@ -4174,7 +5227,9 @@ export class Engine implements BehaviourCtx {
     msg.detached = true;
     msg.key = req.key;
     msg.isWrite = req.isWrite;
+    msg.trafficClass = req.trafficClass;
     msg.operationClassified = req.operationClassified;
+    msg.sourceOperationId = req.sourceOperationId;
     msg.relayAcked = promisesWrite || undefined;
     msg.cacheWriteToken = writeToken;
     msg.rid = req.rid;
@@ -4235,6 +5290,7 @@ export class Engine implements BehaviourCtx {
   }
 
   private startService(state: NodeState, req: Req): void {
+    if (state.controls && !state.controls.admit(req)) return;
     state.busy++;
     req.holdingSlot = true;
     req.heldAt = state;
@@ -4425,6 +5481,7 @@ export class Engine implements BehaviourCtx {
 
   /** One parked thread is gone: give its slot back and mark its request lost. */
   private loseThread(state: NodeState, req: Req, reason: FailureReason): void {
+    this.releaseMemory(req);
     req.heldAt = null;
     this.leaveInstance(state, req);
     req.lostReason = reason;
@@ -4448,7 +5505,10 @@ export class Engine implements BehaviourCtx {
       return;
     }
     const capacity = this.effectiveCapacity(state);
-    while (state.busy < capacity && state.waitHead < state.waiting.length) {
+    while (
+      state.busy + (state.pullingInFlight ?? 0) < capacity &&
+      state.waitHead < state.waiting.length
+    ) {
       const req = state.waiting[state.waitHead];
       state.waiting[state.waitHead] = undefined as unknown as Req;
       state.waitHead++;
@@ -4467,7 +5527,10 @@ export class Engine implements BehaviourCtx {
     // the consumer's own line when every slot is taken. Its caller is waiting
     // on it (and a blocking caller holds a slot for it), so that line is
     // served first, ahead of the buffered messages that nobody waits on.
-    while (state.busy < capacity && state.waitHead < state.waiting.length) {
+    while (
+      state.busy + (state.pullingInFlight ?? 0) < capacity &&
+      state.waitHead < state.waiting.length
+    ) {
       const req = state.waiting[state.waitHead];
       state.waiting[state.waitHead] = undefined as unknown as Req;
       state.waitHead++;
@@ -4475,18 +5538,84 @@ export class Engine implements BehaviourCtx {
       if (req.resolved) continue;
       this.startService(state, req);
     }
-    while (state.busy < capacity) {
-      const msg = this.takeFromSources(state);
-      if (!msg) break;
+    while (state.busy + (state.pullingInFlight ?? 0) < capacity) {
+      const head = this.takeFromSources(state, true);
+      if (!head) break;
+      const bytes = requestMemoryBytes(
+        state.config,
+        head.requestBytes ?? 4096,
+        head.responseBytes ?? 16384,
+        head.payloadCompression,
+      );
+      const expanded = decompressedPayloadBytes(
+        head.requestBytes ?? 4096,
+        head.responseBytes ?? 16384,
+        head.payloadCompression,
+      );
+      const tooLarge =
+        state.config.maxDecompressedPayloadMb !== undefined &&
+        expanded.requestBytes + expanded.responseBytes >
+          state.config.maxDecompressedPayloadMb * 1048576;
+      const memoryFull =
+        state.config.memoryMb !== undefined &&
+        this.memoryUsedBytes(state) + bytes >
+          this.liveMemoryInstances(state) * state.config.memoryMb * 1048576;
+      if (
+        !tooLarge &&
+        memoryFull &&
+        (state.busy + (state.pullingInFlight ?? 0) > 0 ||
+          (state.memoryReservedBytes ?? 0) > 0)
+      )
+        break;
+      const edge =
+        state.sources.length > 0
+          ? this.topology.edges.find(
+              (e) => e.from === head.bufferSourceId && e.to === state.id && !e.control,
+            )
+          : undefined;
+      if (
+        !tooLarge &&
+        !memoryFull &&
+        edge?.bandwidthGbps !== undefined &&
+        !(this.linkSerializers.get(edge.id)?.clock ?? new LinkSerializer()).canTransmit(
+          this.now,
+          head.requestBytes ?? 4096,
+          edge.bandwidthGbps,
+        )
+      ) {
+        if (!state.pollScheduled) {
+          state.pollScheduled = true;
+          this.push(this.now + 250, EV_WORKER_POLL, state.id, null, 0);
+        }
+        break;
+      }
+      const msg = this.takeFromSources(state)!;
       msg.nodeId = state.id;
       msg.enterMs = this.now;
+      if (!this.reserveMemory(state, msg)) continue;
+      if (edge?.bandwidthGbps !== undefined) {
+        const tx = this.serialize(edge, msg.requestBytes ?? 4096, false);
+        if (tx === null) {
+          this.reject(state, msg, 'bandwidth', 0);
+          continue;
+        }
+        msg.viaEdge = edge.id;
+        msg.networkSentAt = this.now;
+        msg.networkRequestMs = tx;
+        msg.pullingAt = state;
+        state.pullingInFlight = (state.pullingInFlight ?? 0) + 1;
+        this.push(this.now + tx, EV_LINK_ARRIVE, state.id, msg, msg.token);
+        continue;
+      }
+      if (msg.requestBytes !== undefined)
+        this.runMeasurement?.payloadTransferred(this.now, msg.requestBytes);
       state.arrivals.add(this.now, 1);
       this.startService(state, msg);
     }
   }
 
   /** Round-robin-free deterministic pull: oldest message across feeding queues. */
-  private takeFromSources(state: NodeState): Req | null {
+  private takeFromSources(state: NodeState, peek = false): Req | null {
     let best: NodeState | null = null;
     let bestTime = Infinity;
     for (let i = 0; i < state.sources.length; i++) {
@@ -4500,6 +5629,8 @@ export class Engine implements BehaviourCtx {
     }
     if (!best) return null;
     const msg = best.waiting[best.waitHead];
+    msg.bufferSourceId = best.id;
+    if (peek) return msg;
     best.waiting[best.waitHead] = undefined as unknown as Req;
     best.waitHead++;
     this.compactWaiting(best);
@@ -4735,7 +5866,36 @@ export class Engine implements BehaviourCtx {
   ): void {
     if (req.resolved) return;
     req.resolved = true;
+    this.releasePull(req);
+    this.releaseMemory(req);
     const resolvedAt = this.nodes.get(req.nodeId);
+    if (
+      resolvedAt &&
+      (resolvedAt.kind === 'client' ||
+        resolvedAt.kind === 'lb' ||
+        resolvedAt.kind === 'anycast' ||
+        resolvedAt.kind === 'cdn')
+    ) {
+      if (req.trafficClass === 'bad-ip' || req.trafficClass === 'bad-header') {
+        this.countCustom(resolvedAt, 'attack-settled', 1);
+        if (
+          !ok &&
+          req.attackTracking &&
+          !req.attackTracking.blocked &&
+          !req.attackTracking.leaked &&
+          (resolvedAt.kind === 'anycast' ||
+            resolvedAt.kind === 'lb' ||
+            resolvedAt.kind === 'cdn')
+        ) {
+          req.attackTracking.blocked = true;
+          this.runMeasurement?.attackBlocked(this.now);
+        }
+      } else {
+        this.countCustom(resolvedAt, 'normal-settled', 1);
+        if (!ok) this.countCustom(resolvedAt, 'normal-failed', 1);
+      }
+    }
+    resolvedAt?.controls?.resolved(req, ok, reason);
     resolvedAt?.behaviour.onResolved?.(this, resolvedAt, req, ok);
 
     // A blocking node's slot is held until its request resolves, and every
@@ -4805,6 +5965,8 @@ export class Engine implements BehaviourCtx {
 
     if (parent === null) {
       if (req.detached || req.abandoned) {
+        if (req.abandoned && !req.detached)
+          this.runMeasurement?.lateWork(this.now, req.rid);
         // Either a queue message that finished its worker path, or work the
         // caller already timed out on. Nobody is waiting for this result.
         if (ok && req.ackedIn !== null) req.ackedIn.writesLanded++;
@@ -4827,6 +5989,15 @@ export class Engine implements BehaviourCtx {
       }
       // Root request measured at the client.
       const total = this.now - req.rootStartMs;
+      this.runMeasurement?.settle(
+        this.now,
+        req.rootStartMs,
+        ok,
+        total,
+        reason,
+        req.rid,
+        req.trafficClass,
+      );
       if (this.chaosActive) {
         if (ok) tallyLatency(this.chaosActive.counts, total);
         else tallyFailure(this.chaosActive.counts, reason);
@@ -4868,6 +6039,11 @@ export class Engine implements BehaviourCtx {
         }
       }
       if (ok) {
+        if (req.requestBytes !== undefined) {
+          const bytes = req.requestBytes + (req.responseBytes ?? 0);
+          this.sysServedBytes.add(this.now, bytes);
+          this.runMeasurement?.payloadServed(this.now, bytes);
+        }
         this.sysGood.add(this.now, 1);
         this.sysLatency.add(this.now, total);
         if (client) {
@@ -4911,13 +6087,29 @@ export class Engine implements BehaviourCtx {
     }
     if (replyEdge && req.networkSentAt !== undefined) {
       const profile = linkProfile(
-        this.nodes.get(replyEdge.from)?.config,
-        this.nodes.get(replyEdge.to)?.config,
+        hostNetworkConfig(this.nodes.get(replyEdge.from)?.config),
+        hostNetworkConfig(this.nodes.get(replyEdge.to)?.config),
         replyEdge,
       );
-      const delay = crossingDelay(profile.responseMs, profile.jitterMs, () =>
+      let delay = crossingDelay(profile.responseMs, profile.jitterMs, () =>
         this.rng.next(),
       );
+      const tx =
+        reason === 'bandwidth'
+          ? 0
+          : this.serialize(
+              replyEdge,
+              ok
+                ? (req.responseBytes ?? 16384)
+                : Math.min(512, req.responseBytes ?? 512),
+              true,
+            );
+      if (tx === null) {
+        this.childResolvedFrom(req, parent, false, 'bandwidth', latencyMs);
+        this.recycle(req);
+        return;
+      }
+      delay += tx;
       const answer = parkedEv(EV_NETWORK_ANSWER, this.now, req, req.token);
       answer.parent = parent;
       answer.parentToken = parent.token;
@@ -4931,6 +6123,11 @@ export class Engine implements BehaviourCtx {
       return;
     }
     // A paused caller is handed the answer when it carries on.
+    if (req.requestBytes !== undefined)
+      this.runMeasurement?.payloadTransferred(
+        this.now,
+        ok ? (req.responseBytes ?? 16384) : Math.min(512, req.responseBytes ?? 512),
+      );
     if (this.pausedCount > 0 && this.holdAnswer(req, parent, ok, reason, latencyMs)) {
       return;
     }
@@ -4946,6 +6143,26 @@ export class Engine implements BehaviourCtx {
     if (parent.lostReason !== null) {
       this.childResolved(parent, false, parent.lostReason, 0);
       return;
+    }
+    const pending = this.optionalRetryFailures.get(parent);
+    if (pending?.token === parent.token && pending.attempt === parent.retryAttempt) {
+      this.optionalRetryFailures.delete(parent);
+      const budget = Math.max(
+        0,
+        Math.floor(state.config.retries),
+        state.config.hostControls?.sidecar?.enabled
+          ? state.config.hostControls.sidecar.config.retries
+          : 0,
+      );
+      if (parent.retryAttempt > budget) {
+        this.childResolved(
+          parent,
+          false,
+          pending.reason,
+          pending.latencyMs + this.now - pending.scheduledAtMs,
+        );
+        return;
+      }
     }
     const out = state.behaviour.outgoing?.(this, state, parent) ?? state.out;
     const edge = out.find((e) => e.id === parent.retryTarget);
@@ -4978,11 +6195,18 @@ export class Engine implements BehaviourCtx {
     if (caller && caller.behaviour.observesOutcome) {
       caller.behaviour.onDownstreamResult!(this, caller, child, ok, reason);
     }
+    if (parent.lostReason === null) caller?.controls?.observe(child, ok, reason);
 
     if (!ok) {
       const parentState = this.nodes.get(parent.nodeId);
       const retries = parentState
-        ? Math.max(0, Math.floor(parentState.config.retries))
+        ? Math.max(
+            0,
+            Math.floor(parentState.config.retries),
+            parentState.config.hostControls?.sidecar?.enabled
+              ? parentState.config.hostControls.sidecar.config.retries
+              : 0,
+          )
         : 0;
       // A parent whose thread was lost (see reclaimParked) has nobody left to
       // retry, so the failure goes straight to the join.
@@ -5008,6 +6232,17 @@ export class Engine implements BehaviourCtx {
           const delay = backoff * (0.5 + this.rng.next());
           parent.retryTarget = edge.id;
           parent.retryAttempt = attempt;
+          if (
+            parentState.config.deliveryRetry?.enabled ||
+            parentState.config.hostControls?.sidecar?.enabled
+          )
+            this.optionalRetryFailures.set(parent, {
+              token: parent.token,
+              attempt,
+              reason,
+              latencyMs,
+              scheduledAtMs: this.now,
+            });
           const log = this.opLog;
           if (log !== null)
             log.retry(this.now, parent.rid, parentState.id, edge.to, attempt);
@@ -5226,11 +6461,16 @@ export class Engine implements BehaviourCtx {
    * is credited. Booked against `errors` rather than `sheds` because a
    * throttle or an open circuit is a deliberate refusal, not queue overflow.
    */
-  reject(stateLike: NodeStateLike, req: ReqLike, reason: FailureReason): void {
+  reject(
+    stateLike: NodeStateLike,
+    req: ReqLike,
+    reason: FailureReason,
+    latencyMs = 0,
+  ): void {
     const state = stateLike as NodeState;
     state.errors.add(this.now, 1);
     state.totalFailed++;
-    this.resolve(req as Req, false, reason, 0);
+    this.resolve(req as Req, false, reason, latencyMs);
   }
 
   resumeAdmission(stateLike: NodeStateLike, reqLike: ReqLike): void {
@@ -5377,6 +6617,23 @@ export class Engine implements BehaviourCtx {
     return fault !== undefined && state !== undefined && this.downBy(fault, state);
   }
 
+  routeUnavailableSince(edge: SimEdge): number | null {
+    const cut = this.cutSinceMs.get(edge.id);
+    const fault = this.faults.get(edge.to);
+    const crashed = this.isCrashed(edge.to) ? fault!.sinceMs : undefined;
+    if (cut === undefined) return crashed ?? null;
+    return crashed === undefined ? cut : Math.min(cut, crashed);
+  }
+
+  routingLoad(nodeId: string): number {
+    const state = this.nodes.get(nodeId);
+    if (!state) return Infinity;
+    return (
+      state.behaviour.load?.(this, state) ??
+      (state.busy + this.queueDepth(state)) / this.effectiveCapacity(state)
+    );
+  }
+
   /**
    * Does `fault` leave `state` with nothing serving? A crash does, and so
    * does losing one instance of a node that runs only one.
@@ -5401,6 +6658,7 @@ export class Engine implements BehaviourCtx {
     stateLike: NodeStateLike,
     reqLike: ReqLike,
     onDrained: (ctx: BehaviourCtx, state: NodeStateLike, req: ReqLike) => void,
+    drawnOwnMs?: number,
   ): void {
     const state = stateLike as NodeState;
     const req = reqLike as Req;
@@ -5413,7 +6671,8 @@ export class Engine implements BehaviourCtx {
     const ms = this.ownServiceMs(
       state,
       req,
-      this.rng.serviceTime(state.config.serviceMs, state.config.serviceCv),
+      drawnOwnMs ??
+        this.rng.serviceTime(state.config.serviceMs, state.config.serviceCv),
     );
     req.ownMs = ms;
     if (ms > 0) {
@@ -5498,7 +6757,10 @@ export class Engine implements BehaviourCtx {
   ): boolean {
     const state = stateLike as NodeState;
     const from = fromLike as Req | undefined;
-    if (this.liveRequests >= MAX_LIVE_REQUESTS) return false;
+    if (this.liveRequests >= MAX_LIVE_REQUESTS) {
+      this.memoryPressureStops++;
+      return false;
+    }
     if (this.cutEdges.size > 0 && this.cutEdges.has(edge.id)) return false;
     if (!this.nodes.has(edge.to)) return false;
     const msg = this.acquireReq();
@@ -5518,6 +6780,8 @@ export class Engine implements BehaviourCtx {
     msg.detached = true;
     msg.key = ((Math.floor(key) % KEYSPACE) + KEYSPACE) % KEYSPACE;
     msg.operationClassified = from?.operationClassified;
+    msg.trafficClass = from?.trafficClass;
+    msg.sourceOperationId = from?.sourceOperationId;
     msg.cacheRefreshToken = cacheRefreshToken;
     // A message of its own, so a request of its own.
     msg.rid = ++this.ridSeq;
@@ -5690,6 +6954,13 @@ export class Engine implements BehaviourCtx {
       // Exponential smoothing over roughly a 1s window.
       const alpha = 1 - exp(-dt / 500);
       state.utilization += (instant - state.utilization) * alpha;
+      if (state.config.memoryMb !== undefined) {
+        const limit = this.liveMemoryInstances(state) * state.config.memoryMb * 1048576;
+        const memory = limit > 0 ? this.memoryUsedBytes(state) / limit : 0;
+        state.memoryUtilization =
+          (state.memoryUtilization ?? 0) +
+          (memory - (state.memoryUtilization ?? 0)) * alpha;
+      }
       state.busyMsAccum += busy * dt;
     }
   }
@@ -5703,7 +6974,65 @@ export class Engine implements BehaviourCtx {
   private runTicks(dtMs: number): void {
     for (let i = 0; i < this.tickNodes.length; i++) {
       const state = this.tickNodes[i];
-      state.behaviour.onTick!(this, state, dtMs);
+      state.behaviour.onTick?.(this, state, dtMs);
+      state.controls?.tick(dtMs);
+    }
+  }
+
+  private syncHostControls(state: NodeState): void {
+    const disabled =
+      state.controls?.hasAutoscaler && !state.config.hostControls?.autoscaler?.enabled;
+    if (state.config.hostControls !== undefined && !state.controls) {
+      state.controls = new HostControlRuntime(this, state, (req) =>
+        this.dispatchDownstream(state, req as Req),
+      );
+      for (let i = state.waitHead; i < state.waiting.length; i++)
+        state.controls.rememberAdmission(state.waiting[i]);
+    } else state.controls?.sync();
+    if (disabled) this.restoreAuthoredScale(state);
+  }
+
+  private autoscaledTargets(nodes: Map<string, NodeState> | null): Set<string> {
+    const targets = new Set<string>();
+    for (const state of nodes?.values() ?? []) {
+      if (state.controls?.hasAutoscaler) targets.add(state.id);
+      if (state.kind === 'autoscaler' && state.ctrl[0]) targets.add(state.ctrl[0].to);
+    }
+    return targets;
+  }
+
+  private restoreAuthoredScale(state: NodeState): void {
+    const field = state.behaviour.scaleField;
+    if (field === undefined) return;
+    const authored = this.authoredScale(state.id, field);
+    const fault = this.faults.get(state.id);
+    const wasDown = fault !== undefined && this.downBy(fault, state);
+    if (field === 'instances') state.config.instances = authored;
+    else if (authored !== undefined) state.config.shardCapacity = authored;
+    const node = this.topology.nodes.find((candidate) => candidate.id === state.id);
+    if (node) {
+      if (field === 'instances') node.config.instances = authored;
+      else if (authored !== undefined) node.config.shardCapacity = authored;
+    }
+    this.refitInstanceCrash(state, wasDown);
+    this.pumpQueue(state);
+  }
+
+  private resyncScalersFor(id: string): void {
+    const host = this.nodes.get(id);
+    const setting = host?.config.hostControls?.autoscaler;
+    if (host?.controls && setting?.enabled) {
+      // Recreate only this policy through the runtime's public sync API.
+      // Other host controls retain their permits, waiters and counters.
+      setting.enabled = false;
+      host.controls.sync();
+      setting.enabled = true;
+      host.controls.sync();
+      host.controls.tick(0);
+    }
+    for (const state of this.nodes.values()) {
+      if (state.kind === 'autoscaler' && state.ctrl[0]?.to === id)
+        resyncAutoscalerTarget(this, state);
     }
   }
 
@@ -5864,7 +7193,9 @@ export class Engine implements BehaviourCtx {
       pooled.networkRequestMs = undefined;
       pooled.key = 0;
       pooled.isWrite = false;
+      pooled.trafficClass = undefined;
       pooled.operationClassified = undefined;
+      pooled.sourceOperationId = undefined;
       pooled.valueVersion = undefined;
       pooled.relayAcked = undefined;
       pooled.cacheWriteToken = undefined;
@@ -5931,6 +7262,13 @@ export class Engine implements BehaviourCtx {
   }
 
   private recycle(req: Req): void {
+    this.releasePull(req);
+    req.payloadCompression = undefined;
+    req.attackTracking = undefined;
+    this.releaseMemory(req);
+    req.requestBytes = undefined;
+    req.responseBytes = undefined;
+    req.bufferSourceId = undefined;
     this.liveRequests--;
     // Bump the token so any timer still referencing this incarnation is stale.
     req.token = (req.token + 1) | 0;
@@ -5948,6 +7286,15 @@ export class Engine implements BehaviourCtx {
     }
     req.next = this.freeReq;
     this.freeReq = req;
+  }
+
+  private releasePull(req: Req): void {
+    if (!req.pullingAt) return;
+    req.pullingAt.pullingInFlight = Math.max(
+      0,
+      (req.pullingAt.pullingInFlight ?? 0) - 1,
+    );
+    req.pullingAt = undefined;
   }
 
   private stoppedInLoop(state: NodeState): void {
@@ -5970,6 +7317,10 @@ export class Engine implements BehaviourCtx {
 
   /** Share `from`'s loop budget with `to`, which holds none yet. */
   private shareBudget(from: Req, to: Req): void {
+    to.attackTracking = from.attackTracking;
+    to.payloadCompression = from.payloadCompression;
+    to.requestBytes = from.requestBytes;
+    to.responseBytes = from.responseBytes;
     const budget = from.budget;
     if (budget === null) return;
     budget.refs++;
@@ -6091,10 +7442,11 @@ function strongComponents(
 
 function createNodeState(node: SimNode): NodeState {
   return {
+    controls: null,
     id: node.id,
     kind: node.kind,
-    behaviour: behaviourFor(node.kind),
-    config: { ...node.config },
+    behaviour: behaviourFor(queueBehaviourKind(node.kind, node.config), node.config),
+    config: applyQueueDeliveryConfig(node.kind, cloneNodeConfig(node.config)),
     busy: 0,
     parked: 0,
     parkHead: null,
@@ -6221,10 +7573,31 @@ function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
+function validateTrafficFractions(config: NodeConfig): void {
+  const ip = config.badIpFraction ?? 0;
+  const header = config.badHeaderFraction ?? 0;
+  if (
+    !Number.isFinite(ip) ||
+    !Number.isFinite(header) ||
+    ip < 0 ||
+    header < 0 ||
+    ip > 1 ||
+    header > 1 ||
+    ip + header > 1
+  )
+    throw new Error('Traffic fractions must be in [0,1] and sum to at most one.');
+}
+
 function cloneTopology(t: Topology): Topology {
   return {
-    nodes: t.nodes.map((n) => ({ ...n, config: { ...n.config } })),
+    nodes: t.nodes.map((n) => ({ ...n, config: cloneNodeConfig(n.config) })),
     edges: t.edges.map((e) => ({ ...e })),
+    ...(normalizePayloadCompression(t.payloadCompression)
+      ? { payloadCompression: normalizePayloadCompression(t.payloadCompression) }
+      : {}),
+    ...(t.packetSize !== undefined
+      ? { packetSize: structuredClone(t.packetSize) }
+      : {}),
     ...(t.chaos ? { chaos: structuredClone(t.chaos) } : {}),
   };
 }

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from './App';
-import { makeNode } from './sim/presets';
+import { makeNode, PRESETS } from './sim/presets';
 import type { Topology } from './sim/types';
 import { ONE_RAIL_QUERY } from './oneRail';
 
@@ -44,11 +44,11 @@ function ownDesign(): Topology {
 let container: HTMLDivElement;
 let root: Root;
 
-function mount(): void {
+function mount(activity?: NonNullable<ComponentProps<typeof App>>['activity']): void {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => root.render(<App />));
+  act(() => root.render(activity ? <App activity={activity} /> : <App />));
 }
 
 function press(el: Element): void {
@@ -121,6 +121,49 @@ afterEach(() => {
 });
 
 describe('getting to the diagram from the keyboard', () => {
+  it('keeps a first-visit free example clear of assigned tasks and walkthroughs', () => {
+    localStorage.removeItem(SESSION_KEY);
+    window.history.replaceState(null, '', '/?example=single-server&paused=1');
+    mount();
+    expect(
+      document.querySelector('[data-chrome="task"], [data-chrome="tour"]'),
+    ).toBeNull();
+    expect(document.querySelector('[data-tour-ring]')).toBeNull();
+    expect(body().contains('has-task')).toBe(false);
+  });
+
+  it('does not resurrect a preset task when reopening a saved free design', () => {
+    localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({
+        topology: PRESETS[0]!.topology,
+        rps: 50,
+        presetId: PRESETS[0]!.id,
+      }),
+    );
+    mount();
+    expect(
+      document.querySelector('[data-chrome="task"], [data-chrome="tour"]'),
+    ).toBeNull();
+    expect(body().contains('has-task')).toBe(false);
+  });
+
+  it('keeps the example task inside a learning-path activity', () => {
+    const preset = PRESETS.find((item) => item.id === 'load-balanced')!;
+    mount({
+      topology: structuredClone(preset.topology),
+      presetId: preset.id,
+      challengeId: null,
+      title: 'Learning path · ungraded experiment',
+      onBack: vi.fn(),
+      onReturn: vi.fn(),
+    });
+    expect(document.querySelector('[data-chrome="task"]')?.textContent).toContain(
+      'Your task',
+    );
+    expect(document.querySelector('[data-chrome="tour"]')).toBeNull();
+  });
+
   it('starts with a skip link that puts focus on the diagram', () => {
     mount();
     const stops = tabStops();

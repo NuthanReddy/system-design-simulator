@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Metrics } from './Metrics';
+import { DataSafety } from './DataSafety';
 import type { ChartsIdle } from './Metrics';
 import { Engine } from '../sim/engine';
 import { PRESETS } from '../sim/presets';
@@ -50,6 +51,47 @@ const headline = (label: string) =>
   container.querySelector(`section[aria-label^="${label}"] .mx-readout`);
 
 describe('charts before the first run', () => {
+  it('labels optional bandwidth and memory failures and observed payload throughput', () => {
+    const engine = new Engine(simple);
+    const first = engine.snapshot();
+    act(() => root.render(<Metrics snapshot={first} />));
+    const next = {
+      ...first,
+      system: { ...first.system, timeMs: 1000, offeredGbps: 0.05, servedGbps: 0.03 },
+      failuresByReason: { ...first.failuresByReason, bandwidth: 4, oom: 2 },
+    };
+    act(() => root.render(<Metrics snapshot={next} />));
+    expect(container.textContent).toContain('bandwidth exhausted');
+    expect(container.textContent).toContain('out of memory');
+    expect(
+      container.querySelector('[aria-label="Observed byte throughput"]')?.textContent,
+    ).toContain('Offered 0.050 Gbps · Served 0.030 Gbps');
+  });
+  it('places plots before diagnostics while retaining the safety check action', () => {
+    const refresh = vi.fn();
+    const engine = new Engine(simple);
+    act(() =>
+      root.render(
+        <Metrics
+          snapshot={engine.snapshot()}
+          idle="not-started"
+          diagnostics={<DataSafety report={null} onRefresh={refresh} />}
+        />,
+      ),
+    );
+    const diagnostics = container.querySelector('.mx-diagnostics')!;
+    for (const chart of container.querySelectorAll('.mx-chart')) {
+      expect(
+        chart.compareDocumentPosition(diagnostics) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+    expect(diagnostics.textContent).toContain('Data safety');
+    expect(diagnostics.textContent).toContain('Not measured');
+    const check = diagnostics.querySelector('button')!;
+    act(() => check.click());
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   it('state n/a, never a zero, for what has not been measured', () => {
     const engine = new Engine(simple);
     expect(engine.snapshot().history.length).toBe(0);

@@ -217,6 +217,39 @@ function button(text: string): HTMLButtonElement {
 }
 
 describe('load as a multiple', () => {
+  it('focuses and selects exact offered load on open, then commits and closes on Enter', () => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    const onRpsChange = vi.fn();
+    header({ rps: 50, onRpsChange });
+    const details =
+      container.querySelector<HTMLDetailsElement>('.toolbar-load-picker')!;
+    const input = details.querySelector<HTMLInputElement>('input')!;
+    const select = vi.spyOn(input, 'select');
+    act(() => {
+      details.open = true;
+      details.dispatchEvent(new Event('toggle'));
+    });
+    expect(document.activeElement).toBe(input);
+    expect(select).toHaveBeenCalledOnce();
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        input,
+        '250',
+      );
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() =>
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      ),
+    );
+    expect(onRpsChange).toHaveBeenCalledWith(250);
+    expect(details.open).toBe(false);
+  });
+
   it('reads the rate against the 1x and jumps to a multiple', () => {
     const onRpsChange = vi.fn();
     header({ rps: 100, baselineRps: 50, onRpsChange });
@@ -241,9 +274,10 @@ describe('load as a multiple', () => {
   });
 
   it('cannot make 1x the 1x again, or go past the slider', () => {
-    header({ rps: 2000, baselineRps: 2000, onMakeBaseline: () => {} });
+    header({ rps: 500000, baselineRps: 500000, onMakeBaseline: () => {} });
     press(button('1.0x'));
-    expect(button('Make 2k/s the new 1x').disabled).toBe(true);
+    expect(button('Make 500k/s the new 1x').disabled).toBe(true);
+    expect(button('2x').disabled).toBe(false);
     expect(button('4x').disabled).toBe(true);
   });
 

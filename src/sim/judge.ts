@@ -6,6 +6,7 @@ import { fleetBounds } from './behaviour-control';
 import { isCorrectnessGoal, isRouteGoal, locksFor, splitLoad } from './challenge';
 import type { Challenge, Goal } from './challenge';
 import { Engine } from './engine';
+import type { SimulationRuntimeStatus } from './traffic-limits';
 import { incidentById } from './incidents';
 import { faultTarget, sanitizeFaults } from './faults';
 import { checkAtMostOnce, checkLostAckedWrites, checkReadYourWrites } from './oplog';
@@ -115,6 +116,7 @@ export interface GoalOutcome {
 
 /** One seed's run, measured over the window only. */
 export interface RunResult {
+  runtimeLimits?: SimulationRuntimeStatus;
   seed: number;
   /** Client requests sent inside the window. */
   arrived: number;
@@ -618,6 +620,8 @@ export function slotsOf(node: SimNode, peakFleet = 0): number {
   const b = behaviourFor(node.kind);
   if (!b.servesRequests || b.generatesLoad) return 0;
   const c = node.config;
+  if (node.kind === 'db' && c.databaseSharding === 1)
+    return whole(c.shardCount) * whole(c.shardCapacity);
   switch (node.kind) {
     case 'shard':
       return whole(c.shardCount) * Math.max(whole(c.shardCapacity), peakFleet);
@@ -632,6 +636,11 @@ export function slotsOf(node: SimNode, peakFleet = 0): number {
 function peakFleets(topology: Topology): Map<string, number> {
   const out = new Map<string, number>();
   for (const n of topology.nodes) {
+    const owned = n.config.hostControls?.autoscaler;
+    if (owned?.enabled) {
+      const { max } = fleetBounds({ ...n.config, ...owned.config });
+      out.set(n.id, Math.max(out.get(n.id) ?? 0, max));
+    }
     if (n.kind !== 'autoscaler') continue;
     const { max } = fleetBounds(n.config);
     for (const e of topology.edges) {
@@ -755,7 +764,10 @@ function runChecks(
 function routeFigures(
   route: RouteTally | undefined,
 ): Pick<RunResult, 'p95' | 'p99' | 'loss' | 'lostWrites' | 'lostJobs' | 'queueDepth'> {
-  const sorted = route ? route.latencies.slice().sort() : new Float64Array(0);
+  const sorted =
+    route && route.latencyComplete !== false
+      ? route.latencies.slice().sort()
+      : new Float64Array(0);
   const settled = route ? route.completed + route.failed : 0;
   return {
     p95: nearestRank(sorted, 0.95),
@@ -845,7 +857,10 @@ export function measureWindow(
   const lostJobs = extras.jobs ? tally.jobsFailed : null;
   const queueDepth = extras.queueDepth;
 
-  const sorted = tally.latencies.slice().sort();
+  const sorted =
+    tally.latencyComplete !== false
+      ? tally.latencies.slice().sort()
+      : new Float64Array(0);
   const settled = tally.completed + tally.failed;
   const p95 = nearestRank(sorted, 0.95);
   const p99 = nearestRank(sorted, 0.99);
@@ -904,7 +919,8 @@ export function* playTo(
 ): Generator<number, void, void> {
   let frames = 0;
   while (untilMs - engine.now > 1e-9) {
-    engine.advance(Math.min(frameMs, untilMs - engine.now));
+    const progress = engine.advance(Math.min(frameMs, untilMs - engine.now));
+    if (progress.status === 'memory-pressure') return;
     if (++frames % CHECK_SLICE_FRAMES === 0) yield engine.now / endMs;
   }
 }
@@ -947,6 +963,16 @@ export function* playRun(
     queueDepth,
     ...(log !== null ? { log: { log, fromMs: warmupMs, toMs: endMs } } : {}),
   });
+  const runtimeLimits = engine.runtimeStatus();
+  if (runtimeLimits.modelLimited) {
+    m.outcome = 'falling-behind';
+    m.p95 = null;
+    m.p99 = null;
+    for (const outcome of m.goals) {
+      outcome.actual = null;
+      outcome.met = false;
+    }
+  }
   return {
     seed,
     arrived: tally.arrived,
@@ -955,6 +981,7 @@ export function* playRun(
     failuresByReason: tally.failuresByReason,
     ...m,
     replay: { ...judged, seed },
+    ...(runtimeLimits.modelLimited ? { runtimeLimits } : {}),
   };
 }
 

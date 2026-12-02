@@ -49,6 +49,7 @@ import {
   healthOfErr,
   healthOfLatency,
   healthOfLoad,
+  memoryUsageFraction,
 } from './format';
 import type { Health } from './format';
 import type { TextStyle } from './textMetrics';
@@ -116,7 +117,7 @@ import type { Box } from './titleClear';
 import { EmptyCanvas } from './EmptyCanvas';
 import { EdgeCues } from './EdgeCues';
 import type { EmptyCanvasProps } from './EmptyCanvas';
-import { glanceLayout, glanceScale, nodeHitPad } from './glance';
+import { glanceLayout, glanceScale, nodeHitPad, poolGlance } from './glance';
 import type { GlanceLayout } from './glance';
 import { useSettledHealthMap } from './settledHealth';
 import { serialiseSvg } from '../imageExport';
@@ -546,8 +547,8 @@ export interface CanvasProps {
    * covered by the shell's floating panels (the .stage-safe sentinel). The
    * canvas MEASURES it whenever it aims the camera itself: zoom-to-fit
    * frames content inside this rect, palette clicks and off-pointer pastes
-   * land at its centre, keyboard zoom pivots on it. It is never subscribed
-   * to: a panel toggle changes the rect but must not move the camera.
+   * land at its centre, keyboard zoom pivots on it. Its layout can resume a
+   * deferred initial fit; ordinary panel toggles must not move the camera.
    * Omitted, the whole surface is treated as visible.
    */
   visibleRef?: RefObject<HTMLElement | null>;
@@ -577,6 +578,7 @@ export interface CanvasProps {
    * the bar is measured, and framed the diagram under the bar's second row.
    */
   frameKey?: number | null;
+  waitForFrame?: boolean;
   /**
    * An automatic fit (a design opened or restored) still ran past the
    * uncovered canvas at its lowest zoom. The shell can make room and send
@@ -620,7 +622,7 @@ export interface CanvasProps {
   /** Filled by the canvas with what the context menu asks of it. */
   menuApiRef?: MutableRefObject<CanvasMenuApi | null>;
   /**
-   * A node to point at: a ring and a "Here" tag around it, drawn above the
+   * A node or edge to point at: a ring and a "Here" tag, drawn above the
    * nodes and never hit-tested. Set by the shell's "Find the problem", and
    * panned into view when it changes. Null or absent draws nothing.
    */
@@ -781,7 +783,7 @@ export function readoutFor(
   route: RouteStats | null = null,
 ): Readout {
   const util = clamp(s.utilization, 0, 1);
-  const losing = s.shedRate + s.timeoutRate > 0;
+  const losing = s.shedRate + s.timeoutRate + (s.oomRate ?? 0) > 0;
   /* A node that blocks on its calls keeps a slot taken for the whole wait on
      them, and that wait is not work, so utilisation alone read a server with
      every slot held, shedding half its traffic, as 6% busy and green. The
@@ -855,7 +857,39 @@ export function readoutFor(
        0.000 at 100 rps). Throughput is the number that lives; util still
        drives the meter because it CAN saturate, and when it does the primary
        is not the place the story shows first anyway. */
+    case 'anycast':
+      return {
+        primary: { value: formatCount(s.healthyPops), label: 'healthy PoPs' },
+        a:
+          s.routesTotal !== undefined
+            ? { value: `${s.routesActive ?? 0}/${s.routesTotal}`, label: 'routes up' }
+            : { value: formatRate(s.filteredRate), label: 'scrubbed' },
+        b: s.routesConverging
+          ? { value: formatCount(s.routesConverging), label: 'converging' }
+          : s.routesTotal !== undefined
+            ? { value: formatRate(s.filteredRate), label: 'scrubbed' }
+            : { value: formatRate(s.forwardedRate), label: 'forwarded' },
+        load: util,
+        health: healthOfLoad(util),
+        spark: s.forwardedRate ?? 0,
+        sparkUnit: false,
+        losing,
+      };
     case 'lb':
+      if (cfg.lbCategory)
+        return {
+          primary: {
+            value: formatRate(s.forwardedRate),
+            label: `${cfg.lbCategory.toUpperCase()} forwarded`,
+          },
+          a: { value: formatRate(s.filteredRate), label: 'filtered' },
+          b: { value: formatRate(s.throttledRate), label: 'rate-limited' },
+          load: util,
+          health: healthOfLoad(util),
+          spark: s.forwardedRate ?? 0,
+          sparkUnit: false,
+          losing: losing || (s.throttledRate ?? 0) > 0,
+        };
       return {
         primary: { value: formatRate(s.throughput), label: 'served' },
         a: p99Cell(s),
@@ -1236,10 +1270,16 @@ export function readoutFor(
       };
     }
 
-    /* The recall slider read backwards: measured cost per query. */
+    /* A completed query's measured service cost, not recall accuracy. */
     case 'vectordb':
       return {
-        primary: { value: formatMs(s.queryCostMs), label: 'query' },
+        primary: {
+          value:
+            s.throughput > 0 && s.queryCostMs !== undefined
+              ? formatMs(s.queryCostMs)
+              : 'none yet',
+          label: 'query latency',
+        },
         a: { value: formatPct(util), label: 'busy' },
         b: { value: formatRate(s.throughput), label: 'served' },
         load: util,
@@ -2002,6 +2042,9 @@ interface EdgeViewProps {
    * lossRate or nothing has crossed yet.
    */
   lostShare?: number | null;
+  bandwidthUtil?: number;
+  bandwidthDropRate?: number;
+  spotlight?: boolean;
 }
 
 const EdgeView = memo(function EdgeView({
@@ -2021,6 +2064,9 @@ const EdgeView = memo(function EdgeView({
   breakMark,
   retryRate = 0,
   lostShare = null,
+  bandwidthUtil,
+  bandwidthDropRate = 0,
+  spotlight = false,
 }: EdgeViewProps) {
   // The router arrives axis-aligned from whichever side it picked, so the
   // arrowhead is one of four fixed triangles and needs no trigonometry.
@@ -2109,7 +2155,7 @@ const EdgeView = memo(function EdgeView({
 
   return (
     <g
-      className={`cv-edge${selected ? ' is-selected' : ''}${
+      className={`cv-edge${selected ? ' is-selected' : ''}${edge.bandwidthGbps !== undefined && bandwidthDropRate > 0 ? ' is-bandwidth-danger' : edge.bandwidthGbps !== undefined && (bandwidthUtil ?? 0) >= 0.85 ? ' is-bandwidth-warn' : ''}${
         active ? ' is-active' : ''
       }${control ? ' is-control' : ''} is-state-${state} is-${
         /* A severed wire takes its own state, not the health of the node
@@ -2137,6 +2183,14 @@ const EdgeView = memo(function EdgeView({
       {/* Arrowhead: one of four fixed triangles, pointed along the path's
           actual final direction as reported by the router. */}
       <path d={arrowPath(route.tip, route.dir)} className="cv-edge-arrow" />
+      {spotlight && (
+        <g className="cv-spotlight" aria-hidden="true">
+          <path d={d} className="cv-spotlight-ring" />
+          <text className="cv-edge-label" x={midX} y={midY - 26 + labelDy}>
+            Here
+          </text>
+        </g>
+      )}
       {breakMark !== undefined && <path d={d} className="cv-break-wire" />}
       {breakMark !== undefined && breakMark > 0 && (
         <BreakBadge x={midX} y={midY + 14} n={breakMark} />
@@ -2203,6 +2257,24 @@ const EdgeView = memo(function EdgeView({
       {showLabel && active && (
         <text className="cv-edge-label" x={midX} y={midY - 6 + labelDy}>
           {formatRate(flow)}
+        </text>
+      )}
+      {edge.bandwidthGbps !== undefined && !control && (showLabel || selected) && (
+        <text
+          className="cv-edge-label cv-bandwidth-label"
+          x={midX}
+          y={midY + 28 + labelDy}
+        >
+          <title>
+            {edge.bandwidthGbps} Gbps full-duplex limit
+            {bandwidthUtil !== undefined
+              ? ` · ${(bandwidthUtil * 100).toFixed(1)}% peak-direction utilization`
+              : ''}{' '}
+            · {bandwidthDropRate.toFixed(1)} bandwidth drops/s
+          </title>
+          {edge.bandwidthGbps >= 1000
+            ? `${+(edge.bandwidthGbps / 1000).toFixed(2)}T`
+            : `${+edge.bandwidthGbps.toFixed(3)}G`}
         </text>
       )}
 
@@ -2285,7 +2357,8 @@ const SEC_LABEL_H = 24;
 
 /** Controls floating over the canvas that a fit keeps the diagram clear of
  *  (see clearOfChrome in fit.ts). */
-const FIT_CLEAR = '.stage-toggle, .cv-hint-idle, .cv-ledger, .cv-zoom, .fp > button';
+const FIT_CLEAR =
+  '.stage-toggle, .cv-hint-idle, .cv-ledger, .cv-zoom, .fp > button, .fp-actions > button';
 /** Minimum plate width, so an empty label still leaves a grab tab. */
 const SEC_LABEL_MIN_W = 28;
 
@@ -3264,13 +3337,43 @@ export const NodeView = memo(function NodeView({
   violationMark,
   line = 'none',
 }: NodeViewProps) {
-  const live = stats ? readoutFor(node.kind, stats, node.config, backlog, route) : null;
+  const rawLive = stats
+    ? readoutFor(node.kind, stats, node.config, backlog, route)
+    : null;
+  const memory =
+    node.kind === 'service' || node.kind === 'worker'
+      ? memoryUsageFraction(
+          stats?.memoryUsedPerInstanceMb,
+          stats?.memoryMb ?? node.config.memoryMb,
+        )
+      : undefined;
+  const memoryHot =
+    memory !== undefined &&
+    (memory > (stats?.utilization ?? 0) || (stats?.oomRate ?? 0) > 0);
+  const live =
+    rawLive && memoryHot
+      ? {
+          ...rawLive,
+          b: { value: formatPct(memory), label: 'memory' },
+          load: Math.max(rawLive.load, Math.min(1, memory)),
+          health:
+            (stats?.oomRate ?? 0) > 0
+              ? ('danger' as const)
+              : worstHealth(
+                  rawLive.health,
+                  memory >= 0.85 ? 'warn' : healthOfLoad(memory),
+                ),
+          losing: rawLive.losing || (stats?.oomRate ?? 0) > 0,
+        }
+      : rawLive;
   const readout = live && fault === 'crash' ? downReadout(live) : live;
   // A faulted node is never reported as healthy, whatever its metrics say.
   const health: Health = fault
     ? 'danger'
     : readout
-      ? (settledHealth ?? readout.health)
+      ? memoryHot
+        ? worstHealth(settledHealth ?? readout.health, readout.health)
+        : (settledHealth ?? readout.health)
       : 'ok';
 
   /* ---- structure: what this node is made of -----------------------
@@ -3375,6 +3478,14 @@ export const NodeView = memo(function NodeView({
   // The glance line takes the header's room: the icon and the 14px name
   // are both unreadable at the zooms it is drawn at.
   const gl = glance > 0 && !full ? glanceLayout(glance) : null;
+  const compact =
+    structure === 'stack' && stats?.instances !== undefined
+      ? poolGlance(
+          stats.instances,
+          fault === 'crash' ? stats.instances : stats.instancesDown,
+          pending,
+        )
+      : readout?.primary;
   const showHeader = detail >= 1 && !gl;
   const hitPad = gl ? nodeHitPad(glance, NODE_H) : 0;
   // The status mark survives the glance line, counter-scaled to the same
@@ -3448,6 +3559,9 @@ export const NodeView = memo(function NodeView({
               : `${stats?.instances} instances`
           : null,
         pending > 0 ? `${pending} warming up` : null,
+        stats?.instancesDown
+          ? `${stats.instancesDown} configured instances down`
+          : null,
         showLine && stats
           ? `${stats.queued} of ${stats.queueLimit} waiting in line${
               line === 'refusing' ? ', turning calls away' : ''
@@ -3466,6 +3580,7 @@ export const NodeView = memo(function NodeView({
         .filter(Boolean)
         .join(', ')}
       aria-pressed={selected}
+      aria-keyshortcuts="F2"
       data-hit="node"
       data-id={node.id}
       /* Drives the per-kind colour trio in Canvas.css. Identity is expressed
@@ -3619,17 +3734,17 @@ export const NodeView = memo(function NodeView({
         {shownName !== node.label && <title>{node.label}</title>}
       </text>
 
-      {gl && readout && (
+      {gl && compact && (
         <text
           className="cv-node-primary"
           x={PAD_X}
           y={gl.valueY}
           style={{ fontSize: gl.valueSize }}
-          {...fitGlance(readout.primary.value, readout.primary.label, gl)}
+          {...fitGlance(compact.value, compact.label, gl)}
         >
-          <tspan className="cv-val">{readout.primary.value}</tspan>
+          <tspan className="cv-val">{compact.value}</tspan>
           <tspan className="cv-cap" dx={gl.capGap} style={{ fontSize: gl.capSize }}>
-            {readout.primary.label}
+            {compact.label}
           </tspan>
         </text>
       )}
@@ -3692,6 +3807,7 @@ export const NodeView = memo(function NodeView({
           x={NODE_W - PAD_X - (fault || health !== 'ok' ? MARK_RESERVE : 0)}
           y={HEAD_CENTER_Y}
           textAnchor="end"
+          aria-label={`${stats?.instances} instances running now${(node.kind === 'service' || node.kind === 'worker') && stats?.instances !== node.config.instances ? ` (autoscaled from ${node.config.instances})` : ''}`}
         >
           {badgeText}
         </text>
@@ -4157,6 +4273,7 @@ export default function Canvas({
   onToolChange,
   fitSignal = 0,
   frameKey = null,
+  waitForFrame = false,
   visibleRef,
   breakMarks,
   violationMarks,
@@ -4379,17 +4496,18 @@ export default function Canvas({
    * canvas, so "centre of the canvas" and "centre of what the student can
    * see" are different points whenever a panel is open; fit, palette
    * placement, paste and keyboard zoom all want the second one. Measured at
-   * call time, never subscribed to, so a panel toggle changes future aims
-   * without ever moving the camera by itself.
+   * call time. Only an outstanding initial fit follows its layout; ordinary
+   * panel toggles change future aims without moving the camera.
    */
   const visibleRect = useCallback(() => {
     const el = surfaceRef.current;
     if (!el) return null;
     const surface = el.getBoundingClientRect();
     const v = visibleRef?.current?.getBoundingClientRect();
-    // A degenerate sentinel (absent, or crushed to nothing by a tiny
-    // window) falls back to the whole surface rather than to NaN maths.
-    const view = v && v.width > 0 && v.height > 0 ? v : surface;
+    // An absent sentinel means the whole surface. A measured but empty
+    // viewport means the shell has not left room yet, not that its chrome
+    // can be ignored.
+    const view = v ?? surface;
     return { surface, view };
   }, [visibleRef]);
 
@@ -4759,6 +4877,23 @@ export default function Canvas({
       fontName: found.getAttribute('data-font-name'),
     };
   }, []);
+  const linkTargetAt = useCallback(
+    (clientX: number, clientY: number, wx: number, wy: number): string | null => {
+      if (typeof document.elementFromPoint !== 'function') return nodeAt(wx, wy);
+      const target = document.elementFromPoint(clientX, clientY);
+      if (
+        !target ||
+        !surfaceRef.current?.contains(target) ||
+        target.closest('button, input, select, textarea, a, [data-chrome]')
+      )
+        return null;
+      const hit = hitTest(target);
+      if (hit.kind === 'port-in' || hit.kind === 'port-out' || hit.kind === 'node')
+        return hit.id;
+      return nodeAt(wx, wy);
+    },
+    [hitTest, nodeAt],
+  );
 
   /**
    * Open the menu for a press that was held still, at the point it was
@@ -5425,10 +5560,7 @@ export default function Canvas({
       }
 
       if (p.mode === 'link') {
-        // Snap to the whole node body, not to the input port. Requiring a
-        // 5px port as the drop target is the single biggest reason linking
-        // felt unreliable.
-        const over = nodeAt(w.x, w.y);
+        const over = linkTargetAt(e.clientX, e.clientY, w.x, w.y);
         setLink((cur) => (cur ? { from: cur.from, x: w.x, y: w.y, over } : cur));
         return;
       }
@@ -5448,7 +5580,7 @@ export default function Canvas({
       onMoveNode,
       onMoveAnnotation,
       onResizeSection,
-      nodeAt,
+      linkTargetAt,
       cancelGesture,
       zoomAt,
       snapOn,
@@ -5526,7 +5658,7 @@ export default function Canvas({
           ) {
             target = p.hit.id;
           } else {
-            target = nodeAt(p.worldX, p.worldY);
+            target = linkTargetAt(e.clientX, e.clientY, p.worldX, p.worldY);
           }
           if (target && canLink(from, target)) {
             onConnect(from, target);
@@ -5636,7 +5768,7 @@ export default function Canvas({
 
       if (p.mode === 'link') {
         const w = toWorld(e.clientX, e.clientY);
-        const target = nodeAt(w.x, w.y);
+        const target = linkTargetAt(e.clientX, e.clientY, w.x, w.y);
         if (target && canLink(p.hit.id!, target)) {
           onConnect(p.hit.id!, target);
         }
@@ -5702,7 +5834,7 @@ export default function Canvas({
     },
     [
       pendingLink,
-      nodeAt,
+      linkTargetAt,
       canLink,
       onConnect,
       onDeleteSelection,
@@ -5831,6 +5963,7 @@ export default function Canvas({
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      if (hostRef.current?.closest('[inert]')) return;
       if (e.code !== 'Space' || isTypingTarget(e.target)) return;
       // Only claim space when the canvas is what the user is looking at.
       if (
@@ -5865,6 +5998,7 @@ export default function Canvas({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (hostRef.current?.closest('[inert]')) return;
       if (isTypingTarget(e.target)) return;
 
       if (e.key === 'Escape') {
@@ -6364,6 +6498,8 @@ export default function Canvas({
    */
   /** The surface size the last fit framed for. See the resize observer. */
   const fittedSizeRef = useRef<{ w: number; h: number } | null>(null);
+  /** An automatic fit waiting for layout, cancelled if the reader moves the camera. */
+  const deferredFitRef = useRef<Viewport | null>(null);
   /** The view the last fit set, and how it was asked for. See frameKey. */
   const lastFitRef = useRef<{
     view: Viewport;
@@ -6373,7 +6509,15 @@ export default function Canvas({
   const fitTo = useCallback(
     (nodes: readonly SimNode[], explicit = false): boolean => {
       const rects = visibleRect();
-      if (!rects || nodes.length === 0) return false;
+      if (
+        !rects ||
+        nodes.length === 0 ||
+        rects.surface.width <= 0 ||
+        rects.surface.height <= 0 ||
+        rects.view.width <= 0 ||
+        rects.view.height <= 0
+      )
+        return false;
       // Scale and centring both use the VISIBLE rect (see fitViewport), so a
       // fit with panels open, or the challenge sheet up on a phone, frames
       // the diagram in the uncovered area and never under an opaque panel.
@@ -6419,8 +6563,8 @@ export default function Canvas({
           el.getBoundingClientRect(),
         );
         room = clearOfChrome(rects.view, chrome, {
-          w: all.maxX - all.minX,
-          h: all.maxY - all.minY,
+          w: bounds.maxX - bounds.minX,
+          h: bounds.maxY - bounds.minY,
         });
       }
       const how = { explicit, narrow: narrowFit };
@@ -6449,6 +6593,7 @@ export default function Canvas({
       // tell a real resize from the size it was already fitted to.
       fittedSizeRef.current = { w: rects.surface.width, h: rects.surface.height };
       lastFitRef.current = { view: next, explicit, whole };
+      deferredFitRef.current = null;
       setView(next);
       return fitClips(bounds, room, next.k);
     },
@@ -6584,6 +6729,28 @@ export default function Canvas({
    */
   const onHostKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.key === 'F2') {
+        const el = e.target as Element | null;
+        if (
+          !onRename ||
+          !el ||
+          !surfaceRef.current?.contains(el) ||
+          el.closest?.('input, select, textarea, [data-chrome]')
+        )
+          return;
+        const hit = hitTest(el);
+        const node =
+          hit.kind === 'node'
+            ? topoRef.current.nodes.find((value) => value.id === hit.id)
+            : null;
+        if (!node) return;
+        e.preventDefault();
+        e.stopPropagation();
+        renameDoneRef.current = false;
+        setRenameDraft(node.label);
+        setRenaming(node.id);
+        return;
+      }
       if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
       const open = onContextMenuRef.current;
       const surface = surfaceRef.current;
@@ -6599,7 +6766,7 @@ export default function Canvas({
       const y = r.bottom;
       open({ target, x, y, world: toWorld(x, y), via: 'keyboard' });
     },
-    [hitTest, toWorld],
+    [hitTest, toWorld, onRename],
   );
   const onFitClippedRef = useRef(onFitClipped);
   useEffect(() => {
@@ -6631,6 +6798,10 @@ export default function Canvas({
 
   const hadContentRef = useRef(false);
   const fitSignalRef = useRef(fitSignal);
+  const frameReadyRef = useRef(!waitForFrame || frameKey !== null);
+  useLayoutEffect(() => {
+    frameReadyRef.current = !waitForFrame || frameKey !== null;
+  }, [waitForFrame, frameKey]);
 
   useLayoutEffect(() => {
     const hadContent = hadContentRef.current;
@@ -6641,20 +6812,34 @@ export default function Canvas({
     // guard already holds cannot leave the flag set for a later preset load.
     const dropped = droppedRef.current;
     droppedRef.current = false;
-    if (topology.nodes.length === 0) return;
+    if (topology.nodes.length === 0) {
+      deferredFitRef.current = null;
+      return;
+    }
     // An edit to an already-populated diagram: keep the camera.
-    if (hadContent && !signalChanged) return;
+    if (hadContent && !signalChanged) {
+      deferredFitRef.current = null;
+      return;
+    }
     // Never refit while a pointer gesture is in flight (same guard the
     // resize refit uses). An alt-drag duplicate changes the node-id set at
     // drag PROMOTION, and refitting there moved the viewport under the
     // pointer mid-drag; measured, a 75px drag displaced the clone 312 world
     // px. The clones are born under the pointer, so there is nothing to
     // reveal anyway.
-    if (pendingRef.current) return;
+    if (pendingRef.current) {
+      deferredFitRef.current = null;
+      return;
+    }
     // A node dropped from the palette lands under the cursor, so the same
     // argument applies: there is nothing to reveal, and re-aiming here slides
     // the canvas out from under the drop.
-    if (dropped) return;
+    if (dropped) {
+      deferredFitRef.current = null;
+      return;
+    }
+    deferredFitRef.current = viewRef.current;
+    if (!frameReadyRef.current) return;
     if (fitToContent()) onFitClippedRef.current?.();
     // fitToContent is intentionally omitted: it changes identity on every node
     // move, and re-fitting mid-drag is exactly what this guard prevents.
@@ -6667,10 +6852,17 @@ export default function Canvas({
   useLayoutEffect(() => {
     if (frameKeyRef.current === frameKey) return;
     frameKeyRef.current = frameKey;
+    if (!frameReadyRef.current) return;
+    const deferred = deferredFitRef.current;
+    if (deferred && viewRef.current !== deferred) {
+      deferredFitRef.current = null;
+      return;
+    }
     const last = lastFitRef.current;
-    if (!last || !last.whole || pendingRef.current) return;
-    if (viewRef.current !== last.view) return;
-    if (fitTo(topoRef.current.nodes, last.explicit) && !last.explicit) {
+    if (pendingRef.current) return;
+    if (!deferred && (!last || !last.whole || viewRef.current !== last.view)) return;
+    const explicit = deferred ? false : last!.explicit;
+    if (fitTo(topoRef.current.nodes, explicit) && !explicit) {
       onFitClippedRef.current?.();
     }
     // Follows the bar only; fitTo is read as it stands.
@@ -6702,26 +6894,44 @@ export default function Canvas({
     // boot fit and before the first delivery, that delivery IS the resize.
     // Measured on a ?challenge= link at 390px, the diagram sat about 100px
     // below the centre of the room it was framed for. With no fit yet (an
-    // empty canvas) the first size is only recorded.
+    // empty canvas) the first size is only recorded. A fit postponed because
+    // the surface or uncovered viewport had no area resumes on first layout.
     const ro = new ResizeObserver((entries) => {
-      const box = entries[entries.length - 1]?.target.getBoundingClientRect();
-      if (!box) return;
+      if (!frameReadyRef.current) return;
+      if (!deferredFitRef.current && !entries.some((entry) => entry.target === el))
+        return;
+      const box = el.getBoundingClientRect();
+      if (box.width <= 0 || box.height <= 0) return;
       const fitted = fittedSizeRef.current;
       if (!fitted) {
         fittedSizeRef.current = { w: box.width, h: box.height };
+        if (!deferredFitRef.current) return;
+      } else if (
+        fitted.w === box.width &&
+        fitted.h === box.height &&
+        !deferredFitRef.current
+      ) {
         return;
       }
-      if (fitted.w === box.width && fitted.h === box.height) return;
       if (pendingRef.current) return;
       cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => fitToContentRef.current());
+      raf = requestAnimationFrame(() => {
+        if (pendingRef.current) return;
+        const deferred = deferredFitRef.current;
+        if (deferred && viewRef.current !== deferred) {
+          deferredFitRef.current = null;
+          return;
+        }
+        if (fitToContentRef.current()) onFitClippedRef.current?.();
+      });
     });
     ro.observe(el);
+    if (visibleRef?.current) ro.observe(visibleRef.current);
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
     };
-  }, []);
+  }, [visibleRef]);
 
   const zoomBy = useCallback(
     (factor: number) => zoomCentered((k) => k * factor),
@@ -6742,6 +6952,7 @@ export default function Canvas({
    */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (hostRef.current?.closest('[inert]')) return;
       if (e.defaultPrevented || isTypingTarget(e.target)) return;
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
@@ -6852,6 +7063,7 @@ export default function Canvas({
      once per mark and never fights a pan the student makes afterwards. */
   const markedId = violationMarks?.keys().next().value ?? null;
   useEffect(() => {
+    if (!frameReadyRef.current) return;
     if (markedId === null) return;
     const rects = visibleRect();
     const n = topoRef.current.nodes.find((x) => x.id === markedId);
@@ -6884,14 +7096,38 @@ export default function Canvas({
      the student makes afterwards. One setView for both, so the two pans
      cannot undo each other. */
   useEffect(() => {
+    if (!frameReadyRef.current) return;
     const rects = visibleRect();
     if (!rects) return;
     const { surface, view } = rects;
     const v = viewRef.current;
     let next: Viewport = v;
-    const n = spotlightId
+    const spotlightNode = spotlightId
       ? (topoRef.current.nodes.find((x) => x.id === spotlightId) ?? null)
       : null;
+    const spotlightEdge =
+      !spotlightNode && spotlightId
+        ? topoRef.current.edges.find((e) => e.id === spotlightId)
+        : undefined;
+    const from = spotlightEdge
+      ? topoRef.current.nodes.find((x) => x.id === spotlightEdge.from)
+      : undefined;
+    const to = spotlightEdge
+      ? topoRef.current.nodes.find((x) => x.id === spotlightEdge.to)
+      : undefined;
+    const edgeAnchor =
+      from && to
+        ? routeEdge(
+            { x: from.x, y: from.y, w: NODE_W, h: NODE_H },
+            { x: to.x, y: to.y, w: NODE_W, h: NODE_H },
+            0,
+          ).label
+        : null;
+    const n =
+      spotlightNode ??
+      (edgeAnchor
+        ? { x: edgeAnchor.x - NODE_W / 2, y: edgeAnchor.y - NODE_H / 2 }
+        : null);
     // The ring and its tag, in screen px, under `at`.
     const ringOf = (at: Viewport): Box | null =>
       n
@@ -7504,6 +7740,9 @@ export default function Canvas({
                     breakMark={breakMarks?.get(ed.id)}
                     retryRate={edgeTallyById.get(ed.id)?.retry ?? 0}
                     lostShare={edgeTallyById.get(ed.id)?.lost ?? null}
+                    bandwidthUtil={snapshot?.network?.[ed.id]?.bandwidthUtil}
+                    bandwidthDropRate={snapshot?.network?.[ed.id]?.bandwidthDropRate}
+                    spotlight={spotlightId === ed.id}
                   />
                 );
               })}

@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import Canvas from './Canvas';
-import { Inspector } from './Inspector';
+import { Inspector, slowable } from './Inspector';
+import { ChaosWorkbench } from './ChaosWorkbench';
 import {
   DEFAULT_GLITCH_RATE,
   DEFAULT_SLOW_FACTOR,
@@ -16,7 +17,7 @@ import type { SimSnapshot, Topology } from '../sim/types';
 
 /**
  * The fault controls, driven the way a student drives them: select on the
- * canvas with a real pointer sequence, press a button in the inspector, and
+ * canvas with a real pointer sequence, open Chaos lab, press a fault button, and
  * read the result back from the engine's schedule and from the canvas.
  *
  * The harness wires Canvas and Inspector to a real Engine through the same
@@ -79,6 +80,7 @@ function press(el: Element): void {
 function Harness({ engine, topology }: { engine: Engine; topology: Topology }) {
   const [snapshot, setSnapshot] = useState<SimSnapshot>(() => engine.snapshot());
   const [sel, setSel] = useState<ReadonlySet<string>>(() => new Set());
+  const [chaosOpen, setChaosOpen] = useState(false);
   const nodes = topology.nodes.filter((n) => sel.has(n.id));
   const node = nodes.length === 1 ? nodes[0] : null;
   const faults = {
@@ -111,7 +113,30 @@ function Harness({ engine, topology }: { engine: Engine; topology: Topology }) {
         selectedNodes={nodes}
         selectedEdgeCount={sel.size - nodes.length}
         faults={faults}
+        onOpenChaos={() => setChaosOpen(true)}
       />
+      {chaosOpen && (
+        <ChaosWorkbench
+          topology={topology}
+          workloadSeed={1}
+          onConfig={() => {}}
+          onStart={() => ({ ok: true })}
+          onStop={() => {}}
+          onClose={() => setChaosOpen(false)}
+          onSpare={() => {}}
+          manual={{
+            target: node
+              ? { kind: 'node', id: node.id }
+              : faults.edge
+                ? { kind: 'edge', id: faults.edge.id }
+                : null,
+            onTarget: () => {},
+            faults,
+            canSlow: node ? slowable(node.kind) : false,
+            instances: node ? snapshot.nodes[node.id]?.instances : undefined,
+          }}
+        />
+      )}
     </>
   );
 }
@@ -138,7 +163,11 @@ function hit(kind: 'node' | 'edge', id: string): Element {
 }
 
 function button(name: string): HTMLButtonElement {
-  const all = [...container.querySelectorAll<HTMLButtonElement>('.ins button')];
+  const all = [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      '.ins button, .chaos-workbench button',
+    ),
+  ];
   const found = all.find(
     (b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name,
   );
@@ -147,6 +176,11 @@ function button(name: string): HTMLButtonElement {
     throw new Error(`no button "${name}" in ${JSON.stringify(names)}`);
   }
   return found;
+}
+
+function select(kind: 'node' | 'edge', id: string): void {
+  press(hit(kind, id));
+  press(button('Open in Chaos lab'));
 }
 
 /** Picks a fault in the segmented row with a real press on its segment. */
@@ -179,7 +213,7 @@ function nodeGroup(id: string): Element {
 describe('fault controls on a selected node', () => {
   it('offers the faults as one row, Crash first, and marks the one in force', () => {
     mount();
-    press(hit('node', 'payments'));
+    select('node', 'payments');
     expect(container.querySelector('.ins-seg legend')?.textContent).toBe(
       'Fault to try',
     );
@@ -198,7 +232,7 @@ describe('fault controls on a selected node', () => {
 
   it('Crash records an inject at the current time and the canvas marks the node', () => {
     const { engine } = mount();
-    press(hit('node', 'payments'));
+    select('node', 'payments');
     expect(status()).toBe('Working normally.');
 
     const now = engine.snapshot().system.timeMs;
@@ -221,7 +255,7 @@ describe('fault controls on a selected node', () => {
 
   it('a button that would change nothing records nothing and keeps focus', () => {
     const { engine } = mount();
-    press(hit('node', 'payments'));
+    select('node', 'payments');
 
     // Fix on a healthy node.
     const fix = button('Fix');
@@ -243,7 +277,7 @@ describe('fault controls on a selected node', () => {
 
   it('Fix records a clear and the canvas drops the mark', () => {
     const { engine } = mount();
-    press(hit('node', 'payments'));
+    select('node', 'payments');
     press(button('Crash'));
     for (let i = 0; i < 5; i++) engine.advance(100);
     const now = engine.snapshot().system.timeMs;
@@ -261,7 +295,7 @@ describe('fault controls on a selected node', () => {
 
   it('Slow and Glitch send the chosen factor and rate', () => {
     const { engine } = mount();
-    press(hit('node', 'payments'));
+    select('node', 'payments');
 
     fault('Slow');
     press(button('Slow'));
@@ -303,7 +337,7 @@ describe('fault controls on a selected node', () => {
 
   it('Slow is inert on a kind with no service time, and says why', () => {
     const { engine } = mount();
-    press(hit('node', 'breaker'));
+    select('node', 'client');
 
     fault('Slow');
     const slow = button('Slow');
@@ -331,13 +365,13 @@ describe('fault controls on a selected node', () => {
 
   it('lists the node cables with names that say which cable', () => {
     const { engine } = mount();
-    press(hit('node', 'breaker'));
+    select('node', 'api');
     const names = [...container.querySelectorAll('.ins-fault-cable button')].map((b) =>
       b.getAttribute('aria-label'),
     );
     expect(names).toEqual([
-      'Cut connection from API Server',
-      'More for the connection from API Server',
+      'Cut connection from Client',
+      'More for the connection from Client',
       'Cut connection to Payments API',
       'More for the connection to Payments API',
     ]);
@@ -366,13 +400,13 @@ describe('fault controls on a selected node', () => {
     expect(document.activeElement).toBe(more);
 
     press(button('Cut connection to Payments API'));
-    expect(engine.activeCuts()).toEqual(['breaker->payments']);
+    expect(engine.activeCuts()).toEqual(['api->payments']);
     expect(button('Restore to Payments API')).toBeTruthy();
   });
 
   it('Reset replays what was pressed at the moment it was pressed', () => {
     const { engine } = mount();
-    press(hit('node', 'payments'));
+    select('node', 'payments');
     press(button('Crash'));
     const atMs = engine.faultSchedule()[0]!.atMs;
 
@@ -386,18 +420,18 @@ describe('fault controls on a selected node', () => {
 describe('fault controls on a selected cable', () => {
   it('Cut connection and Restore record against the edge and the canvas shows the break', () => {
     const { engine } = mount();
-    press(hit('edge', 'breaker->payments'));
+    select('edge', 'api->payments');
     expect(container.querySelector('.ins-empty-hint')?.textContent).toBe(
-      'Circuit Breaker to Payments API. Press Delete to remove it.',
+      'API Server to Payments API. Press Delete to remove it.',
     );
     expect(status()).toBe('Connected.');
 
     const now = engine.snapshot().system.timeMs;
     press(button('Cut connection'));
     expect(engine.faultSchedule()).toEqual([
-      { atMs: now, action: 'cut', edgeId: 'breaker->payments' },
+      { atMs: now, action: 'cut', edgeId: 'api->payments' },
     ]);
-    const wire = hit('edge', 'breaker->payments').closest('.cv-edge');
+    const wire = hit('edge', 'api->payments').closest('.cv-edge');
     expect(wire?.classList.contains('is-state-cut')).toBe(true);
     expect(wire?.querySelector('.cv-edge-break')).not.toBeNull();
     expect(status()).toBe('Cut. Nothing crosses this connection until you restore it.');
@@ -406,7 +440,7 @@ describe('fault controls on a selected cable', () => {
     expect(engine.faultSchedule().at(-1)).toEqual({
       atMs: now,
       action: 'restore',
-      edgeId: 'breaker->payments',
+      edgeId: 'api->payments',
     });
     expect(engine.activeCuts()).toEqual([]);
     expect(wire?.classList.contains('is-state-cut')).toBe(false);
@@ -415,10 +449,10 @@ describe('fault controls on a selected cable', () => {
   it('a connection cut by a node partition points at the node instead of offering Restore', () => {
     const made = circuitBreaker();
     made.engine.injectFailure('payments', 'partition', {
-      edgeIds: ['breaker->payments'],
+      edgeIds: ['api->payments'],
     });
     act(() => root.render(<Harness engine={made.engine} topology={made.topology} />));
-    press(hit('edge', 'breaker->payments'));
+    select('edge', 'api->payments');
     expect(status()).toBe(
       'Cut because Payments API is cut off from its connections. Fix Payments API to reconnect it.',
     );
@@ -434,7 +468,7 @@ describe('wiring', () => {
     const { engine, topology } = circuitBreaker();
     engine.recordFailure('payments', 'slow', { factor: 5 });
     for (let i = 0; i < 10; i++) engine.advance(100);
-    engine.recordCutEdge('api->breaker');
+    engine.recordCutEdge('api->payments');
     const recorded = engine.faultSchedule();
 
     // What App does after a record, then a later edit carrying that list.
@@ -449,7 +483,7 @@ describe('wiring', () => {
     engine.reset();
     for (let i = 0; i < 40; i++) engine.advance(100);
     expect(engine.activeFailures().map((f) => f.kind)).toEqual(['slow']);
-    expect(engine.activeCuts()).toEqual(['api->breaker']);
+    expect(engine.activeCuts()).toEqual(['api->payments']);
   });
 
   it('builds nothing for an empty selection', () => {
@@ -469,7 +503,7 @@ describe('wiring', () => {
 describe('forgetting the saved faults', () => {
   it('shows only once something is saved, and Reset then starts a clean run', () => {
     const { engine } = mount();
-    press(hit('node', 'payments'));
+    select('node', 'payments');
     expect(container.querySelector('.ins-fault-recorded')).toBeNull();
 
     press(button('Crash'));
@@ -496,7 +530,7 @@ describe('forgetting the saved faults', () => {
 
   it('is offered for a selected cable too', () => {
     const { engine } = mount();
-    press(hit('edge', 'api->breaker'));
+    select('edge', 'api->payments');
     press(button('Cut connection'));
     expect(container.querySelector('.ins-fault-recorded')?.textContent).toContain(
       '1 fault is saved',

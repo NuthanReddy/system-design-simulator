@@ -24,6 +24,13 @@ export function currentFinding(
   if (snapshot.system.timeMs < finding.atMs) return null;
   const v = finding.verdict;
   if (
+    v.kind === 'problem' &&
+    v.edgeId &&
+    !topology.edges.some((edge) => edge.id === v.edgeId)
+  ) {
+    return null;
+  }
+  if (
     v.kind !== 'idle' &&
     v.nodeId !== null &&
     !topology.nodes.some((n) => n.id === v.nodeId)
@@ -33,7 +40,9 @@ export function currentFinding(
   return finding;
 }
 
-/** The node the canvas should ring: only a real problem gets one. */
+/** The part or connection the canvas should ring: only a real problem gets one. */
 export function spotlightOf(finding: Finding | null): string | null {
-  return finding?.verdict.kind === 'problem' ? finding.verdict.nodeId : null;
+  return finding?.verdict.kind === 'problem'
+    ? (finding.verdict.edgeId ?? finding.verdict.nodeId)
+    : null;
 }

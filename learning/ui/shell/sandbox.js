@@ -38,7 +38,7 @@ export function renderSandbox(host, ctx, route0) {
     const slot = slotNo ? slots[slotNo - 1] : null;
     if (slotNo && !slot) toast({ text: `Slot ${slotNo} is empty. Starting fresh.`, level: 'info' });
 
-    titleEl = h('h1', { class: 'sh-problem-h1', text: slot ? slot.name : 'Sandbox' });
+    titleEl = h('h1', { class: 'sh-problem-h1', text: slot ? slot.name : 'Experiment freely' });
     const bar = h('div', { class: 'sh-problem-bar' },
       h('a', { class: 'sh-back', href: '#/', 'aria-label': 'Home' }, ico('ui.home', 18), h('span', { class: 'sh-hide-sm', text: 'Home' })),
       h('div', { class: 'sh-problem-title' }, titleEl, h('span', { class: 'sh-problem-like sh-hide-sm', text: 'Any component, any traffic. No game over.' })),
@@ -127,8 +127,9 @@ export function renderSandbox(host, ctx, route0) {
   let sharedKey = route0.query && route0.query.d;
   mount(route0);
   return {
-    immersive: true,
-    title: 'Sandbox',
+    get immersive() { return play?.immersive ?? true; },
+    nav: true,
+    title: 'Simulator · Experiment freely',
     update(r) { if (slotFromRoute(r) !== slotNo || r.parts[1] !== (slotNo ? String(slotNo) : undefined) || (r.query && r.query.d) !== sharedKey) { sharedKey = r.query && r.query.d; mount(r); } },
     destroy() { off(); if (play) play.destroy(); },
     get play() { return play; },

@@ -21,6 +21,8 @@ import { createHints } from './hints.js';
 import { renderDebrief, predictionVerdict } from './debrief.js';
 import { renderEditorial } from './editorial.js';
 import { createTrafficPanel, DEFAULT_TRAFFIC, trafficInput } from './traffic-panel.js';
+import { assessNativeGoals, recordNativeAssessment } from '../shell/native-assessment.js';
+import { renderOrganizedDebrief } from './organized-debrief.js';
 import { queueDrainAdvice } from './lesson-queue.js';
 import { createRouteTrace } from './route-trace.js';
 import { learningCredit } from './mastery.js';
@@ -143,6 +145,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     const def = base && { ...base, ...(S.problem.events.find(e => e.id === eventId)?.text || {}) };
     if (!def) return;
     if (phase === 'start') {
+      trafficPanel?.setEventStatus(`${def.name} started at ${clockLabel(S.sim.clockMs)}. ${nodeIds?.length ? `${nodeIds.length} reported target(s).` : 'No targets reported; effect is not verified.'}`);
       S.activeEvents.add(eventId);
       note('event-start', eventId);
       hud.showBanner(def, def.severity, ctx.reducedMotion());
@@ -150,6 +153,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
       snd('event.' + clamp(def.severity, 1, 3));
       if (ctx.settings.get('autoSlowOnEvent') !== false && S.speed > 1) S.slowUntil = performance.now() + 3000;
     } else {
+      trafficPanel?.setEventStatus(`${def.name} ended at ${clockLabel(S.sim.clockMs)}. Check the graph and measurements for recovery; expiry alone is not recovery proof.`);
       S.activeEvents.delete(eventId);
       try { scene.flashEvent(eventId, null, 0); } catch { /* render optional */ }
       if (!S.activeEvents.size) hud.hideBanner();
@@ -174,10 +178,18 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
   }, 1000);
 
   function graph() { return S.sim.getGraph(); }
+  function retainCompletedResult() {
+    if (!opts.standardRequirements || !S.result) return;
+    S.retainedResult = S.result; S.retainedRunGraph = S.result.graph || null;
+    S.retainedResultProblem = JSON.parse(JSON.stringify(S.problem));
+  }
   let graphVersion = 0;
   function flowVersion() { try { return S.sim.flows().version; } catch { return 0; } }
 
   function afterChange() {
+    if (opts.standardRequirements && S.result && S.sim.phase === 'build') {
+      retainCompletedResult(); S.result = null;
+    }
     if (isPersonal) opts.onPersonalInvalidate?.('graph edited');
     graphVersion++;
     const g = graph();
@@ -731,7 +743,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     if (S.sim.phase !== 'build' && !editableKnobs()) return;
     const before = graph().nodes.find((q) => q.id === nodeId);
     try { S.sim.setKnob(nodeId, knob, value); } catch (e) { toast(e.message || 'That setting is not allowed.', 'warn'); return; }
-    if (knob === 'units' && before && S.sim.phase !== 'build') {
+    if (knob === 'units' && before && S.sim.phase !== 'build' && (isLesson || mode === 'intro')) {
       const el = catalog.elementById.get(before.type);
       const d = (el?.cost?.perUnit || 0) * ((Number(value) || 0) - (before.units || 0));
       if (d) toast(`${d > 0 ? '+' : '−'}${fmtMoney(Math.abs(d))} a month for ${Math.abs((Number(value) || 0) - (before.units || 0))} ${d > 0 ? 'more' : 'fewer'} (approx.)`, 'info', 2000);
@@ -1418,6 +1430,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
 
   // ---- steps
   const stepsBar = stepped ? createSteps(top, { onGo: (s) => go(s, true) }) : null;
+  if (opts.standardRequirements && stepsBar) stepsBar.el.hidden = true;
   const tools = h('div', { class: 'pl-tools' });
   const btn = (iconId, label, fn, cls = '') => h('button', { class: 'pl-icon-btn ' + cls, type: 'button', 'aria-label': label, title: label, onClick: fn }, iconEl(iconId, 20));
   const undoBtn = btn('ui.undo', 'Undo (Ctrl+Z)', () => undo());
@@ -1491,6 +1504,9 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
   function showPanel(on) { panel.hidden = !on; scrim.hidden = !on; }
   function go(step, animate = false) {
     if (!stepped) return;
+    if (opts.standardRequirements && ['clarify', 'numbers'].includes(step)) {
+      opts.onWorkspaceStage?.('requirements'); return;
+    }
     if (interview && interviewState.run && step !== 'debrief') return;
     if (interview && interviewState.stage !== 'ready' && step !== 'clarify') return;
     if (step === 'day' || (step === 'debrief' && !S.result)) return;
@@ -1508,6 +1524,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     }
     S.step = step;
     root.dataset.step = step;
+    opts.onWorkspaceStage?.({ draw: 'design', day: 'simulate', debrief: 'evaluate' }[step] || 'requirements');
     closeMenu();
     debriefWrap.hidden = step !== 'debrief';
     showPanel(step === 'clarify' || step === 'numbers');
@@ -1630,6 +1647,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     cancelModes();
     if (!isLesson) hideCaption();
     if (S.selected && !isLesson) select(null);
+    retainCompletedResult();
     S.result = null;
     S.acc = 0;
     S.activeEvents.clear();
@@ -1641,6 +1659,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     if (wasHeld) lessonLeadIn();
     S.lastClock = wasHeld ? S.sim.clockMs : 0; S.goalMs = 0;
     if (stepped) { S.step = 'day'; root.dataset.step = 'day'; stepsBar.set('day', { draw: false, debrief: false }); showPanel(false); reqCard?.toggle(false); }
+    opts.onWorkspaceStage?.('simulate');
     hud.setPhase('running');
     hud.setSpeed(S.speed);
     updateEditable();
@@ -1674,6 +1693,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
       rebuildSim({ events: full, warmUp: false, ...(fullReq ? { requirements: fullReq } : {}) });
       toast('Now the full day: the traffic spike is back.', 'info', 5000);
     }
+    retainCompletedResult();
     S.sim.reset();
     S.result = null; S.acc = 0; S.activeEvents.clear(); S.lastStatus.clear();
     hud.hideBanner(); hud.setPhase('build'); hud.resetHistory();
@@ -1681,6 +1701,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     debriefWrap.hidden = true;
     S.goalMet = false; S.goalMs = 0;
     if (stepped) { S.step = 'draw'; root.dataset.step = 'draw'; stepsBar.set('draw', { clarify: true, numbers: true, draw: true, debrief: !!S.result }); }
+    opts.onWorkspaceStage?.('design');
     updateEditable();
     refreshChecks();
     refitForStep();
@@ -1700,6 +1721,18 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
       hud.setPhase('done'); hud.hideBanner(); root.dataset.phase = 'done';
       updateEditable();
       opts.onPersonalResult?.(S.result);
+      return;
+    }
+    if (opts.assessmentPolicy === 'native-goals-v1') {
+      const organizedAssessment = assessNativeGoals(result);
+      S.result = { ...result, organizedAssessment };
+      S.triedId = S.problem.id; S.step = 'debrief';
+      hud.setPhase('done'); hud.hideBanner(); root.dataset.phase = 'done'; root.dataset.step = 'debrief';
+      root.dataset.outcome = organizedAssessment.verdict === 'met' ? 'pass' : 'fail';
+      stepsBar.set('debrief', { clarify: false, numbers: false, draw: true, debrief: true });
+      updateEditable(); showDebrief();
+      if (!recordNativeAssessment(store, mode, S.problem.id, S.seed, organizedAssessment)) toast('The local assessment could not be saved. Keep this tab open and export your graph.', 'bad');
+      controller.saveAttempt();
       return;
     }
     S.triedId = S.problem.id;
@@ -1757,6 +1790,10 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
   }
   // A finished Practice design goes to Sandbox with the traffic it just ran, so the player can change it there unscored.
   function openInSandbox() {
+    if (ctx.openNativeExperiment) {
+      try { ctx.openNativeExperiment(); } catch (e) { toast(`Workspace not switched: ${e.message}`, 'bad'); }
+      return;
+    }
     const req = S.problem.requirements || {};
     const traffic = { peakRps: req.peakRps, mix: { ...(req.mix || {}) }, userRegions: { ...(req.userRegions || { us: 1 }) }, curve: S.problem.traffic?.curve || 'flat' };
     store.set('sandbox.handoff', { problemId: S.problem.id, title: S.problem.title, graph: graph(), traffic, savedAt: Date.now() });
@@ -1765,6 +1802,17 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
   function creditForVictory() { return S.result.learning?.traceChecked && !S.result.learning?.assisted; }
   function showDebrief() {
     if (!S.result) return;
+    opts.onWorkspaceStage?.('evaluate');
+    if (opts.assessmentPolicy === 'native-goals-v1') {
+      S.result.organizedAssessment ||= assessNativeGoals(S.result);
+      root.dataset.outcome = S.result.organizedAssessment.verdict === 'met' ? 'pass' : S.result.organizedAssessment.verdict === 'missed' ? 'fail' : 'unknown';
+      renderOrganizedDebrief(debriefWrap, { result: S.result, problem: S.problem, catalog,
+        retainedResult: S.retainedResult,
+        onInspect: id => { go('draw'); select(id); },
+        onRetry: () => reset(), onExperiment: openInSandbox, onExamples: () => ctx.openExamples?.() });
+      debriefWrap.hidden = false; debriefWrap.scrollTop = 0;
+      return;
+    }
     if (interview) {
       renderInterviewResult(debriefWrap, S.problem, interviewState, S.result, catalog, report => {
         if (S.interviewSaved) return;
@@ -1813,6 +1861,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
 
   // ---- editorial
   function openEditorial() {
+    if (opts.assessmentPolicy === 'native-goals-v1') { ctx.openExamples?.({ caseId: S.problem.id }); return; }
     if (transferPending()) { toast('Commit the changed tradeoff and experiment in the report first.', 'info'); return; }
     if (!stepped || interview) return;
     if (!S.result && !(ctx.progress?.get?.(S.problem.id)?.attempts > 0)) { toast('The editorial unlocks after one finished traffic day.', 'info'); return; }
@@ -1826,6 +1875,10 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
 
   // ---- share
   async function openShare() {
+    if (opts.assessmentPolicy === 'native-goals-v1') {
+      toast('Goal-only outcomes are not compatible with legacy score links. Export the graph from a separate Free copy instead.', 'info');
+      return;
+    }
     const r = S.result;
     if (!r) return;
     const c = ctx.compete;
@@ -1923,7 +1976,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     onKnob: setKnob, onDelete: removeNode, onDuplicate: duplicate, onConnect: startConnect, onClose: () => select(null), lesson: isLesson,
   });
   const hud = createHud(root, {
-    catalog, mode,
+    catalog, mode, nativeStages: !!opts.standardRequirements,
     onStart: () => startFromUi(), onPause: pause, onResume: resume, onSpeed: setSpeed,
     onReset: () => reset(),
   });
@@ -1981,6 +2034,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
   }
   function warmUpOf(problem) {
     S.warm = false; S.fullEvents = null; S.fullRequirements = null;
+    if (opts.fixedScenario) return problem;
     if (problem.twistDay) return problem;
     try {
       if (interview || mode !== 'practice' || problem.difficulty !== 'Easy' || !(problem.events || []).some((e) => e.id === 'viral-spike')) return problem;
@@ -1994,7 +2048,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     graphVersion++;
     // a twist day plays the same problem on its other event list (content/problems/twists.js); it is practice only
     const base = S.twist && problem.twist ? twistProblem(problem) : problem;
-    S.problem = withSource(spreadClients(warmUpOf(base)));
+    S.problem = withSource(spreadClients(opts.attempt?.problem ? base : warmUpOf(base)));
     scene.setLook(canvasLook(mode, S.problem)).catch(e => toast('Could not load the canvas look: ' + e.message, 'bad'));
     S.result = null;
     S.pendingTransfer = null;
@@ -2014,7 +2068,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     toolbar.setPalette(S.problem.palette || null);
     refreshSuggestions();
     reqCard?.el.remove();
-    if (stepped || isPersonal) reqCard = createReqCard(right, { catalog, problem: S.problem, advice: !interview && adviceReady() });
+    if ((stepped || isPersonal) && !opts.standardRequirements) reqCard = createReqCard(right, { catalog, problem: S.problem, advice: !interview && adviceReady() });
     syncInterviewRequirements();
     right.prepend(...(reqCard ? [reqCard.el] : []));
     hud.setPhase('build'); hud.setSpeed(S.speed);
@@ -2111,7 +2165,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     let maxUtil = 0;
     for (const nd of st.nodes) if (nd.util > maxUtil) maxUtil = nd.util;
     try { ctx.audio?.setLoad(clamp(maxUtil, 0, 1)); } catch { /* optional */ }
-    if (S.problem.goal) checkGoal(st);
+    if (S.problem.goal && (S.problem.goal.metric !== 'cost' || isLesson || mode === 'intro')) checkGoal(st);
   }
 
   // ---- sandbox traffic
@@ -2136,7 +2190,12 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
   }
   function fireEvent(id) {
     const def = catalog.eventById.get(id);
-    if (typeof S.sim.fireEvent === 'function') { S.sim.fireEvent(id); return; }
+    if (typeof S.sim.fireEvent === 'function') {
+      const queued = S.sim.phase === 'build';
+      S.sim.fireEvent(id);
+      trafficPanel?.setEventStatus(`${def?.name || id}: ${queued ? 'queued for the next run start; nothing has fired yet.' : 'requested now; actual onset is reported by the simulation event.'}`);
+      return;
+    }
     if (S.sim.phase === 'build') { startTraffic(); }
     const at = clockLabel(Math.min(86340000, Math.ceil((S.sim.clockMs + tickMs) / 60000) * 60000));
     S.sandboxEvents.push({ id, at });
@@ -2149,6 +2208,7 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
 
   // ---- keyboard
   function onKey(ev) {
+    if (!root.isConnected) return;
     if (S.destroyed || ev.defaultPrevented) return;
     const t = ev.target;
     const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
@@ -2243,10 +2303,17 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
   }
 
   // ---- boot
-  const first = opts.problem || (isSandbox || isLesson ? pseudoProblem() : ctx.content?.problems?.[0]);
+  const first = opts.attempt?.problem || opts.problem || (isSandbox || isLesson ? pseudoProblem() : ctx.content?.problems?.[0]);
   if (!first) throw new Error('mountPlay needs a problem');
   hints.el.setAttribute('data-hints', '');
-  configure(first, opts.graph || null);
+  configure(first, opts.attempt?.graph || opts.graph || null);
+  if (opts.attempt) {
+    for (const key of ['guesses', 'prediction', 'correctnessAnswer', 'checkpointReady', 'warm', 'fullRequirements', 'fullEvents', 'result', 'retainedResult', 'retainedResultProblem', 'retainedRunGraph', 'prevBest', 'lastDay', 'lastDayProblem', 'previousRunGraph', 'refSig', 'interviewSaved']) {
+      if (Object.hasOwn(opts.attempt.fields || {}, key)) S[key] = opts.attempt.fields[key];
+    }
+    S.revealed = new Set(opts.attempt.revealed || []);
+    if (interviewState && opts.attempt.interviewState) Object.assign(interviewState, opts.attempt.interviewState);
+  }
   if (opts.overlay?.graph) {
     const target = bestOf(opts.overlay.score ?? opts.overlay.target);
     if (target != null) {
@@ -2257,7 +2324,11 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
   }
   if (stepped) {
     const seen = ctx.progress?.get?.(S.problem.id)?.attempts > 0;
-    go(interview ? 'clarify' : opts.graph || seen || mode === 'beat' ? 'draw' : 'clarify');
+    const savedStep = opts.attempt?.step;
+    go(opts.standardRequirements ? 'draw' : savedStep && savedStep !== 'day' ? savedStep : interview ? 'clarify' : opts.attempt || opts.graph || seen || mode === 'beat' ? 'draw' : 'clarify');
+    if (opts.attempt?.phase === 'running' || opts.attempt?.phase === 'paused') {
+      toast('Your graph and answers are restored. A running clock cannot be restored after a reload; start a fresh day explicitly.', 'info', 8000);
+    }
   } else {
     stepsBar?.set('draw');
     top.classList.add('pl-top--plain');
@@ -2430,13 +2501,28 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     else if (S.problem.hints?.length && !(mode === 'lesson' && S.problem.goal)) showCaption(S.problem.hints[0], 0);
   }
   syncUndoButtons();
-  if (mode === 'lesson') toolbar.el.classList.add('pl-toolbar--folded');
+  if (mode === 'lesson' || opts.standardRequirements) {
+    toolbar.el.classList.add('pl-toolbar--folded'); toolbar.el.classList.remove('pl-toolbar--open');
+  }
   S.booted = true;
 
   // ---- controller
   const controller = {
     perf,
     state: S,
+    captureAttempt() {
+      const fields = {};
+      for (const key of ['guesses', 'prediction', 'correctnessAnswer', 'checkpointReady', 'warm', 'fullRequirements', 'fullEvents', 'result', 'retainedResult', 'retainedResultProblem', 'retainedRunGraph', 'prevBest', 'lastDay', 'lastDayProblem', 'previousRunGraph', 'refSig', 'interviewSaved']) {
+        if (S[key] !== undefined) fields[key] = S[key];
+      }
+      return JSON.parse(JSON.stringify({ version: 1, mode, caseId: S.problem.id, seed: S.seed, interview,
+        graph: graph(), problem: S.problem, step: S.step, workspaceStage: S.workspaceStage,
+        phase: S.sim.phase, revealed: [...S.revealed], fields, interviewState }));
+    },
+    saveAttempt() {
+      if (!['practice', 'challenge'].includes(mode)) return true;
+      return store.set(`native.attempt.${mode}.${S.problem.id}.${S.seed}`, controller.captureAttempt());
+    },
     async loadProblem(id) {
       if (isPersonal) throw new Error('Personal copies cannot load official Practice problems.');
       const p = ctx.content?.problemById?.get(id);
@@ -2449,11 +2535,27 @@ export async function mountPlay(hostEl, ctx, opts = {}) {
     },
     placeComponent, connect, setKnob,
     getTraffic: () => trafficPanel?.get() || null,
+    showWorkspaceStage(stage) {
+      pause();
+      if (stage === 'evaluate' && S.result) go('debrief');
+      else if (stage === 'evaluate' && S.retainedResult) {
+        S.step = 'debrief'; root.dataset.step = 'debrief';
+        renderOrganizedDebrief(debriefWrap, { result: S.retainedResult, problem: S.retainedResultProblem,
+          catalog, retainedOnly: true, onRetry: () => go('draw'),
+          onInspect: id => { go('draw'); select(id); },
+          onExperiment: openInSandbox, onExamples: () => ctx.openExamples?.() });
+        debriefWrap.hidden = false; opts.onWorkspaceStage?.('evaluate');
+      }
+      else if (stage === 'design' || stage === 'simulate') {
+        go('draw'); S.workspaceStage = stage; opts.onWorkspaceStage?.(stage);
+      }
+    },
     startTraffic: () => startTraffic(true), setSpeed, step: advanceSync, getState, pause, reset,
     resume,
     savePersonal: () => isPersonal ? opts.savePersonal?.(graph()) !== false : true,
     destroy() {
       if (S.destroyed) return;
+      if (['practice', 'challenge'].includes(mode)) controller.saveAttempt();
       S.destroyed = true;
       if (isSandbox || isPersonal) saveDraft();
       saveDraft.flush?.();

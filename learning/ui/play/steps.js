@@ -1,12 +1,11 @@
-// The five-step bar: Clarify, Numbers, Draw, Traffic day, Debrief.
+// Four public stages; legacy runtime step IDs remain compatible with saved attempts.
 import { h } from './util.js';
 
 export const STEPS = [
-  ['clarify', 'Clarify'],
-  ['numbers', 'Numbers'],
-  ['draw', 'Draw'],
-  ['day', 'Traffic day'],
-  ['debrief', 'Debrief'],
+  ['clarify', 'Set requirements'],
+  ['draw', 'Design'],
+  ['day', 'Simulate'],
+  ['debrief', 'Evaluate'],
 ];
 
 export function createSteps(host, { onGo }) {
@@ -26,15 +25,17 @@ export function createSteps(host, { onGo }) {
     el: nav,
     // reached: which steps can be clicked right now
     set(step, reached = {}) {
+      if (step === 'numbers') step = 'clarify';
       picker.value = step;
-      [...picker.options].forEach((o, i) => { o.disabled = !(reached[o.value] ?? (i <= 2)); });
+      const enabled = id => id === step || (reached[id] ?? ['clarify', 'draw'].includes(id));
+      [...picker.options].forEach(o => { o.disabled = !enabled(o.value); });
       const idx = STEPS.findIndex((s) => s[0] === step);
       STEPS.forEach(([id], i) => {
         const b = btns[id];
         b.classList.toggle('pl-step--on', id === step);
         b.classList.toggle('pl-step--done', i < idx);
         if (id === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
-        b.disabled = !(reached[id] ?? (i <= 2));
+        b.disabled = !enabled(id);
       });
     },
   };

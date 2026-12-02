@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PRESETS, defaultConfig } from '../../src/sim/presets';
+import { defaultHostControls } from '../../src/sim/host-controls';
+import { COMPRESSION_PRESETS } from '../../src/sim/packet-size';
 import { buildTopology } from './design';
 
 const chain = {
@@ -34,6 +36,101 @@ describe('buildTopology', () => {
       expect(r.topology.nodes).toEqual(p.topology.nodes);
       expect(r.topology.edges).toEqual(p.topology.edges);
     }
+  });
+
+  it('preserves owned controls, typed edge settings and payload models without adding defaults', () => {
+    const controls = defaultHostControls();
+    controls.autoscaler!.enabled = true;
+    controls.autoscaler!.config.metric = 'cpu-or-memory';
+    const deliveryRetry = { version: 1, enabled: true, config: { retries: 2 } };
+    const packetSize = { kind: 'fixed', requestBytes: 1024, responseBytes: 4096 };
+    const payloadCompression = COMPRESSION_PRESETS.gzip;
+    const configs = [
+      { badIpFraction: 0.1, badHeaderFraction: 0.2 },
+      {
+        lbCategory: 'l7',
+        lbRoutingMode: 'affinity',
+        lbWafEnabled: true,
+        lbIpFilter: false,
+      },
+      {
+        hostControls: controls,
+        memoryMb: 1024,
+        baseMemoryMb: 128,
+        memoryWorkingSetMultiplier: 2,
+        maxDecompressedPayloadMb: 4,
+      },
+      { deliveryRetry },
+      { postgresProfile: 1 },
+      { metric: 'memory', targetMemoryUtil: 0.75 },
+      { ddosMitigation: true, lbRoutingMode: 'least-loaded' },
+    ];
+    const kinds = ['client', 'lb', 'service', 'queue', 'db', 'autoscaler', 'anycast'];
+    const result = buildTopology({
+      nodes: kinds.map((kind, i) => ({ id: kind, kind, config: configs[i] })),
+      edges: [{ from: 'client', to: 'lb', bandwidthGbps: 0.5, bandwidthRps: 100 }],
+      packetSize,
+      payloadCompression,
+    });
+    if (!result.ok) throw new Error(result.errors.join('\n'));
+    result.topology.nodes.forEach((node, i) =>
+      expect(node.config).toMatchObject(configs[i]!),
+    );
+    expect(result.topology.edges[0]).toMatchObject({
+      bandwidthGbps: 0.5,
+      bandwidthRps: 100,
+    });
+    expect(result.topology.packetSize).toEqual(packetSize);
+    expect(result.topology.payloadCompression).toEqual(payloadCompression);
+    expect(result.topology.nodes[0]!.config.hostControls).toBeUndefined();
+  });
+
+  it.each([
+    ['service', { hostControls: { version: 2 } }],
+    ['db', { hostControls: defaultHostControls() }],
+    [
+      'queue',
+      { deliveryRetry: { version: 1, enabled: true, config: { retries: 21 } } },
+    ],
+    [
+      'service',
+      { deliveryRetry: { version: 1, enabled: true, config: { retries: 2 } } },
+    ],
+    ['db', { postgresProfile: 3 }],
+    [
+      'db',
+      { postgresProfile: 1, databaseSharding: 1, shardCount: 2, shardCapacity: 4 },
+    ],
+    ['service', { memoryMb: 63 }],
+    ['worker', { memoryMb: 256, baseMemoryMb: 256 }],
+    ['lb', { lbWafEnabled: 1 }],
+    ['autoscaler', { metric: 'disk' }],
+  ])(
+    'rejects invalid optional settings on %s using the application validators',
+    (kind, config) => {
+      const result = buildTopology({
+        nodes: [{ id: 'target', kind, config }],
+        edges: [],
+      });
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('accepted invalid optional settings');
+      expect(result.errors.join('\n')).toContain("node 'target'");
+      expect(result.errors.join('\n')).not.toContain('This is a bug');
+    },
+  );
+
+  it('reports invalid bandwidth and payload models rather than silently dropping them', () => {
+    const result = buildTopology({
+      ...chain,
+      edges: [{ from: 'users', to: 'api', bandwidthGbps: 0 }],
+      packetSize: { kind: 'fixed', requestBytes: 0, responseBytes: 1024 },
+      payloadCompression: { ...COMPRESSION_PRESETS.gzip, requestInflationRatio: 100 },
+    });
+    if (result.ok) throw new Error('accepted invalid payload models');
+    expect(result.errors).toHaveLength(3);
+    expect(result.errors[0]).toContain('bandwidthGbps');
+    expect(result.errors[1]).toContain('packetSize');
+    expect(result.errors[2]).toContain('payloadCompression');
   });
 
   it('reports every problem at once, each naming what to change', () => {

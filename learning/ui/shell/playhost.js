@@ -1,6 +1,8 @@
 // Creates the host element for a play canvas, mounts ui/play, and tears it down safely.
 import { metrics } from '../../core/metrics.js';
 import { h, clear } from './dom.js';
+import { mountGuidedWorkspace } from './guided-workspace.js';
+import { mountSandboxWorkspace } from './sandbox-workspace.js';
 
 // PixiJS is only needed on canvas routes, so it is fetched the first time one opens.
 let pixiLoad = null;
@@ -20,10 +22,14 @@ export function loadPixi() {
 }
 
 export function mountPlayHost(parent, ctx, opts) {
+  if (opts.mode === 'sandbox' && !opts.inSandboxWorkspace) return mountSandboxWorkspace(parent, ctx, opts);
+  if (opts.fixedScenario && !opts.interview && !opts.inGuidedWorkspace && ['practice', 'challenge', 'beat'].includes(opts.mode)) {
+    return mountGuidedWorkspace(parent, ctx, opts);
+  }
   const host = h('div', { class: 'sh-play-host' });
   // Tells index.html's preload script that the first screen is up, so it can fetch the workbench code now.
   try { document.dispatchEvent(new Event('sd:play')); } catch { /* optional */ }
-  const status = h('div', { class: 'sh-play-status', role: 'status' }, opts.placeholder || null, h('span', { text: 'Loading the demo' }));
+  const status = h('div', { class: 'sh-play-status', role: 'status' }, opts.placeholder || null, h('span', { text: 'Loading the workbench' }));
   host.append(status);
   parent.append(host);
   let controller = null;

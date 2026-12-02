@@ -1,16 +1,15 @@
-# System Designer
+# System Design Simulator
 
-> A free browser game for learning and practising system design, with 82 problems, 41 lessons and a simulated traffic day.
+> Free system design practice with 82 problems, 41 lessons and a simulated traffic day.
 
-For backend engineers, students and interview candidates. Clarify requirements, estimate scale, draw a system and test spikes, outages and retries. Compare reliability, speed, data safety and monthly cost. Play all lessons, problems, challenges and the sandbox for free without signing up. The source code is released under the MIT license. Figures are teaching approximations. Traffic measurements and protocol correctness checks are distinct.
+Set requirements, Design, Simulate and Evaluate. Test spikes, outages and retries; compare reliability, speed and data safety. Figures are teaching approximations. Traffic measurements and protocol correctness checks are distinct. Adapted from System Designer by Aditya Reddy under the MIT license.
 
 ## Start here
 
-- [Home](https://nuthanreddy.github.io/system-design-simulator/learning/): What the game is and common questions.
-- [Problems](https://nuthanreddy.github.io/system-design-simulator/learning/problems/): Every scenario grouped by industry and difficulty.
+- [Home](https://nuthanreddy.github.io/system-design-simulator/learning/): Interactive practice and common questions.
+- [Problems](https://nuthanreddy.github.io/system-design-simulator/learning/problems/): Scenarios grouped by industry and difficulty.
 - [Lessons](https://nuthanreddy.github.io/system-design-simulator/learning/learn/): Every lesson in track order.
-- [Guides](https://nuthanreddy.github.io/system-design-simulator/learning/guides/): Practice advice, a day-by-day plan and classic walkthroughs.
-- [About](https://nuthanreddy.github.io/system-design-simulator/learning/about/): Who makes System Designer (Aditya Reddy), what it covers and how the site is updated.
+- [About](https://nuthanreddy.github.io/system-design-simulator/learning/about/): Attribution and scope.
 
 ## Interview preparation
 
@@ -20,18 +19,6 @@ For backend engineers, students and interview candidates. Clarify requirements, 
 - [Design a rate limiter](https://nuthanreddy.github.io/system-design-simulator/learning/interview/design-a-rate-limiter/): Design a rate limiter for a public API. Reason about caller limits, shared counters and failure policies, then test the matching game scenario.
 - [Design a chat system](https://nuthanreddy.github.io/system-design-simulator/learning/interview/design-a-chat-system/): Design a chat system around durable messages, retries and reconnects. Work through the trade-offs, then build and test the chat app problem.
 - [Design a notification system](https://nuthanreddy.github.io/system-design-simulator/learning/interview/design-a-notification-system/): Design a notification system with queues, provider limits and safe retries. Understand acceptance and expiry, then play the notification problem.
-
-## Guides
-
-- [Build the system. Survive the day. See why it held.](https://nuthanreddy.github.io/system-design-simulator/learning/guides/introducing-system-designer/): Meet System Designer: a free browser game with 82 system design problems, 41 lessons and a traffic day that puts your decisions to work.
-- [How to practise system design](https://nuthanreddy.github.io/system-design-simulator/learning/guides/how-to-practise-system-design/): A practical loop for turning a diagram into a design you can explain: clarify, estimate, predict a failure, test it and revise one decision.
-- [A two-week system design interview plan](https://nuthanreddy.github.io/system-design-simulator/learning/guides/two-week-system-design-plan/): Fourteen days of lessons, traffic experiments and design explanations, with Interview mode in the second week. Every task links to a real lesson or problem.
-- [URL shortener walkthrough](https://nuthanreddy.github.io/system-design-simulator/learning/guides/url-shortener-walkthrough/): Separate durable link storage from fast redirects, estimate the read path and test what happens when a popular link outgrows its cache.
-- [Rate limiter walkthrough](https://nuthanreddy.github.io/system-design-simulator/learning/guides/rate-limiter-service-walkthrough/): Build fair admission for a public API: estimate counters, choose a sharing policy and explain what happens when the limiter cannot answer.
-- [Chat system walkthrough](https://nuthanreddy.github.io/system-design-simulator/learning/guides/chat-app-walkthrough/): Design message identity, durable acknowledgement and reconnect behavior before treating chat as a socket-count problem.
-- [News feed walkthrough](https://nuthanreddy.github.io/system-design-simulator/learning/guides/social-feed-walkthrough/): Estimate fanout work, keep posts authoritative and choose where to assemble feeds for ordinary accounts and celebrities.
-- [Notification service walkthrough](https://nuthanreddy.github.io/system-design-simulator/learning/guides/notification-service-walkthrough/): Separate acceptance from sending, respect provider quotas and reason about expiry and unknown outcomes before claiming delivery once.
-- [Caching, load balancing and queues, explained by breaking things](https://nuthanreddy.github.io/system-design-simulator/learning/guides/caching-load-balancing-queues/): Three small experiments show what caching, load balancing and queues protect, what they cost and how each can fail.
 
 ## Problems
 
@@ -164,6 +151,6 @@ For backend engineers, students and interview candidates. Clarify requirements, 
 
 ## Optional
 
-- [Full text](https://nuthanreddy.github.io/system-design-simulator/learning/llms-full.txt): Full guides and a compact catalogue of every problem and lesson.
-- [Sitemap](https://nuthanreddy.github.io/system-design-simulator/learning/sitemap.xml): Canonical pages and last modification dates.
-- [Privacy](https://nuthanreddy.github.io/system-design-simulator/learning/privacy): Sign-in, stored progress and data deletion.
+- [Full text](https://nuthanreddy.github.io/system-design-simulator/learning/llms-full.txt): Interview reading and problem and lesson catalogues.
+- [Sitemap](https://nuthanreddy.github.io/system-design-simulator/learning/sitemap.xml): Canonical pages and modification dates.
+- [Privacy](https://nuthanreddy.github.io/system-design-simulator/learning/privacy): Stored progress and data deletion.
