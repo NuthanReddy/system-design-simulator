@@ -529,7 +529,11 @@ for architecture, configuration, costs, tests and deployment gates.
 
 ## Checks
 
+Install the browser once for the responsive layout tests. On Linux, add
+`--with-deps` to install Chromium's system libraries, as the deployment workflow does.
+
 ```powershell
+bunx playwright install chromium
 bun run test
 bun run typecheck
 bun run lint

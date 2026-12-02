@@ -29,6 +29,8 @@ jobs:
         with:
           node-version: '24'
       - run: bun install --frozen-lockfile
+      - name: Install Chromium for responsive browser tests
+        run: bunx playwright install --with-deps chromium
       - run: bun run test
       - run: node --test learning/api/test/*.test.js
       - run: bunx tsc -p worker/tsconfig.json
