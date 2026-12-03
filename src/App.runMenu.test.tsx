@@ -219,6 +219,7 @@ it('refreshes paused instance edits and Undo/Redo without advancing the clock', 
   });
   act(() => vi.advanceTimersByTime(1000));
   expect(card.querySelector('.cv-node-badge')?.textContent).toBe('32x');
+  press(document.querySelector('[role="tab"][data-tab="metrics"]')!);
   expect(document.querySelector('.ins')?.textContent).toContain(
     'Pod replicas serving now32',
   );

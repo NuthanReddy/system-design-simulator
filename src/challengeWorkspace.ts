@@ -6,6 +6,7 @@ import { sanitizeSeed } from './sim/seed';
 import { parseChaosConfig } from './sim/chaos';
 import type { Topology } from './sim/types';
 import { isTopology } from './clipboard';
+import { isRetiredComponent } from './sim/retired-components';
 
 /* ------------------------------------------------------------------ *
  * A challenge is its own workspace.
@@ -118,6 +119,22 @@ const whole = (v: unknown): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= 0;
 
 /**
+ * True when a saved attempt contains a retired standalone component kind that
+ * does not belong to the challenge's own start design (e.g. a Sidecar Proxy or
+ * Circuit Breaker box placed on an earlier build).
+ */
+function hasStaleRetiredNodes(challenge: Challenge, topology: Topology): boolean {
+  const allowedRetired = new Set(
+    startDesign(challenge)
+      .nodes.filter((n) => isRetiredComponent(n.kind))
+      .map((n) => n.kind),
+  );
+  return topology.nodes.some(
+    (n) => isRetiredComponent(n.kind) && !allowedRetired.has(n.kind),
+  );
+}
+
+/**
  * Read the store. Entries for a brief that no longer exists, or that was
  * saved against an older version of it, are dropped: an attempt at a brief
  * whose load or goal has since changed is an attempt at something else, and
@@ -135,16 +152,17 @@ export function loadChallengeStore(
       return EMPTY_STORE;
     }
     const p = parsed as Partial<Record<keyof ChallengeStore, unknown>>;
-    const current = new Map(challenges.map((c) => [c.id, c.version]));
+    const byId = new Map(challenges.map((c) => [c.id, c]));
 
     const attempts: Record<string, Attempt> = {};
     if (p.attempts && typeof p.attempts === 'object') {
       for (const [id, a] of Object.entries(p.attempts as Record<string, unknown>)) {
         if (!a || typeof a !== 'object') continue;
+        const challenge = byId.get(id);
         const at = a as Partial<Record<keyof Attempt, unknown>>;
-        if (at.version !== current.get(id)) continue;
+        if (!challenge || at.version !== challenge.version) continue;
         const topology = cleanTopology(at.topology);
-        if (!topology) continue;
+        if (!topology || hasStaleRetiredNodes(challenge, topology)) continue;
         attempts[id] = {
           version: at.version as number,
           topology,
@@ -157,8 +175,10 @@ export function loadChallengeStore(
     if (p.progress && typeof p.progress === 'object') {
       for (const [id, r] of Object.entries(p.progress as Record<string, unknown>)) {
         if (!r || typeof r !== 'object') continue;
+        const challenge = byId.get(id);
         const pr = r as Partial<Record<keyof Passed, unknown>>;
-        if (pr.version !== current.get(id) || typeof pr.passedAt !== 'string') continue;
+        if (!challenge || pr.version !== challenge.version || typeof pr.passedAt !== 'string')
+          continue;
         progress[id] = {
           version: pr.version as number,
           passedAt: pr.passedAt,
@@ -264,7 +284,9 @@ export function attemptFor(
   challenge: Challenge,
 ): Attempt | null {
   const a = store.attempts[challenge.id];
-  return a && a.version === challenge.version ? a : null;
+  if (!a || a.version !== challenge.version) return null;
+  if (hasStaleRetiredNodes(challenge, a.topology)) return null;
+  return a;
 }
 
 export function passedFor(store: ChallengeStore, challenge: Challenge): Passed | null {

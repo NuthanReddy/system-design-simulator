@@ -37,6 +37,12 @@ function render(e: Engine, node: SimNode) {
       />,
     ),
   );
+  const tab = container.querySelector<HTMLButtonElement>(
+    '[role="tab"][data-tab="metrics"]',
+  );
+  if (tab && tab.getAttribute('aria-selected') !== 'true') {
+    act(() => tab.click());
+  }
 }
 function live(title: string) {
   return [...container.querySelectorAll('section')].find(
@@ -120,10 +126,10 @@ describe('Inspector owned control telemetry from the real engine', () => {
     e.injectFailure('dependency', 'crash');
     advance(e, 1000);
     render(e, host);
-    expect(live('Sidecar').textContent).toContain('open');
-    expect(live('Sidecar').textContent).toContain('Consecutive outlier failures');
-    expect(live('Sidecar').textContent).toContain('Dependency retry budget');
-    expect(live('Sidecar').textContent).toContain(
+    expect(live('Sidecar proxy').textContent).toContain('open');
+    expect(live('Sidecar proxy').textContent).toContain('Consecutive outlier failures');
+    expect(live('Sidecar proxy').textContent).toContain('Dependency retry budget');
+    expect(live('Sidecar proxy').textContent).toContain(
       'retry attempts are not separately measured',
     );
   });

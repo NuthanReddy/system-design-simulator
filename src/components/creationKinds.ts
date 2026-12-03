@@ -9,7 +9,6 @@ const HOST_OWNED = new Set([
   'bulkhead',
   'autoscaler',
   'region',
-  'apigateway',
   'sidecar',
   'retryqueue',
 ]);

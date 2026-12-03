@@ -512,7 +512,7 @@ export const KIND_GROUPS: KindGroup[] = [
   {
     id: 'traffic',
     title: 'Traffic',
-    kinds: ['client', 'lb', 'anycast', 'cdn', 'edgecompute'],
+    kinds: ['client', 'lb', 'apigateway', 'anycast', 'cdn', 'edgecompute'],
   },
   {
     id: 'compute',
@@ -555,7 +555,6 @@ export const KIND_GROUPS: KindGroup[] = [
       'bulkhead',
       'autoscaler',
       'region',
-      'apigateway',
       'sidecar',
     ],
   },

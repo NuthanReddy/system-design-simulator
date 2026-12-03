@@ -177,7 +177,7 @@ describe('during a challenge', () => {
   });
 
   it('offers no suggested fix, which would be the answer', () => {
-    const render = (suggestions: boolean) =>
+    const render = (suggestions: boolean) => {
       act(() =>
         root.render(
           <Inspector
@@ -191,6 +191,13 @@ describe('during a challenge', () => {
           />,
         ),
       );
+      const tab = container.querySelector<HTMLButtonElement>(
+        '[role="tab"][data-tab="metrics"]',
+      );
+      if (tab && tab.getAttribute('aria-selected') !== 'true') {
+        act(() => tab.click());
+      }
+    };
     // The same overloaded database outside a brief does get one, so its
     // absence below is the flag and not the numbers.
     render(true);
@@ -231,5 +238,174 @@ describe('during a challenge', () => {
     expect(
       container.querySelector<HTMLInputElement>('input[type="number"]')!.disabled,
     ).toBe(true);
+  });
+
+  it('keeps workload Options, Queue retries, Memory and LB/Anycast controls unlocked under challenge DEFAULT_LOCKS', () => {
+    for (const kind of ['service', 'worker'] as const) {
+      act(() =>
+        root.render(
+          <Inspector
+            node={node(kind, kind)}
+            stats={null}
+            onChange={() => {}}
+            onDelete={() => {}}
+            onRename={() => {}}
+            lockedFields={locks}
+          />,
+        ),
+      );
+      // Memory preset stays editable unless memoryMb is locked.
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[role="tab"][data-tab="settings"]')!
+          .click(),
+      );
+      const mem = container.querySelector<HTMLSelectElement>(
+        '[aria-label="Memory limit preset"]',
+      );
+      expect(mem).not.toBeNull();
+      expect(mem?.closest('fieldset')?.disabled).toBe(false);
+
+      // Options tab exposes all 7 host options unlocked with zero nested <details>.
+      const optionsTab = container.querySelector<HTMLButtonElement>(
+        '[role="tab"][data-tab="options"]',
+      )!;
+      expect(optionsTab).not.toBeNull();
+      act(() => optionsTab.click());
+      expect(container.querySelectorAll('details')).toHaveLength(0);
+      for (const name of [
+        'Sidecar proxy',
+        'Circuit breaker',
+        'Rate limiting',
+        'Load shedding',
+        'Bulkheads',
+        'Autoscaling',
+        'Placement',
+      ]) {
+        const sw = container.querySelector<HTMLInputElement>(
+          `[role="switch"][aria-label="${name}"]`,
+        );
+        expect(sw, `${kind}: ${name}`).not.toBeNull();
+        expect(sw?.closest('fieldset')?.disabled).toBe(false);
+      }
+      // Legacy Gateway hidden on fresh node.
+      expect(
+        container.querySelector('[role="switch"][aria-label="Gateway"]'),
+      ).toBeNull();
+    }
+
+    // Queue keeps Retry failed deliveries unlocked under DEFAULT_LOCKS.
+    act(() =>
+      root.render(
+        <Inspector
+          node={node('queue', 'q')}
+          stats={null}
+          onChange={() => {}}
+          onDelete={() => {}}
+          onRename={() => {}}
+          lockedFields={locks}
+        />,
+      ),
+    );
+    const retrySw = container.querySelector<HTMLInputElement>(
+      '[role="switch"][aria-label="Retry failed deliveries"]',
+    );
+    expect(retrySw).not.toBeNull();
+    expect(retrySw?.closest('fieldset')?.disabled).toBe(false);
+
+    // Load balancer and Anycast stay unlocked; Client attack mix locks because rps is locked.
+    for (const kind of ['lb', 'anycast'] as const) {
+      act(() =>
+        root.render(
+          <Inspector
+            node={node(kind, kind)}
+            stats={null}
+            onChange={() => {}}
+            onDelete={() => {}}
+            onRename={() => {}}
+            lockedFields={locks}
+          />,
+        ),
+      );
+      expect(
+        container.querySelector<HTMLFieldSetElement>('fieldset.ins-edge-clean')
+          ?.disabled,
+      ).toBe(false);
+    }
+    act(() =>
+      root.render(
+        <Inspector
+          node={node('client', 'c')}
+          stats={null}
+          onChange={() => {}}
+          onDelete={() => {}}
+          onRename={() => {}}
+          lockedFields={locks}
+        />,
+      ),
+    );
+    expect(
+      container.querySelector<HTMLFieldSetElement>(
+        '[aria-label="Attack traffic mix"] fieldset',
+      )?.disabled,
+    ).toBe(true);
+
+    // Database hides PostgresControls when serviceMs is locked.
+    act(() =>
+      root.render(
+        <Inspector
+          node={node('db', 'db')}
+          stats={null}
+          onChange={() => {}}
+          onDelete={() => {}}
+          onRename={() => {}}
+          lockedFields={locks}
+        />,
+      ),
+    );
+    expect(container.querySelector('[aria-label="Engine and sharding"]')).toBeNull();
+  });
+
+  it('preserves active tab across compatible kinds and falls back to Settings when Options is unsupported', () => {
+    const showNode = (n: SimNode) =>
+      act(() =>
+        root.render(
+          <Inspector
+            node={n}
+            stats={null}
+            onChange={() => {}}
+            onDelete={() => {}}
+            onRename={() => {}}
+          />,
+        ),
+      );
+    showNode(node('service', 's1'));
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[role="tab"][data-tab="options"]')!
+        .click(),
+    );
+    expect(
+      container
+        .querySelector('[role="tab"][data-tab="options"]')
+        ?.getAttribute('aria-selected'),
+    ).toBe('true');
+
+    // Switching from Service -> Worker preserves Options.
+    showNode(node('worker', 'w1'));
+    expect(
+      container
+        .querySelector('[role="tab"][data-tab="options"]')
+        ?.getAttribute('aria-selected'),
+    ).toBe('true');
+
+    // Switching from Worker -> Database falls back cleanly to Settings.
+    showNode(node('db', 'd1'));
+    expect(container.querySelector('[role="tab"][data-tab="options"]')).toBeNull();
+    expect(
+      container
+        .querySelector('[role="tab"][data-tab="settings"]')
+        ?.getAttribute('aria-selected'),
+    ).toBe('true');
   });
 });

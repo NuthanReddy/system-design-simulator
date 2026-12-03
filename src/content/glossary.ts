@@ -18,7 +18,13 @@
  */
 
 export type GlossaryCategory =
-  'latency' | 'throughput' | 'failure' | 'capacity' | 'component' | 'unit';
+  | 'latency'
+  | 'throughput'
+  | 'failure'
+  | 'capacity'
+  | 'component'
+  | 'option'
+  | 'unit';
 
 export interface GlossaryEntry {
   /** Stable lookup key. Also the anchor id in the glossary panel. */
@@ -527,10 +533,11 @@ export const GLOSSARY: GlossaryEntry[] = [
   },
   {
     id: 'queue-delivery-retries',
-    term: 'About retries',
+    term: 'Delivery retries',
     short: 'N retries means N additional attempts after the first',
     why: 'In this simulator, N retries allows up to N + 1 total delivery attempts, without adding a caller retry budget. Amazon SQS hides a received message for its visibility timeout; if it is not deleted it can be received again, and an optional dead-letter queue redrive policy uses maxReceiveCount (receive count, not this simulator’s retry count). This relay/retry abstraction is not full SQS: it does not model its visibility timer or automatic exponential backoff.',
-    category: 'component',
+    category: 'option',
+    aliases: ['about retries', 'queue retries', 'delivery retry'],
     sources: [
       {
         label: 'AWS: SQS visibility timeout',
@@ -568,16 +575,16 @@ export const GLOSSARY: GlossaryEntry[] = [
   {
     id: 'rate-limiter',
     term: 'Rate limiter',
-    short: 'Caps how many requests are let through per second',
-    why: 'Protects what is behind it by refusing excess traffic cheaply and immediately. Errors go up, but latency stays flat and the service survives, which is often the better failure.',
-    category: 'component',
+    short: 'Service/Worker option: caps inbound requests per second',
+    why: 'Enable Rate limiting under Options on a Service or Worker (or on an API gateway or Load balancer) to refuse excess traffic cheaply and immediately. Errors go up, but latency stays flat and the service survives, which is often the better failure.',
+    category: 'option',
     intro: {
-      what: 'Lets through only a set number of requests per second and refuses the rest straight away.',
+      what: 'An option on a Service or Worker (under Options in the Inspector) that caps requests per second and refuses excess immediately.',
       example: "NGINX's limit_req, or the request limits on the GitHub API.",
       useWhen:
         'You need to protect a service from spikes, or stop one user sending far more than their share.',
     },
-    aliases: ['throttle', 'token bucket', 'rate limit'],
+    aliases: ['throttle', 'token bucket', 'rate limit', 'rate limiting'],
     see: ['shed', 'burst'],
   },
   {
@@ -585,17 +592,17 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: 'Burst',
     short: 'How much traffic can arrive at once before limiting starts',
     why: 'Lets a rate limiter absorb a short spike without punishing normal, uneven traffic. Real traffic arrives in clumps, not at a steady drip.',
-    category: 'component',
+    category: 'option',
     see: ['rate-limiter'],
   },
   {
     id: 'breaker',
     term: 'Circuit breaker',
-    short: 'Stops calling a dependency that is already failing',
-    why: 'When errors pass a threshold it opens and fails instantly without calling downstream, giving the struggling service room to recover. It then lets a few test requests through to check whether it is safe to resume.',
-    category: 'component',
+    short: 'Service/Worker option: stops calling a failing dependency',
+    why: 'Enable Circuit breaker under Options on a Service or Worker. When outgoing errors pass a threshold it opens and fails instantly without calling downstream, giving the struggling service room to recover before probing again.',
+    category: 'option',
     intro: {
-      what: 'Stops sending requests to a service that keeps failing, then checks later whether it has recovered.',
+      what: 'An option on a Service or Worker (under Options in the Inspector) that stops calling a failing dependency until it recovers.',
       example: "Resilience4j, or Netflix's Hystrix.",
       useWhen:
         'One failing dependency would otherwise make every caller wait on it and fail too.',
@@ -606,15 +613,16 @@ export const GLOSSARY: GlossaryEntry[] = [
   {
     id: 'autoscaler',
     term: 'Autoscaler',
-    short: 'Adds and removes instances to track a utilisation target',
-    why: 'Watches a component and scales it to keep utilisation near a setpoint. New instances take time to start, so capacity always lags load. That is why a sharp spike still hurts even with autoscaling on.',
-    category: 'component',
+    short: 'Service/Worker option: scales instances to hold a target',
+    why: 'Enable Autoscaling under Options on a Service or Worker to track a CPU or memory utilization target. New instances take time to start, so capacity always lags load; a sharp spike still hurts while instances warm up.',
+    category: 'option',
     intro: {
-      what: 'Watches how busy a component is and adds or removes copies of it by itself.',
+      what: 'An option on a Service or Worker (under Options in the Inspector) that adds or removes instances to track a utilization target.',
       example: 'AWS Auto Scaling groups, or the Kubernetes Horizontal Pod Autoscaler.',
       useWhen:
         'Traffic rises and falls through the day, and you only want to pay for the machines you need.',
     },
+    aliases: ['autoscaling', 'autoscale'],
     see: ['instances', 'utilisation', 'warmup'],
   },
   {
@@ -902,17 +910,17 @@ export const GLOSSARY: GlossaryEntry[] = [
   {
     id: 'sidecar',
     term: 'Sidecar proxy',
-    short: 'A proxy beside one service: a tax paid for resilience',
-    why: 'It charges its own service time on every request and pays you back with retries, deadlines, and ejecting an upstream that keeps failing. Put one at every hop and the taxes stack; that is a service mesh.',
-    category: 'component',
+    short: 'Service/Worker option: proxy retries and outlier ejection',
+    why: 'Enable Sidecar proxy under Options on a Service or Worker rather than placing a standalone box. It adds per-request host overhead and pays you back with dependency retries and ejecting an upstream that keeps failing.',
+    category: 'option',
     intro: {
-      what: 'A small proxy, a program that passes requests along, running next to one service and handling its calls: retries, timeouts and routing.',
+      what: 'An option on a Service or Worker (under Options in the Inspector) that adds proxy retries, timeouts and outlier ejection.',
       example:
         'Envoy, which Istio runs beside every service. A setup like that is called a service mesh.',
       useWhen:
         "You run many services and want the same retry and timeout rules on every call without changing each service's code.",
     },
-    aliases: ['service mesh', 'envoy'],
+    aliases: ['service mesh', 'envoy', 'sidecar'],
     see: ['outlier-ejection', 'breaker'],
   },
   {
@@ -948,48 +956,33 @@ export const GLOSSARY: GlossaryEntry[] = [
   {
     id: 'bulkhead',
     term: 'Bulkhead',
-    short: 'Caps calls in flight to the dependency behind it',
-    why: 'When that dependency slows down, the pool fills within one round trip and the excess fails fast here instead of queueing behind a sick service. Watching the pool fill is your earliest warning of a slow dependency.',
-    category: 'component',
+    short: 'Service/Worker option: caps calls in flight downstream',
+    why: 'Enable Bulkheads under Options on a Service or Worker. When a dependency slows down, the pool fills within one round trip and excess calls fail fast instead of tying up every slot behind a sick service.',
+    category: 'option',
     intro: {
-      what: 'Caps how many calls can wait on one dependency at once, so a slow one cannot tie up everything else.',
+      what: 'An option on a Service or Worker (under Options in the Inspector) that caps concurrent calls waiting on a dependency.',
       example:
         "Resilience4j's Bulkhead, or a separate connection pool for each dependency.",
       useWhen:
         'One slow dependency could otherwise use up every slot and take unrelated features down with it.',
     },
-    aliases: ['concurrency pool'],
+    aliases: ['concurrency pool', 'bulkheads'],
     see: ['breaker', 'timeout'],
   },
   {
     id: 'retryqueue',
     term: 'Retry queue',
-    short: 'Delivers messages, retries failures, keeps the dead',
-    why: 'It acknowledges the sender instantly, delivers downstream itself, and redelivers failures. Messages that fail every attempt land on the dead letter shelf: counted, not vanished.',
-    category: 'component',
+    short: 'Queue option: retries failed deliveries, keeps dead letters',
+    why: 'Enable Retry failed deliveries on a Queue in the Inspector rather than adding a separate box. It acknowledges senders immediately, retries failed deliveries downstream, and counts messages that exhaust retries as dead letters.',
+    category: 'option',
     intro: {
-      what: 'A queue that keeps trying to deliver each message and sets aside the ones that never get through, in a dead letter queue.',
+      what: 'An option on a Queue (Retry failed deliveries in the Inspector) that retries failed deliveries and shelves messages that fail every attempt.',
       example: 'Amazon SQS with a dead-letter queue.',
       useWhen:
         'A message must not be lost even if the receiver is down for a while, like a payment notification.',
     },
-    aliases: ['delivery queue'],
+    aliases: ['delivery queue', 'retry failed deliveries'],
     see: ['dead-letter', 'redelivery', 'queue'],
-  },
-  {
-    id: 'transcoder',
-    term: 'Transcoder',
-    short: 'A batch farm where each job takes seconds',
-    why: 'Throughput is boxes times jobs-per-box divided by job time, so size it against arrivals. Undersize it by even 10% and the backlog grows forever, because the deficit is structural rather than a burst.',
-    category: 'component',
-    intro: {
-      what: 'Converts video or audio into other formats and sizes, which takes seconds for each file.',
-      example: 'AWS Elemental MediaConvert, or FFmpeg on a fleet of machines.',
-      useWhen:
-        'People upload video that has to be turned into the sizes and formats players need.',
-    },
-    aliases: ['batch farm', 'encoder'],
-    see: ['worker', 'backlog'],
   },
   {
     id: 'edgecompute',
@@ -1009,32 +1002,32 @@ export const GLOSSARY: GlossaryEntry[] = [
   {
     id: 'writebehind',
     term: 'Write-behind cache',
-    short: 'Acknowledges writes from memory, flushes them later',
-    why: 'The caller sees a one-millisecond write while the store sees the same load smoothed out. Crash it, and every write still in the buffer is lost after being confirmed, which is the trade you are making.',
-    category: 'component',
+    short: 'Cache policy: acknowledges writes, flushes them later',
+    why: 'Configure Write-back / write-behind under Cache write policy on a Cache in the Inspector. The caller sees a fast write while the database sees smoothed load; a crash loses dirty writes still waiting in memory.',
+    category: 'option',
     intro: {
-      what: 'A cache that says a write is saved straight away and writes it to the database a little later.',
+      what: 'A Cache write policy (Write-back / write-behind in the Inspector) that acknowledges writes from memory and flushes them to the database later.',
       example: 'Redis or Hazelcast used as a write buffer in front of a database.',
       useWhen:
         'Writes arrive faster than the database can take them, and losing the last few in a crash is acceptable.',
     },
-    aliases: ['write buffer', 'write back'],
+    aliases: ['write buffer', 'write back', 'write-behind'],
     see: ['dirty-write', 'cache'],
   },
   {
     id: 'loadshedder',
     term: 'Load shedder',
-    short: 'Refuses traffic by priority when tokens run low',
-    why: 'Low-priority traffic must leave a reserve of tokens untouched, so under saturation it is dropped first while the traffic that matters keeps being admitted. Degradation as a policy rather than an accident.',
-    category: 'component',
+    short: 'Service/Worker option: refuses traffic by priority',
+    why: 'Enable Load shedding under Options on a Service or Worker. Low-priority traffic must leave a reserve of tokens untouched, so under saturation it is dropped first while higher-priority traffic keeps being admitted.',
+    category: 'option',
     intro: {
-      what: 'When overloaded, turns away the least important requests on purpose so the important ones still get through.',
+      what: 'An option on a Service or Worker (under Options in the Inspector) that drops low-priority traffic first when overloaded.',
       example:
         "Envoy's overload manager, or the priority-based load shedding Netflix runs on its API gateway.",
       useWhen:
         'Under heavy load you would rather drop background or analytics traffic than checkout requests.',
     },
-    aliases: ['priority shedding', 'triage'],
+    aliases: ['priority shedding', 'triage', 'load shedding'],
     see: ['rate-limiter', 'tokens', 'shed'],
   },
 
@@ -1169,7 +1162,7 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: 'Outlier ejection',
     short: 'A proxy dropping an upstream that keeps failing',
     why: 'After enough consecutive failures the proxy stops calling the upstream for a while and fails fast instead. Simpler than a windowed error rate on purpose; this is how sidecar health checking actually works.',
-    category: 'component',
+    category: 'option',
     aliases: ['ejected', 'outlier detection'],
     see: ['sidecar', 'breaker'],
   },
@@ -1259,7 +1252,7 @@ export const GLOSSARY: GlossaryEntry[] = [
     why: 'An encode job produces the whole quality ladder: several output files per input. Storage behind the farm therefore sees the job rate multiplied by the ladder size, and that write amplification, not the upload rate, is what you size the store for.',
     category: 'throughput',
     aliases: ['quality ladder', 'bitrate ladder', 'encode output'],
-    see: ['transcoder', 'objectstore'],
+    see: ['worker', 'objectstore'],
   },
   {
     id: 'cpu-budget',
@@ -1389,9 +1382,32 @@ export const GLOSSARY: GlossaryEntry[] = [
   },
 ];
 
-/** Fast lookup by id. */
+/**
+ * Legacy retired component definitions kept solely for tooltip lookup when
+ * viewing archived legacy playback designs. Excluded from the active Glossary
+ * browser and search list.
+ */
+const LEGACY_GLOSSARY: GlossaryEntry[] = [
+  {
+    id: 'transcoder',
+    term: 'Transcoder',
+    short: 'Legacy batch farm where each job takes seconds',
+    why: 'Throughput is boxes times jobs-per-box divided by job time, so size it against arrivals. Undersize it by even 10% and the backlog grows forever, because the deficit is structural rather than a burst.',
+    category: 'component',
+    intro: {
+      what: 'Legacy component that converts video or audio into other formats and sizes, taking seconds per file.',
+      example: 'AWS Elemental MediaConvert, or FFmpeg on a fleet of machines.',
+      useWhen:
+        'Only present in legacy playback designs; use a Queue and Worker fleet for new designs.',
+    },
+    aliases: ['batch farm', 'encoder'],
+    see: ['worker', 'backlog'],
+  },
+];
+
+/** Fast lookup by id (includes legacy playback terms for tooltips). */
 export const GLOSSARY_BY_ID: ReadonlyMap<string, GlossaryEntry> = new Map(
-  GLOSSARY.map((e) => [e.id, e]),
+  [...GLOSSARY, ...LEGACY_GLOSSARY].map((e) => [e.id, e]),
 );
 
 /**
@@ -1436,5 +1452,6 @@ export const CATEGORY_LABEL: Record<GlossaryCategory, string> = {
   failure: 'Failures',
   capacity: 'Capacity',
   component: 'Components',
+  option: 'Workload & storage options',
   unit: 'Units',
 };

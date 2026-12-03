@@ -7991,14 +7991,13 @@ export default function App({ activity }: AppProps = {}) {
                           setSelectedIds(new Set([host.id]));
                           showInspector();
                           window.requestAnimationFrame(() => {
-                            const details =
-                              appRootRef.current?.querySelector<HTMLDetailsElement>(
-                                'details.ins-owned',
+                            const tab =
+                              appRootRef.current?.querySelector<HTMLButtonElement>(
+                                '[role="tab"][data-tab="options"]',
                               );
-                            if (details) {
-                              details.open = true;
-                              if (keyboard)
-                                details.querySelector<HTMLElement>('summary')?.focus();
+                            if (tab) {
+                              tab.click();
+                              if (keyboard) tab.focus();
                             }
                           });
                         }

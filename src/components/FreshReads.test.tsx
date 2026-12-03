@@ -116,6 +116,11 @@ describe('read from the primary while the copies are behind', () => {
 
   it('shows the share of reads the primary took only while it is on', () => {
     render(replicaSet(), () => {});
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[role="tab"][data-tab="metrics"]')
+        ?.click(),
+    );
     expect(container.textContent).not.toContain('Reads sent to the primary');
     render(replicaSet({ freshReads: 1 }), () => {});
     const row = [...container.querySelectorAll('.ins-stats > *')].find((r) =>
@@ -132,7 +137,7 @@ describe('read from the primary while the copies are behind', () => {
       const base = statsWith(node);
       const warn = () =>
         container.querySelector('.ins-hint.is-warn')?.getAttribute('data-active');
-      const show = (primary: number) =>
+      const show = (primary: number) => {
         act(() =>
           root.render(
             <Inspector
@@ -144,6 +149,13 @@ describe('read from the primary while the copies are behind', () => {
             />,
           ),
         );
+        const tab = container.querySelector<HTMLButtonElement>(
+          '[role="tab"][data-tab="metrics"]',
+        );
+        if (tab && tab.getAttribute('aria-selected') !== 'true') {
+          act(() => tab.click());
+        }
+      };
       // A primary at full load on one snapshot, idle on the next.
       show(1);
       expect(warn()).toBe('false');

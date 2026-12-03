@@ -43,9 +43,15 @@ it('distinguishes intended Pod and VM roles from the unchanged engine measuremen
     expect(host.textContent).toContain(units);
     expect(host.textContent).toContain('cross-host isolation');
     expect(host.textContent).toContain('runtime behavior remains deferred');
+    act(() =>
+      host.querySelector<HTMLButtonElement>('[role="tab"][data-tab="metrics"]')?.click(),
+    );
     expect(host.textContent).toContain('measured here as abstract concurrency pools');
     expect(host.textContent).not.toContain(
       'anonymous concurrency pools, not Kubernetes Pods',
+    );
+    act(() =>
+      host.querySelector<HTMLButtonElement>('[role="tab"][data-tab="settings"]')?.click(),
     );
     expect(change).not.toHaveBeenCalled();
     expect(JSON.stringify(node)).toBe(before);

@@ -1,5 +1,5 @@
 import type { NodeConfig, NodeStats, SimNode } from '../sim/types';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { SimulationNumber } from './NetworkControls';
 import { formatPayloadBytes, memoryUsageFraction } from './format';
 import {
@@ -9,6 +9,7 @@ import {
   type PayloadCompressionConfig,
 } from '../sim/packet-size';
 import { requestMemoryBytes } from '../sim/memory';
+import { InfoTip } from './InfoTip';
 
 export function MemoryControls({
   node,
@@ -26,6 +27,7 @@ export function MemoryControls({
   payloadCompression?: PayloadCompressionConfig;
 }) {
   const [customMemoryId, setCustomMemoryId] = useState<string | null>(null);
+  const selectId = useId();
   const customMemory = customMemoryId === node.id;
   if (node.kind !== 'service' && node.kind !== 'worker') return null;
   const c = node.config;
@@ -60,13 +62,26 @@ export function MemoryControls({
     stats?.memoryUsedPerInstanceMb,
     stats?.memoryMb ?? c.memoryMb,
   );
+  const enabled = c.memoryMb !== undefined || customMemory;
+  const hasPayloadGuard = c.maxDecompressedPayloadMb !== undefined;
+
   return (
     <section className="ins-section" aria-label="Memory">
-      <h2 className="label ins-section-title">Memory · per instance</h2>
+      <div className="ins-section-head">
+        <h2 className="label ins-section-title">Memory · per instance</h2>
+        <InfoTip
+          label="About per-instance memory limits"
+          text="Binary units: 1 MiB = 1,048,576 bytes. Baseline must be below the limit; lowering the limit normalizes an oversized baseline. Off disables memory admission limits and retains working-set settings. Working-set multiplier applies after wire decompression (2× models raw buffers + parsed JSON/objects; 0.5× models streaming). Oversized payloads past Max decompressed payload are rejected with HTTP 413 before allocating working set."
+        />
+      </div>
       <fieldset disabled={locked} className="ins-fields">
-        <label className="ins-owned-field">
-          <span>Memory limit preset</span>
+        <div className="ins-field-row">
+          <label htmlFor={selectId} className="row-k">
+            Memory limit
+          </label>
           <select
+            id={selectId}
+            className="ins-number"
             aria-label="Memory limit preset"
             value={
               c.memoryMb === undefined
@@ -86,7 +101,7 @@ export function MemoryControls({
               );
             }}
           >
-            <option value="off">Off (legacy)</option>
+            <option value="off">Off</option>
             {presets.map((n) => (
               <option value={n} key={n}>
                 {n < 1024 ? `${n} MiB` : `${n / 1024} GiB`}
@@ -94,90 +109,80 @@ export function MemoryControls({
             ))}
             <option value="custom">Custom</option>
           </select>
-        </label>
-        <SimulationNumber
-          label="Memory limit per instance"
-          value={c.memoryMb}
-          blankWhenUnset
-          min={64}
-          max={1048576}
-          step={1}
-          unit="MiB"
-          onChange={(memoryMb) => {
-            setCustomMemoryId(memoryMb !== undefined ? node.id : null);
-            limit(memoryMb);
-          }}
-        />
-        {c.memoryMb !== undefined && (
+        </div>
+        {enabled && (
           <>
             <SimulationNumber
-              label="Baseline memory"
-              value={baseline}
-              required
-              min={0}
-              max={c.memoryMb - 0.001}
-              unit="MiB"
-              onChange={(baseMemoryMb) => patch({ baseMemoryMb })}
-            />
-            <SimulationNumber
-              label="Parsed working-set multiplier"
-              value={c.memoryWorkingSetMultiplier}
-              fallback={2}
-              required
-              min={0.5}
-              max={32}
-              unit="×"
-              onChange={(memoryWorkingSetMultiplier) =>
-                patch({ memoryWorkingSetMultiplier })
-              }
-            />
-            <p className="ins-hint">
-              Applied after wire decompression. 2× models raw buffers and parsed
-              JSON/objects; 0.5× models streaming decompression.
-            </p>
-            <SimulationNumber
-              label="Per-request memory overhead"
-              value={c.memoryPerReqKb}
-              fallback={64}
-              required
-              min={0}
+              label="Memory limit per instance"
+              value={c.memoryMb}
+              blankWhenUnset
+              min={64}
               max={1048576}
-              unit="KiB"
-              onChange={(memoryPerReqKb) => patch({ memoryPerReqKb })}
+              step={1}
+              unit="MiB"
+              onChange={(memoryMb) => {
+                setCustomMemoryId(memoryMb !== undefined ? node.id : null);
+                limit(memoryMb);
+              }}
             />
+            {c.memoryMb !== undefined && (
+              <>
+                <SimulationNumber
+                  label="Baseline memory"
+                  value={baseline}
+                  required
+                  min={0}
+                  max={c.memoryMb - 0.001}
+                  unit="MiB"
+                  onChange={(baseMemoryMb) => patch({ baseMemoryMb })}
+                />
+                <SimulationNumber
+                  label="Parsed working-set multiplier"
+                  value={c.memoryWorkingSetMultiplier}
+                  fallback={2}
+                  required
+                  min={0.5}
+                  max={32}
+                  unit="×"
+                  onChange={(memoryWorkingSetMultiplier) =>
+                    patch({ memoryWorkingSetMultiplier })
+                  }
+                />
+                <SimulationNumber
+                  label="Per-request memory overhead"
+                  value={c.memoryPerReqKb}
+                  fallback={64}
+                  required
+                  min={0}
+                  max={1048576}
+                  unit="KiB"
+                  onChange={(memoryPerReqKb) => patch({ memoryPerReqKb })}
+                />
+              </>
+            )}
           </>
         )}
-        <SimulationNumber
-          label="Max decompressed payload"
-          value={c.maxDecompressedPayloadMb}
-          blankWhenUnset
-          min={1}
-          max={1024}
-          unit="MiB"
-          onChange={(maxDecompressedPayloadMb) => patch({ maxDecompressedPayloadMb })}
-        />
+        {(enabled || hasPayloadGuard) && (
+          <SimulationNumber
+            label="Max decompressed payload"
+            value={c.maxDecompressedPayloadMb}
+            blankWhenUnset
+            min={1}
+            max={1024}
+            unit="MiB"
+            onChange={(maxDecompressedPayloadMb) => patch({ maxDecompressedPayloadMb })}
+          />
+        )}
       </fieldset>
-      <p className="ins-hint">
-        Max decompressed payload: blank means unlimited. Oversized payloads are rejected
-        with HTTP 413 before allocating their working set.
-      </p>
       {c.memoryMb !== undefined && (
         <p className="ins-hint" aria-live="polite">
-          Per in-flight request (mean request + reply): {formatPayloadBytes(wireBytes)}{' '}
-          wire
-          {' → '}
-          {formatPayloadBytes(raw.requestBytes + raw.responseBytes)} decompressed
-          {' → '}
+          {formatPayloadBytes(wireBytes)} wire →{' '}
+          {formatPayloadBytes(raw.requestBytes + raw.responseBytes)} decompressed →{' '}
           {formatPayloadBytes(resident)} resident RAM · Max ~
           {Math.max(0, Math.floor(((c.memoryMb - baseline) * 1048576) / resident))}{' '}
           concurrent/instance before OOM.
         </p>
       )}
-      <p className="ins-hint">
-        Binary units: 1 MiB = 1,048,576 bytes. Baseline must be below the limit;
-        lowering the limit normalizes an oversized baseline. Off disables memory
-        admission limits and retains working-set settings.
-      </p>
       {stats && memoryUtilization !== undefined && (
         <div className="ins-stats" aria-live="polite">
           <p

@@ -80,6 +80,11 @@ function renderKind(kind: NodeKind, arrivalRate: number): void {
       />,
     ),
   );
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('[role="tab"][data-tab="metrics"]')
+      ?.click(),
+  );
 }
 
 /** The rendered suggestion, or null when the section is absent. */

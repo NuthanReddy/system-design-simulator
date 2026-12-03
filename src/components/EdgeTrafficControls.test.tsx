@@ -29,16 +29,16 @@ it('opts into three category profiles and shows only layer-appropriate controls'
           .find((b) => b.textContent === text)!
           .click(),
       );
-    click('L4');
+    click('L4 TCP/IP');
     expect(node.config).toMatchObject({
       lbCategory: 'l4',
       capacity: 512,
       serviceMs: 0.2,
     });
-    expect(host.querySelector('[aria-pressed="true"]')?.textContent).toBe('L4');
+    expect(host.querySelector('[aria-pressed="true"]')?.textContent).toBe('L4 TCP/IP');
     expect(host.textContent).toContain('IP / CIDR filtering');
     expect(host.textContent).not.toContain('Header / Path inspection');
-    click('L7');
+    click('L7 HTTP/Header');
     expect(node.config).toMatchObject({
       lbCategory: 'l7',
       capacity: 128,
@@ -106,6 +106,9 @@ it.each([
             onRename={() => {}}
           />,
         ),
+      );
+      act(() =>
+        host.querySelector<HTMLButtonElement>('[role="tab"][data-tab="metrics"]')?.click(),
       );
       const value = (label: string) =>
         [...host.querySelectorAll('.ins-stat')]

@@ -649,4 +649,62 @@ describe('the check', () => {
     press(document.querySelector('[data-hit="node"][data-kind="db"]')!);
     expect(inspecting()).toBe(true);
   });
+
+  it('exposes workload Options on Service and added Worker in Nothing looks busy', () => {
+    mount();
+    startChallenge('Nothing looks busy');
+    press(document.querySelector('[data-hit="node"][data-id="api"]')!);
+    const optionsTab = document.querySelector<HTMLButtonElement>(
+      '.ins [role="tab"][data-tab="options"]',
+    )!;
+    expect(optionsTab).not.toBeNull();
+    press(optionsTab);
+    expect(document.querySelectorAll('.ins details')).toHaveLength(0);
+    const sidecarSwitch = document.querySelector<HTMLInputElement>(
+      '.ins [role="switch"][aria-label="Sidecar proxy"]',
+    )!;
+    expect(sidecarSwitch).not.toBeNull();
+    expect(sidecarSwitch.checked).toBe(false);
+    act(() => sidecarSwitch.click());
+    expect(
+      document.querySelector<HTMLInputElement>(
+        '.ins [role="switch"][aria-label="Sidecar proxy"]',
+      )?.checked,
+    ).toBe(true);
+    expect(document.querySelector('.ins .ins-tab-badge')?.textContent).toBe('1');
+  });
+
+  it('shows active Options badge on Say no fast and passes when Rate limiting is lowered to 220', () => {
+    mount();
+    startChallenge('Say no fast');
+    press(document.querySelector('[data-hit="node"][data-id="api"]')!);
+    expect(document.querySelector('.ins .ins-tab-badge')?.textContent).toBe('1');
+    press(
+      document.querySelector<HTMLButtonElement>(
+        '.ins [role="tab"][data-tab="options"]',
+      )!,
+    );
+    const rateSwitch = document.querySelector<HTMLInputElement>(
+      '.ins [role="switch"][aria-label="Rate limiting"]',
+    )!;
+    expect(rateSwitch.checked).toBe(true);
+    const setOwnedNumber = (prefix: string, val: string) => {
+      const input = [
+        ...document.querySelectorAll<HTMLInputElement>('.ins input[type="number"]'),
+      ].find((el) => el.parentElement?.textContent?.startsWith(prefix))!;
+      expect(input).toBeTruthy();
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          input,
+          val,
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => input.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    };
+    setOwnedNumber('Rate limiting · Rate limit', '220');
+    setOwnedNumber('Rate limiting · Burst allowance', '220');
+    settleCheck();
+    expect(document.querySelector('.chal-chip')?.textContent).toBe('Passed');
+  });
 });

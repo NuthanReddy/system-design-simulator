@@ -180,6 +180,12 @@ function button(name: string): HTMLButtonElement {
 
 function select(kind: 'node' | 'edge', id: string): void {
   press(hit(kind, id));
+  if (kind === 'node') {
+    const metricsTab = container.querySelector<HTMLButtonElement>(
+      '[role="tab"][data-tab="metrics"]',
+    );
+    if (metricsTab) press(metricsTab);
+  }
   press(button('Open in Chaos lab'));
 }
 
@@ -421,8 +427,8 @@ describe('fault controls on a selected cable', () => {
   it('Cut connection and Restore record against the edge and the canvas shows the break', () => {
     const { engine } = mount();
     select('edge', 'api->payments');
-    expect(container.querySelector('.ins-empty-hint')?.textContent).toBe(
-      'API Server to Payments API. Press Delete to remove it.',
+    expect(container.querySelector('.ins-multi-title')?.textContent).toBe(
+      'API Server to Payments API',
     );
     expect(status()).toBe('Connected.');
 

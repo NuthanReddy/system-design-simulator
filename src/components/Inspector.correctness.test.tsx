@@ -94,6 +94,12 @@ describe('Inspector: correctness', () => {
           />,
         ),
       );
+      const tab = container.querySelector<HTMLButtonElement>(
+        '[role="tab"][data-tab="metrics"]',
+      );
+      if (tab && tab.getAttribute('aria-selected') !== 'true') {
+        act(() => tab.click());
+      }
     };
     const section = () =>
       [...container.querySelectorAll('section')].find(
@@ -169,6 +175,12 @@ describe('Inspector: correctness', () => {
           />,
         ),
       );
+      const tab = container.querySelector<HTMLButtonElement>(
+        '[role="tab"][data-tab="metrics"]',
+      );
+      if (tab && tab.getAttribute('aria-selected') !== 'true') {
+        act(() => tab.click());
+      }
     };
     const text = () => container.textContent ?? '';
     render({});
@@ -234,7 +246,7 @@ describe('Inspector: correctness', () => {
         if (!button) throw new Error(`Missing ${text}`);
         button.click();
       });
-    select('Database behavior profile', 'postgres');
+    click('PostgreSQL 17');
     select('PostgreSQL read access path', '2');
     expect(change).not.toHaveBeenCalled();
     click('Cancel');
@@ -242,7 +254,7 @@ describe('Inspector: correctness', () => {
       container.querySelector('select[aria-label="PostgreSQL read access path"]'),
     ).toBeNull();
     expect(change).not.toHaveBeenCalled();
-    select('Database behavior profile', 'postgres');
+    click('PostgreSQL 17');
     select('PostgreSQL read access path', '2');
     click('Apply profile and reset simulation');
     expect(change).toHaveBeenCalledExactlyOnceWith('x', {
@@ -272,23 +284,21 @@ describe('Inspector: correctness', () => {
 
   it('confirms sharding on the same Database and exposes only effective partition controls', () => {
     const change = show('db');
-    const sharding = () =>
-      [...container.querySelectorAll('label')]
-        .find((label) =>
-          label.textContent?.includes('Sharding (generic key partitions)'),
-        )!
-        .querySelector<HTMLInputElement>('input')!;
+    const shardedButton = () =>
+      [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+        (button) => button.textContent === 'Sharded',
+      )!;
     const click = (text: string) =>
       act(() => {
         [...container.querySelectorAll('button')]
           .find((button) => button.textContent === text)!
           .click();
       });
-    act(() => sharding().click());
+    act(() => shardedButton().click());
     expect(change).not.toHaveBeenCalled();
     click('Cancel');
-    expect(sharding().checked).toBe(false);
-    act(() => sharding().click());
+    expect(shardedButton().getAttribute('aria-pressed')).toBe('false');
+    act(() => shardedButton().click());
     click('Apply profile and reset simulation');
     expect(change).toHaveBeenCalledExactlyOnceWith(
       'x',
@@ -307,7 +317,7 @@ describe('Inspector: correctness', () => {
     }
     expect(container.textContent).not.toContain('Write contention penalty');
     show('db', { postgresProfile: 1 });
-    expect(sharding().disabled).toBe(true);
+    expect(shardedButton().disabled).toBe(true);
     expect(container.textContent).toContain('Distributed PostgreSQL is not modeled');
   });
 

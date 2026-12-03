@@ -161,6 +161,16 @@ describe('the palette card', () => {
     ].map((button) => button.dataset.kind);
     expect(kinds).toEqual(expectedKinds);
     expect(new Set(kinds).size).toBe(expectedKinds.length);
+    expect(kinds).toContain('apigateway');
+    const trafficGroup = CREATION_GROUPS.find((g) => g.id === 'traffic');
+    expect(trafficGroup?.kinds).toEqual([
+      'client',
+      'lb',
+      'apigateway',
+      'anycast',
+      'cdn',
+      'edgecompute',
+    ]);
     for (const kind of [
       'objectstore',
       'vectordb',

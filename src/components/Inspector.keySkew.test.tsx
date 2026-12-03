@@ -167,6 +167,11 @@ describe('hottest key on a sharded store', () => {
 
   it('shows the measured share and where it lands', () => {
     render(shard, () => {}, shardStats(0.22));
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[role="tab"][data-tab="metrics"]')
+        ?.click(),
+    );
     expect(container.textContent).toContain('Hottest key');
     expect(container.textContent).toContain(
       'One key is 22% of the requests here, and all of them go to partition 1.',

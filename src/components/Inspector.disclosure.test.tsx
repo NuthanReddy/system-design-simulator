@@ -281,8 +281,10 @@ describe('Inspector progressive disclosure', () => {
     expect(control('Writes sit dirty for').value).toBe('200');
   });
 
-  it('leaves placement, inherited delays, correctness and disk safety visible rather than hiding active settings', () => {
+  it('consolidates placement, correctness and disk safety into one Advanced disclosure with active indicators', () => {
     show(node('db'));
+    expect(container.querySelectorAll('details.ins-advanced')).toHaveLength(1);
+    expect(container.querySelectorAll('details details')).toHaveLength(0);
     expect(container.textContent).not.toContain('Region ID');
     show(
       node('db', {
@@ -295,13 +297,17 @@ describe('Inspector progressive disclosure', () => {
       }),
       ['chargeable'],
     );
-    for (const label of [
-      'Region ID',
-      'Zone ID',
-      'Cross-region one-way delay',
-      'Writes reach disk',
-    ])
-      prominent(label);
+    const advanced = container.querySelector<HTMLDetailsElement>('details.ins-advanced')!;
+    expect(advanced).not.toBeNull();
+    expect(advanced.querySelector('summary')?.textContent).toContain(
+      'Placed in region 0, zone 0.',
+    );
+    expect(advanced.querySelector('summary')?.textContent).toContain(
+      'Idempotency keys enabled.',
+    );
+    expect(advanced.querySelector('summary')?.textContent).toContain(
+      'Writes reach disk within 100ms.',
+    );
     expect(control('Region ID').value).toBe('0');
     expect(control('Cross-region one-way delay').value).toBe('0');
     expect(control('Same-zone one-way delay').value).toBe(
@@ -309,6 +315,6 @@ describe('Inspector progressive disclosure', () => {
     );
     expect(control('Writes reach disk').value).toBe('100');
     expect(container.textContent).toContain('A crash or restart');
-    expect(container.querySelector('.ins-toggle')?.closest('details')).toBeNull();
+    expect(container.querySelectorAll('details details')).toHaveLength(0);
   });
 });

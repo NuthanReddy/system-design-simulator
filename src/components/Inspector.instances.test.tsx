@@ -197,12 +197,20 @@ describe('the fleet in the inspector', () => {
             />,
           ),
         );
-      const serving = () =>
-        [...container.querySelectorAll('.ins-stat')].find((row) =>
+      const openTab = (tab: 'settings' | 'metrics') => {
+        const el = container.querySelector<HTMLButtonElement>(
+          `[role="tab"][data-tab="${tab}"]`,
+        );
+        if (el && el.getAttribute('aria-selected') !== 'true') act(() => el.click());
+      };
+      const serving = () => {
+        openTab('metrics');
+        return [...container.querySelectorAll('.ins-stat')].find((row) =>
           row.textContent?.includes(
             kind === 'worker' ? 'VM instances serving now' : 'Pod replicas serving now',
           ),
         )?.textContent;
+      };
       render();
       expect(serving()).toContain('1');
       let sawWarming = false;
@@ -218,7 +226,8 @@ describe('the fleet in the inspector', () => {
           expect(serving()).toContain(String(stats.instances));
           expect(container.textContent).toContain('Booting now');
           expect(container.textContent).toContain('Autoscaler desired instances');
-          expect(container.textContent).toContain('not yet serving');
+          expect(container.textContent).toContain('warming');
+          openTab('settings');
           expect(labelled('Starting instances')?.value).toBe('1');
           sawWarming = true;
         }
@@ -228,8 +237,9 @@ describe('the fleet in the inspector', () => {
       render();
       expect(serving()).toContain('5');
       expect(container.textContent).toContain(
-        '5 serving / 5 allocated · 1 starting/manual',
+        '5 serving / 5 allocated · 1 starting',
       );
+      openTab('settings');
       expect(labelled('Starting instances')?.value).toBe('1');
       expect(container.querySelector('.ins-live-instances')?.textContent).toContain(
         'Running now: 5',
@@ -245,6 +255,7 @@ describe('the fleet in the inspector', () => {
       expect(JSON.stringify(topology)).toBe(saved);
       expect(controls.autoscaler!.config.minCapacity).toBe(1);
       expect(controls.autoscaler!.config.maxCapacity).toBe(5);
+      openTab('settings');
       press(container.querySelector(`[aria-label="Increase Starting instances"]`)!);
       expect(onChange).toHaveBeenLastCalledWith('app', { instances: 2 });
       expect(labelled('Starting instances')?.value).toBe('1');
@@ -265,6 +276,11 @@ describe('the fleet in the inspector', () => {
       const topology: Topology = { nodes: [makeNode('client', 0, 0), node], edges: [] };
       act(() =>
         root.render(<Harness key={kind} engine={engine} topology={topology} />),
+      );
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[role="tab"][data-tab="metrics"]')
+          ?.click(),
       );
       expect(container.textContent).toContain('0 serving / 3 allocated');
       expect(container.textContent).toContain('Instances down3');
@@ -291,10 +307,15 @@ describe('the fleet in the inspector', () => {
       );
       expect(labelled('Instances')?.value).toBe('32');
       expect(labelled('Starting instances')).toBeNull();
+      expect(container.querySelector('.ins-live-instances')).toBeNull();
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[role="tab"][data-tab="metrics"]')
+          ?.click(),
+      );
       expect(container.textContent).toContain(
         `${kind === 'service' ? 'Pod replicas' : 'VM instances'} serving now32`,
       );
-      expect(container.querySelector('.ins-live-instances')).toBeNull();
       expect(container.textContent).not.toContain(
         'paused runs retain the last snapshot',
       );
@@ -349,6 +370,11 @@ describe('the fleet in the inspector', () => {
   it('offers Crash one instance on a node with more than one machine', () => {
     const engine = mount(3);
     expect(container.querySelector('.ins .ins-seg')).toBeNull();
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[role="tab"][data-tab="metrics"]')
+        ?.click(),
+    );
     press(button('Open in Chaos lab')!);
     expect(engine.faultSchedule()).toEqual([]);
     fault('Crash one');
@@ -364,9 +390,7 @@ describe('the fleet in the inspector', () => {
     expect(button('One instance down')?.getAttribute('aria-pressed')).toBe('true');
     // The ceiling counts the machines still up.
     expect(container.textContent).toContain('2 running instances × 12 slots');
-    expect(container.textContent).toContain(
-      '2 serving / 3 allocated · 3 starting/manual',
-    );
+    expect(container.textContent).toContain('2 serving / 3 allocated · 3 starting');
     expect(container.textContent).toContain('Instances serving2');
     expect(container.textContent).toContain('anonymous concurrency pools');
   });
@@ -374,6 +398,11 @@ describe('the fleet in the inspector', () => {
   it('does not offer it on a node with one machine, where it would be Crash', () => {
     const engine = mount(1);
     expect(button('Crash')).toBeNull();
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[role="tab"][data-tab="metrics"]')
+        ?.click(),
+    );
     press(button('Open in Chaos lab')!);
     expect(engine.faultSchedule()).toEqual([]);
     expect(button('Crash')).not.toBeNull();

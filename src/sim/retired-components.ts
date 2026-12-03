@@ -6,7 +6,6 @@ const RETIRED_NAMES: Partial<Record<NodeKind, string>> = {
   loadshedder: 'Load Shedder',
   bulkhead: 'Bulkhead',
   autoscaler: 'Autoscaler',
-  apigateway: 'API Gateway',
   sidecar: 'Sidecar',
   retryqueue: 'Retry Queue',
   region: 'Region Router (legacy failover; placement is not failover)',

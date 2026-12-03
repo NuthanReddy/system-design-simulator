@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { NETWORK_DEFAULTS, type LinkProfile } from '../sim/network';
 import type { NodeConfig, SimEdge, SimSnapshot } from '../sim/types';
-import { formatMs } from './format';
+import { formatMs, NA } from './format';
+import { InfoTip } from './InfoTip';
 
 export function SimulationNumber({
   label,
@@ -120,27 +121,38 @@ export function NetworkNodeControls({
   onChange: (patch: Partial<NodeConfig>) => void;
 }) {
   const placed = config.placementRegion !== undefined;
+  const toggleId = useId();
   return (
-    <>
-      <label className="ins-hint">
-        <input
-          type="checkbox"
-          checked={placed}
-          onChange={(event) =>
-            onChange({
-              placementRegion: event.currentTarget.checked ? 0 : undefined,
-            })
-          }
-        />{' '}
-        Place in a region and availability zone
-      </label>
-      <p className="ins-hint">
-        Both endpoints must be placed. IDs name educational failure domains, not cloud
-        locations. Outgoing defaults below are illustrative one-way delays, applied to
-        both request and reply; link overrides replace, not add to, them.
-      </p>
+    <div className="ins-net-group">
+      <div className="ins-opt-row">
+        <span className="ins-opt-title">
+          <label htmlFor={toggleId} className="row-k">
+            Place in a region and availability zone
+          </label>
+          <InfoTip
+            label="About region and zone placement"
+            text="Both endpoints must be placed. IDs name educational failure domains, not cloud locations. Outgoing defaults are illustrative one-way delays applied to request and reply; link overrides replace them. Jitter is independent uniform +/- variation clamped at zero. Changing placement alone does not move data or create replicas."
+          />
+        </span>
+        <label className="ins-switch">
+          <input
+            id={toggleId}
+            type="checkbox"
+            role="switch"
+            aria-label="Place in a region and availability zone"
+            checked={placed}
+            onChange={(event) =>
+              onChange({
+                placementRegion: event.currentTarget.checked ? 0 : undefined,
+              })
+            }
+          />
+          <span className="ins-switch-track" aria-hidden="true" />
+          <span className="ins-switch-state">{placed ? 'On' : 'Off'}</span>
+        </label>
+      </div>
       {placed && (
-        <div className="ins-fields">
+        <div className="ins-fields ins-opt-body">
           <SimulationNumber
             label="Region ID"
             value={config.placementRegion}
@@ -175,13 +187,9 @@ export function NetworkNodeControls({
               />
             ),
           )}
-          <p className="ins-hint">
-            Jitter is independent uniform +/- variation, clamped at zero. Changing
-            placement alone does not move data or create replicas.
-          </p>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -201,18 +209,27 @@ export function NetworkEdgeControls({
   const { edge, profile, observed } = network;
   const [customBandwidthId, setCustomBandwidthId] = useState<string | null>(null);
   const customBandwidth = customBandwidthId === edge.id;
+  const bwSelectId = useId();
   return (
     <>
-      <p className="ins-hint">
-        {profile.scope === 'unplaced' ? 'Unplaced / legacy link' : profile.scope}.{' '}
-        Configured one-way request {formatMs(profile.requestMs)}, reply{' '}
-        {formatMs(profile.responseMs)}. Clear an override to inherit placement defaults.
-        Old unplaced links delay requests only.
-      </p>
+      <div className="ins-section-head">
+        <p className="ins-hint">
+          {profile.scope === 'unplaced' ? 'Unplaced link' : profile.scope} · Req{' '}
+          {formatMs(profile.requestMs)} · Reply {formatMs(profile.responseMs)}
+        </p>
+        <InfoTip
+          label="About network link controls"
+          text="Clear an override to inherit placement defaults. Full duplex: each direction has the bandwidth limit independently with a 250 ms TX buffer (fallback 4 KiB request / 16 KiB reply when no payload distribution is set). Reply loss silently drops answers after work completes: configure a caller timeout to stop waiting. Request packet loss reports an immediate crossing failure; cable cuts affect both directions on placed links."
+        />
+      </div>
       <div className="ins-fields">
-        <label className="ins-owned-field">
-          <span>Connection bandwidth</span>
+        <div className="ins-field-row">
+          <label htmlFor={bwSelectId} className="row-k">
+            Connection bandwidth
+          </label>
           <select
+            id={bwSelectId}
+            className="ins-number"
             aria-label="Connection bandwidth"
             value={
               edge.bandwidthGbps === undefined
@@ -235,7 +252,7 @@ export function NetworkEdgeControls({
               });
             }}
           >
-            <option value="off">Unlimited (legacy)</option>
+            <option value="off">Unlimited</option>
             {[0.1, 1, 10, 25, 100, 400, 1000].map((n) => (
               <option key={n} value={n}>
                 {n === 1000 ? '1 Tbps' : n === 0.1 ? '100 Mbps' : `${n} Gbps`}
@@ -243,20 +260,22 @@ export function NetworkEdgeControls({
             ))}
             <option value="custom">Custom</option>
           </select>
-        </label>
-        <SimulationNumber
-          label="Bandwidth limit"
-          value={edge.bandwidthGbps}
-          blankWhenUnset
-          min={0.001}
-          max={100000}
-          step={0.001}
-          unit="Gbps"
-          onChange={(bandwidthGbps) => {
-            setCustomBandwidthId(bandwidthGbps !== undefined ? edge.id : null);
-            onChange({ bandwidthGbps });
-          }}
-        />
+        </div>
+        {(edge.bandwidthGbps !== undefined || customBandwidth) && (
+          <SimulationNumber
+            label="Bandwidth limit"
+            value={edge.bandwidthGbps}
+            blankWhenUnset
+            min={0.001}
+            max={100000}
+            step={0.001}
+            unit="Gbps"
+            onChange={(bandwidthGbps) => {
+              setCustomBandwidthId(bandwidthGbps !== undefined ? edge.id : null);
+              onChange({ bandwidthGbps });
+            }}
+          />
+        )}
         <SimulationNumber
           label="Request delay override"
           value={edge.latencyMs}
@@ -283,14 +302,8 @@ export function NetworkEdgeControls({
           onChange={(percent) => onChange({ responseLossRate: (percent ?? 0) / 100 })}
         />
       </div>
-      <p className="ins-hint">
-        Full duplex: each direction has this limit independently, with a 250 ms TX
-        buffer. Clear the limit for unlimited bandwidth. Experiment controls payload
-        sizes; limits without an explicit distribution use a runtime 4 KiB request / 16
-        KiB reply fallback.
-      </p>
       {observed?.throughputGbps !== undefined && (
-        <div className="ins-stats" aria-live="polite">
+        <div className="ins-stats ins-edge-live" aria-live="polite">
           <p
             className={`ins-hint ${(observed.bandwidthDropRate ?? 0) > 0 ? 'is-danger' : (observed.bandwidthUtil ?? 0) >= 0.85 ? 'is-warn' : ''}`}
           >
@@ -303,27 +316,17 @@ export function NetworkEdgeControls({
           </p>
           <p className="ins-hint">
             Request: {(observed.requestGbps ?? 0).toFixed(3)} Gbps · Reply:{' '}
-            {(observed.responseGbps ?? 0).toFixed(3)} Gbps
-          </p>
-          <p className="ins-hint">
-            TX queue wait: {formatMs(observed.txQueueWaitMs ?? 0)} · Bandwidth drops:{' '}
+            {(observed.responseGbps ?? 0).toFixed(3)} Gbps · TX wait:{' '}
+            {formatMs(observed.txQueueWaitMs ?? 0)} · Drops:{' '}
             {(observed.bandwidthDropRate ?? 0).toFixed(1)}/s
           </p>
         </div>
       )}
-      <p className="ins-hint">
-        Reply loss silently drops answers after work completes: configure a caller
-        timeout to stop waiting. Request packet loss below reports an immediate crossing
-        failure; cable cuts affect both directions on placed links.
-      </p>
       <p className="ins-hint" aria-live="polite">
-        Observed mean request crossing:{' '}
-        {observed?.arrivedRps ? formatMs(observed.requestMs) : 'no samples'}. Reply
-        crossing: {observed?.answeredRps ? formatMs(observed.responseMs) : 'no samples'}
-        . Call round trip:{' '}
-        {observed?.answeredRps ? formatMs(observed.roundTripMs) : 'no samples'}. Round
-        trip includes target queue, own work and downstream waits; lost/timed-out
-        replies are excluded, not counted as fast successes.
+        Crossing: req{' '}
+        {observed?.arrivedRps ? formatMs(observed.requestMs) : NA} · reply{' '}
+        {observed?.answeredRps ? formatMs(observed.responseMs) : NA} · RTT{' '}
+        {observed?.answeredRps ? formatMs(observed.roundTripMs) : NA}
       </p>
     </>
   );

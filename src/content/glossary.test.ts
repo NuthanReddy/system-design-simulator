@@ -55,6 +55,31 @@ describe('glossary data', () => {
     expect(GLOSSARY_BY_ID.get('hit-rate')?.why).toMatch(/independently/);
     expect(GLOSSARY_BY_ID.get('cdn')?.why).toMatch(/independently/);
   });
+
+  it('keeps API gateway in Components, categorizes host/storage options under option, and excludes Transcoder from active Glossary', () => {
+    expect(GLOSSARY_BY_ID.get('apigateway')?.category).toBe('component');
+    for (const id of [
+      'sidecar',
+      'breaker',
+      'rate-limiter',
+      'loadshedder',
+      'bulkhead',
+      'autoscaler',
+      'retryqueue',
+      'writebehind',
+    ]) {
+      const entry = GLOSSARY.find((e) => e.id === id);
+      expect(entry, `missing active glossary entry ${id}`).toBeDefined();
+      expect(entry?.category, `${id} category`).toBe('option');
+    }
+    expect(GLOSSARY.some((e) => e.id === 'transcoder')).toBe(false);
+    expect(searchGlossary('transcoder').some((e) => e.id === 'transcoder')).toBe(false);
+    // Legacy tooltip lookup still resolves for archived playback designs.
+    expect(GLOSSARY_BY_ID.get('transcoder')).toBeDefined();
+    // Queue retry option glossary entry uses the proper term title.
+    expect(GLOSSARY_BY_ID.get('queue-delivery-retries')?.term).toBe('Delivery retries');
+    expect(GLOSSARY_BY_ID.get('queue-delivery-retries')?.category).toBe('option');
+  });
 });
 
 describe('glossary search', () => {

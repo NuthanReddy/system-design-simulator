@@ -59,6 +59,7 @@ const CATEGORY_ORDER: GlossaryCategory[] = [
   'capacity',
   'failure',
   'component',
+  'option',
 ];
 
 export interface GlossaryProps {

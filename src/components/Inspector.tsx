@@ -68,6 +68,7 @@ import {
 import { useSettledHealth } from './settledHealth';
 import { closeTooltip, openGlossaryEntry, Term } from './Tooltip';
 import { HintLine } from './HintLine';
+import { InfoTip } from './InfoTip';
 import { readoutFor } from './Canvas';
 import { readoutTermFor } from './readoutTerms';
 import { GLOSSARY_BY_ID } from '../content/glossary';
@@ -82,7 +83,11 @@ import './Inspector.css';
 import { StorageTypeControls } from './StorageTypeControls';
 import { isStorageKind, type StorageKind } from './storageType';
 import { OwnedControls } from './OwnedControls';
-import { HOST_CONTROL_SCOPES, type HostControlKey } from '../sim/host-controls';
+import {
+  HOST_CONTROL_KEYS,
+  HOST_CONTROL_SCOPES,
+  type HostControlKey,
+} from '../sim/host-controls';
 
 /* ------------------------------------------------------------------ *
  * Which knobs actually apply to which kind.
@@ -2185,22 +2190,29 @@ function ToggleRow({
   const hintId = useId();
   return (
     <div className={locked ? 'ins-field-row is-locked' : 'ins-field-row'}>
-      <label className="ins-toggle">
-        <input
-          type="checkbox"
-          checked={checked}
-          disabled={locked !== undefined}
-          aria-describedby={hintId}
-          onChange={(e) => onChange(e.currentTarget.checked)}
-        />
-        <span>{label}</span>
-      </label>
-      {locked ? (
+      <div className="ins-toggle-line">
+        <label className="ins-toggle">
+          <input
+            type="checkbox"
+            checked={checked}
+            disabled={locked !== undefined}
+            aria-describedby={hintId}
+            onChange={(e) => onChange(e.currentTarget.checked)}
+          />
+          <span>{label}</span>
+        </label>
+        {!locked && (
+          <InfoTip
+            id={hintId}
+            label={`More about ${about ?? 'this setting'}`}
+            text={hint}
+          />
+        )}
+      </div>
+      {locked && (
         <p id={hintId} className="ins-hint">
           {locked}
         </p>
-      ) : (
-        <HintLine id={hintId} text={hint} about={about ?? 'this setting'} />
       )}
     </div>
   );
@@ -2555,7 +2567,7 @@ export function OwnedLiveStats({
     loadShedder: 'Load shedding',
     apiGateway: 'Gateway',
     bulkhead: 'Bulkheads',
-    sidecar: 'Sidecar',
+    sidecar: 'Sidecar proxy',
   };
   return (
     <>
@@ -3359,7 +3371,7 @@ function needsIndicator(node: SimNode, field: Field): boolean {
   );
 }
 
-function FieldSettings({
+function FieldList({
   nodes,
   fields,
   locked,
@@ -3384,12 +3396,6 @@ function FieldSettings({
     ? node.config.hostControls.autoscaler.config
     : connected?.config;
   const autoscaled = Boolean(auto || stats?.hostControls?.autoscaler?.enabled);
-  const essentials = ESSENTIAL_FIELDS_BY_KIND[node.kind];
-  const primary = fields.filter((field) => essentials.includes(field));
-  const secondary = fields.filter((field) => !essentials.includes(field));
-  const indicators = secondary.filter(
-    (field) => locked.includes(field) || nodes.some((n) => needsIndicator(n, field)),
-  );
   const renderField = (field: Field) => {
     const base = specFor(node.kind, field);
     const spec =
@@ -3455,54 +3461,249 @@ function FieldSettings({
             Running now: {formatCount(live)} {unit}
           </strong>{' '}
           {live === node.config.instances
-            ? `(matches starting count; autoscaling active${auto ? `, min ${auto.minCapacity} – max ${auto.maxCapacity}` : ''})`
+            ? `(matches starting count; autoscaling active${auto ? `, min ${auto.minCapacity} - max ${auto.maxCapacity}` : ''})`
             : `(autoscaled from starting count ${formatCount(node.config.instances)}; Reset restores ${formatCount(node.config.instances)})`}
         </p>
       </div>
     );
   };
+  if (fields.length === 0) return null;
+  return <div className="ins-fields">{fields.map(renderField)}</div>;
+}
+
+function AdvancedIndicators({
+  nodes,
+  secondary,
+  locked,
+  extraBadges = [],
+}: {
+  nodes: readonly SimNode[];
+  secondary: readonly Field[];
+  locked: readonly string[];
+  extraBadges?: readonly string[];
+}) {
+  const node = nodes[0]!;
+  const indicators = secondary.filter(
+    (field) => locked.includes(field) || nodes.some((n) => needsIndicator(n, field)),
+  );
   return (
     <>
-      {primary.length > 0 && (
-        <div className="ins-fields">{primary.map(renderField)}</div>
-      )}
-      {secondary.length > 0 && (
-        <details className="ins-advanced">
-          <summary>
-            Advanced · {secondary.length}{' '}
-            {secondary.length === 1 ? 'setting' : 'settings'}
-            {indicators.map((field) => {
-              const spec = specFor(node.kind, field);
-              const values = [...new Set(nodes.map((n) => fieldValue(n, field)))];
-              const hint =
-                values.length > 1
-                  ? spec.hint
-                  : spec.control === 'slider'
-                    ? (spec.liveHint?.(readField(node, field)) ?? spec.hint)
-                    : spec.control === 'choice'
-                      ? (spec.liveHint?.(readChoice(node, field, spec)) ?? spec.hint)
-                      : (contextHint(field, node.config) ?? spec.hint);
-              return (
-                <span className="ins-advanced-indicator" key={field}>
-                  {spec.label}:{' '}
-                  {values.length === 1 ? values[0] : `mixed (${values.join('; ')})`}.{' '}
-                  {locked.includes(field) ? lockNoteFor(node.kind) : 'Active setting.'}
-                  {field === 'queueLimit' &&
-                    nodes.some((n) => readField(n, field) === 0) && (
-                      <>
-                        {' '}
-                        No waiting buffer: arrivals beyond available slots are refused.
-                      </>
-                    )}
-                  {hint && <> {hint}</>}
-                </span>
-              );
-            })}
-          </summary>
-          <div className="ins-fields">{secondary.map(renderField)}</div>
-        </details>
-      )}
+      {extraBadges.map((badge) => (
+        <span className="ins-advanced-indicator" key={badge}>
+          {badge}
+        </span>
+      ))}
+      {indicators.map((field) => {
+        const spec = specFor(node.kind, field);
+        const values = [...new Set(nodes.map((n) => fieldValue(n, field)))];
+        const hint =
+          values.length > 1
+            ? spec.hint
+            : spec.control === 'slider'
+              ? (spec.liveHint?.(readField(node, field)) ?? spec.hint)
+              : spec.control === 'choice'
+                ? (spec.liveHint?.(readChoice(node, field, spec)) ?? spec.hint)
+                : (contextHint(field, node.config) ?? spec.hint);
+        return (
+          <span className="ins-advanced-indicator" key={field}>
+            {spec.label}:{' '}
+            {values.length === 1 ? values[0] : `mixed (${values.join('; ')})`}.{' '}
+            {locked.includes(field) ? lockNoteFor(node.kind) : 'Active setting.'}
+            {field === 'queueLimit' &&
+              nodes.some((n) => readField(n, field) === 0) && (
+                <> No waiting buffer: arrivals beyond available slots are refused.</>
+              )}
+            {hint && <> {hint}</>}
+          </span>
+        );
+      })}
     </>
+  );
+}
+
+/** Compact live status strip pinned beneath the header so health stays visible across tabs. */
+function HealthStrip({
+  node,
+  stats,
+  faults,
+  bottleneck,
+}: {
+  node: SimNode;
+  stats: NodeStats;
+  faults?: InspectorFaults;
+  bottleneck: boolean;
+}) {
+  const cfg = node.config;
+  let label = 'Busy';
+  let value = formatPct(stats.utilization);
+  let fill: number | null = Math.max(0, Math.min(1, stats.utilization));
+  let tone = toneClass(healthOfLoad(stats.utilization));
+
+  switch (node.kind) {
+    case 'client': {
+      label = 'Finishing';
+      value = `${formatRate(stats.throughput)} · p99 ${formatMs(stats.p99)}`;
+      fill = null;
+      tone = toneClass(healthOfErr(stats.errorRate)) ?? toneClass(healthOfLatency(stats.p99));
+      break;
+    }
+    case 'queue': {
+      const limit = stats.queueLimit > 0 ? stats.queueLimit : 1;
+      const depth = stats.queued;
+      label = 'Backlog';
+      value = `${formatCount(depth)} / ${formatCount(limit)}`;
+      fill = Math.min(1, depth / limit);
+      tone = stats.shedRate > 0 ? 'is-danger' : toneClass(healthOfLoad(fill));
+      break;
+    }
+    case 'ratelimiter':
+    case 'loadshedder':
+    case 'apigateway': {
+      const burst = cfg.burst ?? cfg.rateLimitRps ?? 1;
+      const tokens = Math.max(0, stats.tokens ?? 0);
+      label = 'Tokens';
+      value = `${formatCount(tokens)} / ${formatCount(burst)}`;
+      fill = burst > 0 ? Math.min(1, tokens / burst) : 0;
+      tone = toneClass(healthOfLoad(1 - fill));
+      break;
+    }
+    case 'websocket': {
+      const max = stats.maxConnections ?? 0;
+      const open = stats.connectionsOpen ?? 0;
+      label = 'Connections';
+      value = `${formatCount(open)} / ${formatCount(max)}`;
+      fill = max > 0 ? Math.min(1, open / max) : 0;
+      tone = stats.connectionRejectRate ? 'is-danger' : toneClass(healthOfLoad(fill));
+      break;
+    }
+    case 'streambroker': {
+      const lag = stats.consumerLag ?? 0;
+      const retention = stats.queueLimit > 0 ? stats.queueLimit : 1;
+      label = 'Lag';
+      value = `${formatCount(lag)} / ${formatCount(retention)}`;
+      fill = Math.min(1, lag / retention);
+      tone = stats.retentionDropRate ? 'is-danger' : toneClass(healthOfLoad(fill));
+      break;
+    }
+    case 'bulkhead': {
+      const limit = stats.bulkheadLimit ?? 0;
+      const used = stats.bulkheadInFlight ?? 0;
+      label = 'Pool';
+      value = `${formatCount(used)} / ${formatCount(limit)}`;
+      fill = limit > 0 ? Math.min(1, used / limit) : 0;
+      tone =
+        (stats.bulkheadRejectedRate ?? 0) > 0 || (stats.bulkheadAcquireTimeoutRate ?? 0) > 0
+          ? 'is-danger'
+          : toneClass(healthOfLoad(fill));
+      break;
+    }
+    case 'breaker': {
+      label = 'Circuit';
+      value = stats.breakerState ?? NA;
+      fill = null;
+      tone =
+        stats.breakerState === 'open'
+          ? 'is-danger'
+          : stats.breakerState === 'half-open'
+            ? 'is-warn'
+            : undefined;
+      break;
+    }
+    case 'cron': {
+      label = 'Next run';
+      value = formatMs(stats.nextFireInMs);
+      fill = null;
+      tone = undefined;
+      break;
+    }
+    case 'region': {
+      const total = stats.regionsTotal ?? 1;
+      const healthy = stats.regionsHealthy ?? total;
+      label = stats.failingOver ? 'Failover' : `Region ${stats.activeRegion ?? 0}`;
+      value = `${formatCount(healthy)}/${formatCount(total)} healthy`;
+      fill = total > 0 ? healthy / total : 0;
+      tone =
+        stats.failingOver || healthy === 0
+          ? 'is-danger'
+          : healthy < total
+            ? 'is-warn'
+            : undefined;
+      break;
+    }
+    case 'autoscaler': {
+      label = 'Fleet';
+      value = `${formatCount(stats.watchedInstances ?? 0)} / ${formatCount(stats.targetInstances ?? 0)}`;
+      fill = null;
+      tone = undefined;
+      break;
+    }
+    case 'pubsub': {
+      label = 'Publishing';
+      value = formatRate(stats.throughput);
+      fill = null;
+      tone = undefined;
+      break;
+    }
+    default:
+      break;
+  }
+
+  const fault = faults?.fault;
+  const faultPill = fault
+    ? fault.kind === 'crash'
+      ? 'Crashed'
+      : fault.kind === 'crash-instance'
+        ? '1 instance down'
+        : fault.kind === 'slow'
+          ? 'Slow'
+          : fault.kind === 'errors'
+            ? 'Glitching'
+            : fault.kind === 'pause'
+              ? 'Paused'
+              : fault.kind === 'restart'
+                ? 'Restarting'
+                : 'Fault'
+    : null;
+
+  const memLimit = stats.memoryMb ?? cfg.memoryMb;
+  const memShare =
+    memLimit && memLimit > 0 && stats.memoryUsedPerInstanceMb !== undefined
+      ? Math.max(0, stats.memoryUsedPerInstanceMb / memLimit)
+      : null;
+
+  return (
+    <div className="ins-health-strip" aria-label="Live health">
+      <div className="ins-health-row">
+        <span className="ins-health-metric">
+          <span className="ins-health-k">{label}</span>
+          <span className={tone ? `num ins-health-v ${tone}` : 'num ins-health-v'}>
+            {value}
+          </span>
+        </span>
+        <span className="ins-health-pills">
+          {memShare !== null && (
+            <span
+              className={
+                (stats.oomRate ?? 0) > 0
+                  ? 'ins-health-pill is-danger'
+                  : memShare >= 0.85
+                    ? 'ins-health-pill is-warn'
+                    : 'ins-health-pill'
+              }
+            >
+              RAM {formatPct(memShare)}
+            </span>
+          )}
+          {faultPill && (
+            <span className="ins-health-pill is-danger">{faultPill}</span>
+          )}
+          {!faultPill && bottleneck && (
+            <span className="ins-health-pill is-warn">Bottleneck</span>
+          )}
+        </span>
+      </div>
+      {fill !== null && <Meter value={fill} tone={tone} label={label} />}
+    </div>
   );
 }
 
@@ -3642,74 +3843,77 @@ export function Inspector({
   if (nodes.length === 0) {
     return (
       <aside className="ins" aria-label="Inspector">
-        <div className="ins-scroll scroll">
-          {selectedEdgeCount > 0 ? (
-            <>
-              <p className="ins-empty">
-                {selectedEdgeCount === 1
-                  ? '1 connection selected.'
-                  : `${selectedEdgeCount} connections selected.`}
-              </p>
-              {faults?.edge && selectedEdgeCount === 1 ? (
-                <>
-                  <p className="ins-empty ins-empty-hint">
-                    {faults.edge.label}. Press Delete to remove it.
-                  </p>
-                  {onEdgeLoss ? (
-                    <Section title="Packet loss">
-                      <LinkLossControls
-                        key={faults.edge.id}
-                        lossRate={faults.edge.lossRate}
-                        onLoss={(rate) => {
-                          if (faults.edge) onEdgeLoss(faults.edge.id, rate);
-                        }}
-                      />
-                    </Section>
-                  ) : null}
-                  {onEdgeNetwork &&
-                    faults.edge.network &&
-                    faults.edge.carriesRequests && (
-                      <Section title="Network path">
-                        <NetworkEdgeControls
-                          network={faults.edge.network}
-                          onChange={(patch) => {
-                            if (faults.edge) onEdgeNetwork(faults.edge.id, patch);
-                          }}
-                        />
-                      </Section>
-                    )}
-                  <Section title="Fault status">
-                    <p className="ins-hint" role="status">
-                      Connection {faults.edge.state}.
-                      {faults.edge.dup ? ' Duplicate delivery is active.' : ''}
-                      {faults.edge.replyCut ? ' Replies are cut.' : ''}
-                    </p>
-                    {onOpenChaos && (
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => {
-                          if (faults.edge)
-                            onOpenChaos({ kind: 'edge', id: faults.edge.id });
-                        }}
-                      >
-                        Open in Chaos lab
-                      </button>
-                    )}
+        {selectedEdgeCount === 1 && faults?.edge ? (
+          <>
+            <header className="ins-head">
+              <p className="ins-multi-title">{faults.edge.label}</p>
+              <span className="label ins-kind">Connection</span>
+            </header>
+            <div className="ins-scroll scroll">
+              {onEdgeNetwork &&
+                faults.edge.network &&
+                faults.edge.carriesRequests && (
+                  <Section title="Network path">
+                    <NetworkEdgeControls
+                      network={faults.edge.network}
+                      onChange={(patch) => {
+                        if (faults.edge) onEdgeNetwork(faults.edge.id, patch);
+                      }}
+                    />
                   </Section>
-                </>
-              ) : (
+                )}
+              {onEdgeLoss ? (
+                <Section title="Packet loss">
+                  <LinkLossControls
+                    key={faults.edge.id}
+                    lossRate={faults.edge.lossRate}
+                    onLoss={(rate) => {
+                      if (faults.edge) onEdgeLoss(faults.edge.id, rate);
+                    }}
+                  />
+                </Section>
+              ) : null}
+              <Section title="Fault status">
+                <p className="ins-hint" role="status">
+                  Connection {faults.edge.state}.
+                  {faults.edge.dup ? ' Duplicate delivery is active.' : ''}
+                  {faults.edge.replyCut ? ' Replies are cut.' : ''}
+                </p>
+                {onOpenChaos && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      if (faults.edge)
+                        onOpenChaos({ kind: 'edge', id: faults.edge.id });
+                    }}
+                  >
+                    Open in Chaos lab
+                  </button>
+                )}
+              </Section>
+            </div>
+          </>
+        ) : (
+          <div className="ins-scroll scroll">
+            {selectedEdgeCount > 0 ? (
+              <>
+                <p className="ins-empty">
+                  {selectedEdgeCount === 1
+                    ? '1 connection selected.'
+                    : `${selectedEdgeCount} connections selected.`}
+                </p>
                 <p className="ins-empty ins-empty-hint">
                   Connections have nothing to configure. Press Delete to remove them.
                 </p>
-              )}
-            </>
-          ) : (
-            <p className="ins-empty">
-              Select a component on the canvas and its settings will appear here.
-            </p>
-          )}
-        </div>
+              </>
+            ) : (
+              <p className="ins-empty">
+                Select a component on the canvas and its settings will appear here.
+              </p>
+            )}
+          </div>
+        )}
       </aside>
     );
   }
@@ -4321,10 +4525,38 @@ function SingleInspector({
 }) {
   const fields = shownFields(node.kind, node.config, operationModelActive);
   const cfg = node.config;
+  const hasOptionsTab = node.kind === 'service' || node.kind === 'worker';
+  const activeOptionsCount = hasOptionsTab
+    ? HOST_CONTROL_KEYS.filter((key) => cfg.hostControls?.[key]?.enabled).length
+    : 0;
+
+  const [tab, setTab] = useState<'settings' | 'options' | 'metrics'>('settings');
+  if (tab === 'options' && !hasOptionsTab) {
+    setTab('settings');
+  }
+  const activeTab: 'settings' | 'options' | 'metrics' =
+    tab === 'options' && !hasOptionsTab ? 'settings' : tab;
+  const tabsId = useId();
+  const tabList: readonly { id: 'settings' | 'options' | 'metrics'; label: string }[] =
+    hasOptionsTab
+      ? [
+          { id: 'settings', label: 'Settings' },
+          { id: 'options', label: 'Options' },
+          { id: 'metrics', label: 'Metrics' },
+        ]
+      : [
+          { id: 'settings', label: 'Settings' },
+          { id: 'metrics', label: 'Metrics' },
+        ];
 
   /** The node's name when the title field took focus; Escape restores it. */
   const labelAtFocusRef = useRef(node.label);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const nameInputId = useId();
+  const selectTab = (next: 'settings' | 'options' | 'metrics') => {
+    setTab(next);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  };
 
   // Derived ceiling: how many requests per second this node can finish if
   // every slot stays busy. Recomputed live as capacity/serviceMs move.
@@ -4395,29 +4627,85 @@ function SingleInspector({
   const serviceMsLabel =
     cfg.serviceMs < 10 ? cfg.serviceMs.toFixed(1) : String(Math.round(cfg.serviceMs));
 
-  /* Group this kind's fields. A group with nothing in it is dropped, so a
-     ratelimiter shows one group and a replica shows two — the filtering
-     invariant is preserved because the groups only ever PARTITION the
-     kind's own list, never extend it. */
-  const grouped = FIELD_GROUPS.map((g) => ({
+  const essentials = ESSENTIAL_FIELDS_BY_KIND[node.kind];
+  const primaryGroups = FIELD_GROUPS.map((g) => ({
     title: g.title,
-    fields: fields.filter((f) => g.fields.has(f)),
+    fields: fields.filter((f) => g.fields.has(f) && essentials.includes(f)),
   })).filter((g) => g.fields.length > 0);
+  const secondaryFields = FIELD_GROUPS.flatMap((g) =>
+    fields.filter((f) => g.fields.has(f) && !essentials.includes(f)),
+  );
+  const hasRegionZone = node.kind !== 'autoscaler';
+  const hasCorrectness = takesCorrectness(node.kind);
+  const hasDurability = behaviourFor(node.kind).hasDisk === true;
+  const showAdvanced =
+    secondaryFields.length > 0 || hasRegionZone || hasCorrectness || hasDurability;
+  const advancedCount =
+    secondaryFields.length +
+    (hasRegionZone ? 1 : 0) +
+    (hasCorrectness ? 1 : 0) +
+    (hasDurability ? 1 : 0);
+  const advancedExtraBadges: string[] = [];
+  if (hasRegionZone && cfg.placementRegion !== undefined) {
+    advancedExtraBadges.push(
+      `Placed in region ${cfg.placementRegion}, zone ${cfg.placementZone ?? 0}.`,
+    );
+  }
+  if (hasCorrectness) {
+    if (cfg.chargeable === 1) advancedExtraBadges.push('Chargeable calls enabled.');
+    if (cfg.idempotencyKeys === 1) advancedExtraBadges.push('Idempotency keys enabled.');
+    if (node.kind === 'replica' && cfg.freshReads === 1) {
+      advancedExtraBadges.push('Fresh reads from primary enabled.');
+    }
+  }
+  if (hasDurability && (cfg.flushEveryMs ?? 0) > 0) {
+    advancedExtraBadges.push(`Writes reach disk within ${formatMs(cfg.flushEveryMs)}.`);
+  }
+
+  const edgeLocked =
+    node.kind === 'client'
+      ? Boolean(lockedFields?.includes('rps'))
+      : node.kind === 'lb'
+        ? Boolean(
+            lockedFields?.includes('lbCategory') ||
+              lockedFields?.includes('lbRoutingMode') ||
+              lockedFields?.includes('lbRateLimitEnabled'),
+          )
+        : node.kind === 'anycast'
+          ? Boolean(
+              lockedFields?.includes('ddosMitigation') ||
+                lockedFields?.includes('failoverMs') ||
+                lockedFields?.includes('lbRoutingMode'),
+            )
+          : false;
+
+  const isBottleneck =
+    suggestions && ((headroom !== null && headroom < 1) || (showCeiling && outOfSlots));
+
+  const onTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    let nextIndex = -1;
+    if (e.key === 'ArrowRight') nextIndex = (index + 1) % tabList.length;
+    else if (e.key === 'ArrowLeft')
+      nextIndex = (index - 1 + tabList.length) % tabList.length;
+    else if (e.key === 'Home') nextIndex = 0;
+    else if (e.key === 'End') nextIndex = tabList.length - 1;
+    if (nextIndex < 0) return;
+    e.preventDefault();
+    const next = tabList[nextIndex]!;
+    selectTab(next.id);
+    const el = e.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
+      `[data-tab="${next.id}"]`,
+    );
+    el?.focus();
+  };
 
   return (
     <aside className="ins" aria-label="Inspector">
-      <div className="ins-scroll scroll">
-        <header className="ins-head">
-          <label htmlFor={nameInputId} className="label">
-            Display name · rename
-          </label>
-          {/*
-            Writes through per keystroke (the canvas label should follow the
-            typing), but Escape reverts to the name the field had when focus
-            arrived and leaves the field — the same contract as the canvas's
-            double-click rename, which this used to disagree with: one rename
-            surface cancelled on Escape, the other kept the half-typed name.
-          */}
+      <header className="ins-head">
+        <div className="ins-head-top">
           <input
             id={nameInputId}
             className="ins-title"
@@ -4425,6 +4713,7 @@ function SingleInspector({
             value={node.label}
             spellCheck={false}
             aria-label="Node name"
+            title="Click or press F2 on canvas to rename (display-only)"
             onFocus={(e) => {
               labelAtFocusRef.current = e.currentTarget.value;
             }}
@@ -4439,479 +4728,597 @@ function SingleInspector({
               }
             }}
           />
-          {/*
-            The kind name is where a student learns WHAT they have selected.
-            It is also the one place a canvas readout's concepts can be
-            explained: the node's own numbers live in <svg> and cannot carry
-            a trigger, so the inspector carries them instead.
-          */}
-          {/* Shown only once it says something the name field does not.
-
-              At the default the two are the same word: the field read
-              "Sharded Store" and this eyebrow read "Sharded store" directly
-              beneath it — the same two words, in two capitalisations, 20px
-              apart. The kind only carries information once a student has
-              renamed the node to something of their own, so that is when it
-              appears. The glossary trigger is not lost either way: the blurb
-              below always carries it. */}
           {node.label.trim().toLowerCase() !== KIND_NAME[node.kind].toLowerCase() && (
             <span className="label ins-kind">
               <Term id={KIND_TERM[node.kind]}>{KIND_NAME[node.kind]}</Term>
             </span>
           )}
-        </header>
-
-        {/* Outside the pinned header, which stays one line tall. */}
-        {onChangeKind && isStorageKind(node.kind) && (
-          <StorageTypeControls
-            key={node.id + node.kind}
+        </div>
+        {stats && (
+          <HealthStrip
             node={node}
-            onChangeKind={onChangeKind}
+            stats={stats}
+            faults={faults}
+            bottleneck={isBottleneck}
           />
         )}
-        <KindWhat kind={node.kind} />
-        {(node.kind === 'lb' || node.kind === 'anycast' || node.kind === 'client') && (
-          <EdgeTrafficControls
-            node={node}
-            locked={Boolean(lockedFields?.length)}
-            onChange={onChange}
-          />
-        )}
-        {node.kind === 'cache' &&
-          (!cfg.cacheReadPolicy || cfg.cacheReadPolicy === 'legacy') && (
-            <p className="ins-hint">
-              For write-behind, choose a managed Read policy, then Write-back /
-              write-behind under Cache write policy. Only writes are buffered; reads
-              keep their read policy.
-            </p>
-          )}
-        {node.kind === 'db' && !lockedFields?.length && (
-          <PostgresControls
-            key={`${node.id}-${cfg.postgresProfile ?? 0}-${cfg.databaseSharding ?? 0}`}
-            node={node}
-            onChange={onChange}
-          />
-        )}
-        {stats?.postgres && (
-          <details className="ins-advanced">
-            <summary>Operation evidence (since reset)</summary>
-            <PostgresEvidence stats={stats.postgres} />
-          </details>
-        )}
-        {node.kind === 'client' && operationModelActive && (
-          <p className="ins-hint">
-            Reads sets the business-operation mix once at this Client. Opt-in Database
-            models, caches and retries preserve that operation identity.
-          </p>
-        )}
-        {node.kind === 'coldstorage' && (
-          <p className="ins-hint">
-            Archive restoration uses compressed illustrative time, not provider restore
-            latency. This component has no admission queue.
-          </p>
-        )}
-        <p className="ins-hint">
-          Name is display-only. Focus a canvas component and press F2 to rename; IDs,
-          connections and policies are unchanged.
-        </p>
-        {(!lockedFields || lockedFields.length === 0) && (
-          <OwnedControls key={node.id} node={node} onChange={onChange} />
-        )}
-        <MemoryControls
-          node={node}
-          stats={stats}
-          packetSize={packetSize ?? topology?.packetSize}
-          payloadCompression={payloadCompression ?? topology?.payloadCompression}
-          onChange={onChange}
-          locked={Boolean(lockedFields?.length)}
-        />
-        {fields.length > 0 &&
-          lockedFields
-            ?.filter(
-              (field): field is Field =>
-                FIELDS_BY_KIND[node.kind].includes(field as Field) &&
-                !fields.includes(field as Field),
-            )
-            .map((field) => (
-              <p className="ins-hint" key={field}>
-                {specFor(node.kind, field).label}: {fieldValue(node, field)}. {lockNote}{' '}
-                This control does not apply to the current policy or traffic shape.
-              </p>
-            ))}
+        <div
+          className="ins-tabs"
+          role="tablist"
+          aria-label="Component inspector sections"
+        >
+          {tabList.map((item, idx) => {
+            const selected = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                id={`${tabsId}-tab-${item.id}`}
+                type="button"
+                role="tab"
+                data-tab={item.id}
+                className={selected ? 'ins-tab is-active' : 'ins-tab'}
+                aria-selected={selected}
+                aria-controls={`${tabsId}-panel-${item.id}`}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => selectTab(item.id)}
+                onKeyDown={(e) => onTabKeyDown(e, idx)}
+              >
+                <span>{item.label}</span>
+                {item.id === 'options' && activeOptionsCount > 0 && (
+                  <span className="ins-tab-badge">{activeOptionsCount}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </header>
 
-        {/* The headline meter, chosen per kind: utilisation where slots are
-            real, tokens for a bucket, pool fill for a bulkhead, lag against
-            retention for a broker, held connections for a websocket gateway,
-            and nothing at all for the kinds whose own panel below carries
-            the reading. See VitalsMeter. */}
-        {stats ? <VitalsMeter kind={node.kind} stats={stats} cfg={cfg} /> : null}
-        {stats ? <BoxKey kind={node.kind} stats={stats} cfg={cfg} /> : null}
-        {stats && (node.kind === 'service' || node.kind === 'worker') && (
-          <OwnedLiveStats stats={stats} config={cfg} />
-        )}
+      <div ref={scrollRef} className="ins-scroll scroll">
+        {activeTab === 'settings' && (
+          <div
+            id={`${tabsId}-panel-settings`}
+            role="tabpanel"
+            aria-labelledby={`${tabsId}-tab-settings`}
+            className="ins-tabpanel"
+          >
+            <KindWhat kind={node.kind} />
+            {/* Above the settings: a loop is a wiring mistake, and no setting
+                here fixes it. */}
+            {loop && (
+              <Section title="In a loop">
+                <p className="ins-loop">
+                  {loop.others.length === 0
+                    ? 'This part sends requests back to itself, so they can go round and round.'
+                    : `Requests can come back to this part through ${listParts(loop.others)}.`}{' '}
+                  {`A request that keeps going round is stopped within ${MAX_HOP_DEPTH} hops and counted as failed where it started.`}
+                </p>
+                {loop.stopped > 0 && (
+                  <div className="ins-stats">
+                    <StatRow
+                      label="Calls stopped here for looping"
+                      term="depth-limit"
+                      value={formatCount(loop.stopped)}
+                      tone="is-danger"
+                    />
+                  </div>
+                )}
+              </Section>
+            )}
 
-        {/* WHAT THIS COMPONENT IS MADE OF.
+            {onChangeKind && isStorageKind(node.kind) && (
+              <StorageTypeControls
+                key={node.id + node.kind}
+                node={node}
+                onChangeKind={onChangeKind}
+              />
+            )}
 
-            Placed directly under the busy-meter and above the knobs, because
-            it is the reading that explains the meter. A shard's 17% average
-            means something completely different once you can see one
-            partition pinned at 100% underneath it. */}
-        {stats && node.kind === 'autoscaler' && <AutoscalerPanel stats={stats} />}
-        {stats && node.kind === 'queue' && <QueuePanel stats={stats} />}
-        {stats && node.kind === 'cron' && <CronPanel stats={stats} />}
-        {stats && node.kind === 'region' && <RegionPanel stats={stats} />}
-        {stats && node.kind !== 'queue' && node.kind !== 'autoscaler' && (
-          <UnitsPanel node={node} stats={stats} faults={faults} />
-        )}
+            {node.kind === 'db' && !lockedFields?.includes('serviceMs') && (
+              <PostgresControls
+                key={`${node.id}-${cfg.postgresProfile ?? 0}-${cfg.databaseSharding ?? 0}`}
+                node={node}
+                onChange={onChange}
+              />
+            )}
 
-        {/* Above the settings: a loop is a wiring mistake, and no setting
-            here fixes it. */}
-        {loop && (
-          <Section title="In a loop">
-            <p className="ins-loop">
-              {loop.others.length === 0
-                ? 'This part sends requests back to itself, so they can go round and round.'
-                : `Requests can come back to this part through ${listParts(loop.others)}.`}{' '}
-              {`A request that keeps going round is stopped within ${MAX_HOP_DEPTH} hops and counted as failed where it started.`}
-            </p>
-            {loop.stopped > 0 && (
-              <div className="ins-stats">
-                <StatRow
-                  label="Calls stopped here for looping"
-                  term="depth-limit"
-                  value={formatCount(loop.stopped)}
-                  tone="is-danger"
+            {(node.kind === 'lb' || node.kind === 'anycast') && (
+              <EdgeTrafficControls
+                node={node}
+                locked={edgeLocked}
+                onChange={onChange}
+              />
+            )}
+
+            {node.kind === 'cache' &&
+              (!cfg.cacheReadPolicy || cfg.cacheReadPolicy === 'legacy') && (
+                <div className="ins-inline-note">
+                  <span className="ins-hint">Write-behind available via Read policy</span>
+                  <InfoTip
+                    label="How to enable write-behind caching"
+                    text="For write-behind, choose a managed Read policy, then Write-back / write-behind under Cache write policy. Only writes are buffered; reads keep their read policy."
+                  />
+                </div>
+              )}
+
+            {node.kind === 'client' && operationModelActive && (
+              <div className="ins-inline-note">
+                <span className="ins-hint">Business-operation mix set here</span>
+                <InfoTip
+                  label="About client business-operation mix"
+                  text="Reads sets the business-operation mix once at this Client. Opt-in Database models, caches and retries preserve that operation identity."
                 />
               </div>
             )}
-          </Section>
-        )}
 
-        {grouped.map((group) => (
-          <Section key={group.title} title={group.title}>
-            <FieldSettings
-              nodes={[node]}
-              fields={group.fields}
-              locked={lockedFields ?? []}
-              onChange={(patch) => onChange(node.id, patch)}
+            {node.kind === 'coldstorage' && (
+              <div className="ins-inline-note">
+                <span className="ins-hint">Illustrative archive restore time</span>
+                <InfoTip
+                  label="About cold storage restoration"
+                  text="Archive restoration uses compressed illustrative time, not provider restore latency. This component has no admission queue."
+                />
+              </div>
+            )}
+
+            {fields.length > 0 &&
+              lockedFields
+                ?.filter(
+                  (field): field is Field =>
+                    FIELDS_BY_KIND[node.kind].includes(field as Field) &&
+                    !fields.includes(field as Field),
+                )
+                .map((field) => (
+                  <p className="ins-hint" key={field}>
+                    {specFor(node.kind, field).label}: {fieldValue(node, field)}.{' '}
+                    {lockNote} This control does not apply to the current policy or
+                    traffic shape.
+                  </p>
+                ))}
+
+            {primaryGroups.map((group) => (
+              <Section key={group.title} title={group.title}>
+                <FieldList
+                  nodes={[node]}
+                  fields={group.fields}
+                  locked={lockedFields ?? []}
+                  onChange={(patch) => onChange(node.id, patch)}
+                  stats={stats}
+                  topology={topology}
+                />
+              </Section>
+            ))}
+
+            {node.kind === 'client' && (
+              <EdgeTrafficControls
+                node={node}
+                locked={edgeLocked}
+                onChange={onChange}
+              />
+            )}
+
+            {node.kind === 'queue' && (
+              <OwnedControls
+                key={node.id}
+                node={node}
+                stats={stats}
+                locked={Boolean(lockedFields?.includes('deliveryRetry'))}
+                onChange={onChange}
+              />
+            )}
+
+            <MemoryControls
+              node={node}
               stats={stats}
-              topology={topology}
+              packetSize={packetSize ?? topology?.packetSize}
+              payloadCompression={payloadCompression ?? topology?.payloadCompression}
+              onChange={onChange}
+              locked={Boolean(lockedFields?.includes('memoryMb'))}
             />
-          </Section>
-        ))}
 
-        {node.kind !== 'autoscaler' && (
-          <Section title="Region and zone">
-            <NetworkNodeControls
-              config={cfg}
+            <VendorPanel
+              nodeId={node.id}
+              kind={node.kind}
+              config={node.config}
               onChange={(patch) => onChange(node.id, patch)}
             />
-          </Section>
+
+            {showAdvanced && (
+              <details className="ins-advanced">
+                <summary>
+                  Advanced · {advancedCount}{' '}
+                  {advancedCount === 1 ? 'setting' : 'settings'}
+                  <AdvancedIndicators
+                    nodes={[node]}
+                    secondary={secondaryFields}
+                    locked={lockedFields ?? []}
+                    extraBadges={advancedExtraBadges}
+                  />
+                </summary>
+                <div className="ins-advanced-body">
+                  {secondaryFields.length > 0 && (
+                    <FieldList
+                      nodes={[node]}
+                      fields={secondaryFields}
+                      locked={lockedFields ?? []}
+                      onChange={(patch) => onChange(node.id, patch)}
+                      stats={stats}
+                      topology={topology}
+                    />
+                  )}
+
+                  {hasRegionZone && (
+                    <Section title="Region and zone">
+                      <NetworkNodeControls
+                        config={cfg}
+                        onChange={(patch) => onChange(node.id, patch)}
+                      />
+                    </Section>
+                  )}
+
+                  {hasCorrectness && (
+                    <Section title="Correctness">
+                      <div className="ins-fields">
+                        <ToggleRow
+                          label="Each finished call charges money"
+                          about="charging"
+                          hint="Only the correctness checks in Can you break it? read this. It changes nothing about how the run plays."
+                          checked={node.config.chargeable === 1}
+                          locked={
+                            lockedFields?.includes('chargeable') ? lockNote : undefined
+                          }
+                          onChange={(on) =>
+                            onChange(node.id, { chargeable: on ? 1 : undefined })
+                          }
+                        />
+                        <ToggleRow
+                          label={
+                            <>
+                              Ignore repeats with an{' '}
+                              <Term id="idempotency-key">idempotency key</Term>
+                            </>
+                          }
+                          about="idempotency keys"
+                          hint="Retries with the same key are answered from memory instead of charging again. Every request carries a key, the same on each retry. A key whose call succeeded here gets that answer again instead of doing the work twice. One still being worked on is refused, so the caller tries again, and one whose call failed is forgotten, so a retry does the work. Turn this on where the card is charged. On a part in front of it, a call that charged and then failed on the way back is forgotten, and the retry charges again. Keys are forgotten after 65,536 newer requests."
+                          checked={node.config.idempotencyKeys === 1}
+                          locked={
+                            lockedFields?.includes('idempotencyKeys')
+                              ? lockNote
+                              : undefined
+                          }
+                          onChange={(on) =>
+                            onChange(node.id, {
+                              idempotencyKeys: on ? 1 : undefined,
+                            })
+                          }
+                        />
+                        {node.kind === 'replica' && (
+                          <ToggleRow
+                            label="Read from the primary while the copies are behind"
+                            hint="A read of a record the copies have not caught up on goes to the primary, so people always see a change they were told was saved. Each one waits for and takes one of the primary's write slots."
+                            checked={node.config.freshReads === 1}
+                            locked={
+                              lockedFields?.includes('freshReads')
+                                ? lockNote
+                                : undefined
+                            }
+                            onChange={(on) =>
+                              onChange(node.id, { freshReads: on ? 1 : undefined })
+                            }
+                          />
+                        )}
+                      </div>
+                    </Section>
+                  )}
+
+                  {hasDurability && (
+                    <Section title="Durability">
+                      <div className="ins-fields">
+                        <FlushRow
+                          value={node.config.flushEveryMs ?? 0}
+                          locked={
+                            lockedFields?.includes('flushEveryMs')
+                              ? lockNote
+                              : undefined
+                          }
+                          onChange={(ms) => onChange(node.id, { flushEveryMs: ms })}
+                        />
+                      </div>
+                    </Section>
+                  )}
+                </div>
+              </details>
+            )}
+          </div>
         )}
 
-        {takesCorrectness(node.kind) && (
-          <Section title="Correctness">
-            <div className="ins-fields">
-              <ToggleRow
-                label="Each finished call charges money"
-                about="charging"
-                hint="Only the correctness checks in Can you break it? read this. It changes nothing about how the run plays."
-                checked={node.config.chargeable === 1}
-                locked={lockedFields?.includes('chargeable') ? lockNote : undefined}
-                onChange={(on) => onChange(node.id, { chargeable: on ? 1 : undefined })}
-              />
-              <ToggleRow
-                label={
-                  <>
-                    Ignore repeats with an{' '}
-                    <Term id="idempotency-key">idempotency key</Term>
-                  </>
-                }
-                about="idempotency keys"
-                hint="Retries with the same key are answered from memory instead of charging again. Every request carries a key, the same on each retry. A key whose call succeeded here gets that answer again instead of doing the work twice. One still being worked on is refused, so the caller tries again, and one whose call failed is forgotten, so a retry does the work. Turn this on where the card is charged. On a part in front of it, a call that charged and then failed on the way back is forgotten, and the retry charges again. Keys are forgotten after 65,536 newer requests."
-                checked={node.config.idempotencyKeys === 1}
-                locked={
-                  lockedFields?.includes('idempotencyKeys') ? lockNote : undefined
-                }
-                onChange={(on) =>
-                  onChange(node.id, { idempotencyKeys: on ? 1 : undefined })
-                }
-              />
-              {node.kind === 'replica' && (
-                <ToggleRow
-                  label="Read from the primary while the copies are behind"
-                  hint="A read of a record the copies have not caught up on goes to the primary, so people always see a change they were told was saved. Each one waits for and takes one of the primary's write slots."
-                  checked={node.config.freshReads === 1}
-                  locked={lockedFields?.includes('freshReads') ? lockNote : undefined}
-                  onChange={(on) =>
-                    onChange(node.id, { freshReads: on ? 1 : undefined })
-                  }
-                />
-              )}
-            </div>
-          </Section>
+        {activeTab === 'options' && hasOptionsTab && (
+          <div
+            id={`${tabsId}-panel-options`}
+            role="tabpanel"
+            aria-labelledby={`${tabsId}-tab-options`}
+            className="ins-tabpanel"
+          >
+            <OwnedControls
+              key={node.id}
+              node={node}
+              stats={stats}
+              locked={Boolean(lockedFields?.includes('hostControls'))}
+              onChange={onChange}
+            />
+          </div>
         )}
 
-        {behaviourFor(node.kind).hasDisk === true && (
-          <Section title="Durability">
-            <div className="ins-fields">
-              <FlushRow
-                value={node.config.flushEveryMs ?? 0}
-                locked={lockedFields?.includes('flushEveryMs') ? lockNote : undefined}
-                onChange={(ms) => onChange(node.id, { flushEveryMs: ms })}
-              />
-            </div>
-          </Section>
-        )}
+        {activeTab === 'metrics' && (
+          <div
+            id={`${tabsId}-panel-metrics`}
+            role="tabpanel"
+            aria-labelledby={`${tabsId}-tab-metrics`}
+            className="ins-tabpanel"
+          >
+            {/* The headline meter, chosen per kind. See VitalsMeter. */}
+            {stats ? <VitalsMeter kind={node.kind} stats={stats} cfg={cfg} /> : null}
+            {stats ? <BoxKey kind={node.kind} stats={stats} cfg={cfg} /> : null}
+            {stats && (node.kind === 'service' || node.kind === 'worker') && (
+              <OwnedLiveStats stats={stats} config={cfg} />
+            )}
 
-        {showCeiling && (
-          <Section title="What that works out to">
-            <div className="ins-stats">
-              <StatRow
-                label={
-                  partitioned ? 'Nominal balanced capacity' : 'Derived service ceiling'
-                }
-                term="capacity"
-                value={formatRate(maxThroughput)}
-              />
-              <p className="ins-expr">
-                {partitioned
-                  ? `${formatCount(up)} ${down > 0 ? 'running ' : ''}partitions × ${formatCount(slotsEach)} slots per partition ÷ ${serviceMsLabel}ms each`
-                  : fleet > 1
-                    ? `${formatCount(up)} ${down > 0 ? 'running ' : ''}${up === 1 ? 'instance' : 'instances'} × ${formatCount(cfg.capacity)} slots ÷ ${serviceMsLabel}ms each`
-                    : `${formatCount(cfg.capacity)} at once ÷ ${serviceMsLabel}ms each`}
-                {blocking && ', if everything it calls answered instantly'}
-              </p>
-              {partitioned && (
-                <p className="ins-hint">
-                  Assumes evenly distributed keys, not measured completions. A single
-                  hot key is limited to one partition's nominal{' '}
-                  {formatRate((slotsEach * 1000) / cfg.serviceMs)} before faults or
-                  downstream waits. SQL row-lock waits are not modeled in this mode.
-                </p>
-              )}
-              {!partitioned && stats?.instances !== undefined && (
-                <p className="ins-hint">
-                  {up} serving / {fleet} allocated · {cfg.instances ?? 1}{' '}
-                  starting/manual
-                  {down > 0 ? ` · ${down} down` : ''}
-                  {instanceCounts(node, stats, faults).booting > 0
-                    ? ` · ${instanceCounts(node, stats, faults).booting} warming (not yet serving)`
-                    : ''}
-                  {node.kind === 'service'
-                    ? '. Intended units: Pod replicas for a containerized application; measured here as abstract concurrency pools, not Kubernetes scheduling.'
-                    : node.kind === 'worker'
-                      ? '. Intended units: VM instances for a VM-backed worker; measured here as abstract concurrency pools, not real VM provisioning.'
-                      : '. Fleet units are anonymous concurrency pools.'}
-                  {down > 0 && arrivals > 0 && up > 0
-                    ? ` Current arrivals per survivor: ${formatRate(arrivals / up)} (derived).`
-                    : ''}
-                </p>
-              )}
-              {blocking && stats && (
-                <StatRow
-                  label="Slots held"
-                  value={`${formatCount(held)} / ${formatCount(slots)}`}
-                  tone={toneClass(healthOfLoad(heldShare))}
-                />
-              )}
-              {headroom !== null && (
-                <>
+            {stats && node.kind === 'autoscaler' && <AutoscalerPanel stats={stats} />}
+            {stats && node.kind === 'queue' && <QueuePanel stats={stats} />}
+            {stats && node.kind === 'cron' && <CronPanel stats={stats} />}
+            {stats && node.kind === 'region' && <RegionPanel stats={stats} />}
+            {stats && node.kind !== 'queue' && node.kind !== 'autoscaler' && (
+              <UnitsPanel node={node} stats={stats} faults={faults} />
+            )}
+
+            {stats?.postgres && <PostgresEvidence stats={stats.postgres} />}
+
+            {showCeiling && (
+              <Section title="What that works out to">
+                <div className="ins-stats">
                   <StatRow
                     label={
-                      partitioned ? 'Balanced-capacity headroom' : 'Derived headroom'
+                      partitioned
+                        ? 'Nominal balanced capacity'
+                        : 'Derived service ceiling'
                     }
-                    term="headroom"
-                    value={formatMultiple(headroom)}
-                    tone={toneClass(healthOfLoad(arrivals / maxThroughput))}
+                    term="capacity"
+                    value={formatRate(maxThroughput)}
                   />
-                  <p className={headroom < 1 ? 'ins-hint is-danger' : 'ins-hint'}>
-                    {headroom < 1
-                      ? `Illustrative ceiling covers ${formatPct(headroom)} of current arrivals; actual throughput can be lower.`
-                      : 'Illustrative capacity ratio, not a measured throughput promise.'}
+                  <p className="ins-expr">
+                    {partitioned
+                      ? `${formatCount(up)} ${down > 0 ? 'running ' : ''}partitions × ${formatCount(slotsEach)} slots per partition ÷ ${serviceMsLabel}ms each`
+                      : fleet > 1
+                        ? `${formatCount(up)} ${down > 0 ? 'running ' : ''}${up === 1 ? 'instance' : 'instances'} × ${formatCount(cfg.capacity)} slots ÷ ${serviceMsLabel}ms each`
+                        : `${formatCount(cfg.capacity)} at once ÷ ${serviceMsLabel}ms each`}
+                    {blocking && ', if everything it calls answered instantly'}
                   </p>
-                </>
-              )}
-            </div>
-          </Section>
-        )}
-
-        {suggestion && (
-          <Section title="Suggested fix">
-            <p className="ins-suggestion">{suggestion}</p>
-          </Section>
-        )}
-        {cacheFinding && (
-          <Section
-            title={
-              cacheFinding.evidence === 'observed'
-                ? 'Observed cache problem and remedy'
-                : 'Cache resilience risk'
-            }
-          >
-            <p className="ins-suggestion">{cacheFinding.text}</p>
-            <p className="ins-hint">{cacheFinding.remedy}</p>
-            <p className="ins-hint">{cacheFinding.tradeoff}</p>
-            {cacheFinding.patch && (
-              <button
-                type="button"
-                className="btn"
-                onClick={() => onChange(node.id, cacheFinding.patch!)}
-              >
-                {cacheFinding.action}
-              </button>
-            )}
-            <p className="ins-hint">
-              Only the selected settings change. A remedy is not a proven fix until you
-              replay and compare the results.
-            </p>
-          </Section>
-        )}
-
-        {faults && (
-          <Section title="Fault status">
-            <p className="ins-hint" role="status">
-              {faultStatus(faults.fault)}
-            </p>
-            {onOpenChaos && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => onOpenChaos({ kind: 'node', id: node.id })}
-              >
-                Open in Chaos lab
-              </button>
-            )}
-          </Section>
-        )}
-
-        {/* Controllers (cron, autoscaler) serve nothing, ever: every generic
-            row here is a hardwired zero for them, and ten rows of zeros are
-            what made them read as broken. Their "What it is doing" panels
-            above are their whole live story. */}
-        {node.kind !== 'cron' && node.kind !== 'autoscaler' && (
-          <Section title="Right now">
-            {stats ? (
-              <div className="ins-stats">
-                {/* Gate kinds hold no work of their own: in-flight and queued
-                    are structurally zero there and are dropped rather than
-                    printed as dead rows. */}
-                {!GATE_KINDS.has(node.kind) && (
-                  <>
+                  {partitioned && (
+                    <div className="ins-inline-note">
+                      <span className="ins-hint">
+                        Even-key balance; single hot key capped at{' '}
+                        {formatRate((slotsEach * 1000) / cfg.serviceMs)}
+                      </span>
+                      <InfoTip
+                        label="About balanced partition capacity"
+                        text="Assumes evenly distributed keys, not measured completions. A single hot key is limited to one partition's nominal ceiling before faults or downstream waits. SQL row-lock waits are not modeled in this mode."
+                      />
+                    </div>
+                  )}
+                  {!partitioned && stats?.instances !== undefined && (
+                    <div className="ins-inline-note">
+                      <span className="ins-hint">
+                        {up} serving / {fleet} allocated · {cfg.instances ?? 1} starting
+                        {down > 0 ? ` · ${down} down` : ''}
+                        {instanceCounts(node, stats, faults).booting > 0
+                          ? ` · ${instanceCounts(node, stats, faults).booting} warming`
+                          : ''}
+                        {down > 0 && arrivals > 0 && up > 0
+                          ? ` · ${formatRate(arrivals / up)}/survivor`
+                          : ''}
+                      </span>
+                      <InfoTip
+                        label="About modeled fleet units"
+                        text={
+                          node.kind === 'service'
+                            ? 'Intended units: Pod replicas for a containerized application; measured here as abstract concurrency pools, not Kubernetes scheduling.'
+                            : node.kind === 'worker'
+                              ? 'Intended units: VM instances for a VM-backed worker; measured here as abstract concurrency pools, not real VM provisioning.'
+                              : 'Fleet units are anonymous concurrency pools.'
+                        }
+                      />
+                    </div>
+                  )}
+                  {blocking && stats && (
                     <StatRow
-                      label="Being handled now"
-                      value={formatCount(stats.inFlight)}
+                      label="Slots held"
+                      value={`${formatCount(held)} / ${formatCount(slots)}`}
+                      tone={toneClass(healthOfLoad(heldShare))}
                     />
-                    {stats.waitingOnDownstream !== undefined && (
+                  )}
+                  {headroom !== null && (
+                    <>
                       <StatRow
-                        label="Waiting on its calls"
-                        term="waiting-on-calls"
-                        value={formatCount(stats.waitingOnDownstream)}
+                        label={
+                          partitioned ? 'Balanced-capacity headroom' : 'Derived headroom'
+                        }
+                        term="headroom"
+                        value={formatMultiple(headroom)}
+                        tone={toneClass(healthOfLoad(arrivals / maxThroughput))}
+                      />
+                      <p className={headroom < 1 ? 'ins-hint is-danger' : 'ins-hint'}>
+                        {headroom < 1
+                          ? `Illustrative ceiling covers ${formatPct(headroom)} of current arrivals; actual throughput can be lower.`
+                          : 'Illustrative capacity ratio, not a measured throughput promise.'}
+                      </p>
+                    </>
+                  )}
+                </div>
+              </Section>
+            )}
+
+            {suggestion && (
+              <Section title="Suggested fix">
+                <p className="ins-suggestion">{suggestion}</p>
+              </Section>
+            )}
+            {cacheFinding && (
+              <Section
+                title={
+                  cacheFinding.evidence === 'observed'
+                    ? 'Observed cache problem and remedy'
+                    : 'Cache resilience risk'
+                }
+              >
+                <p className="ins-suggestion">{cacheFinding.text}</p>
+                <p className="ins-hint">{cacheFinding.remedy}</p>
+                <p className="ins-hint">{cacheFinding.tradeoff}</p>
+                {cacheFinding.patch && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => onChange(node.id, cacheFinding.patch!)}
+                  >
+                    {cacheFinding.action}
+                  </button>
+                )}
+                <p className="ins-hint">
+                  Only the selected settings change. A remedy is not a proven fix until
+                  you replay and compare the results.
+                </p>
+              </Section>
+            )}
+
+            {faults && (
+              <Section title="Fault status">
+                <p className="ins-hint" role="status">
+                  {faultStatus(faults.fault)}
+                </p>
+                {onOpenChaos && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => onOpenChaos({ kind: 'node', id: node.id })}
+                  >
+                    Open in Chaos lab
+                  </button>
+                )}
+              </Section>
+            )}
+
+            {node.kind !== 'cron' && node.kind !== 'autoscaler' && (
+              <Section title="Right now">
+                {stats ? (
+                  <div className="ins-stats">
+                    {!GATE_KINDS.has(node.kind) && (
+                      <>
+                        <StatRow
+                          label="Being handled now"
+                          value={formatCount(stats.inFlight)}
+                        />
+                        {stats.waitingOnDownstream !== undefined && (
+                          <StatRow
+                            label="Waiting on its calls"
+                            term="waiting-on-calls"
+                            value={formatCount(stats.waitingOnDownstream)}
+                          />
+                        )}
+                        <StatRow
+                          label="Waiting in line"
+                          term={node.kind === 'queue' ? 'backlog' : 'queue-time'}
+                          value={formatCount(stats.queued)}
+                        />
+                      </>
+                    )}
+                    <StatRow
+                      label="Finishing"
+                      term="throughput"
+                      value={formatRate(stats.throughput)}
+                    />
+                    <StatRow
+                      label="Arriving"
+                      term="offered"
+                      value={formatRate(stats.arrivalRate)}
+                    />
+                    <KindStatRows
+                      kind={node.kind}
+                      config={node.config}
+                      stats={stats}
+                      cacheOrigin={cacheOrigin}
+                    />
+                    {stats.unflushedWrites !== undefined && (
+                      <>
+                        <StatRow
+                          label="Not on disk yet"
+                          term="durability"
+                          value={formatCount(stats.unflushedWrites)}
+                        />
+                        <StatRow
+                          label="Lost when it last went down"
+                          value={formatCount(stats.lostInLastCrash ?? 0)}
+                          tone={
+                            (stats.lostInLastCrash ?? 0) > 0 ? 'is-danger' : undefined
+                          }
+                        />
+                      </>
+                    )}
+                    <StatRow
+                      label="Typical request"
+                      term="p50"
+                      value={formatMs(stats.p50)}
+                    />
+                    <StatRow
+                      label="Slower requests"
+                      term="p95"
+                      value={formatMs(stats.p95)}
+                    />
+                    <StatRow
+                      label="Slowest requests"
+                      term="p99"
+                      value={formatMs(stats.p99)}
+                      tone={toneClass(healthOfLatency(stats.p99))}
+                    />
+                    <StatRow
+                      label="Failing"
+                      term="error-rate"
+                      value={formatPct(stats.errorRate)}
+                      tone={toneClass(healthOfErr(stats.errorRate))}
+                    />
+                    {stats.shedRate > 0 && (
+                      <StatRow
+                        label="Turned away"
+                        term="shed"
+                        value={formatRate(stats.shedRate)}
+                        tone="is-danger"
+                      />
+                    )}
+                    {stats.timeoutRate > 0 && (
+                      <StatRow
+                        label="Timed out"
+                        term="timeout"
+                        value={formatRate(stats.timeoutRate)}
+                        tone="is-danger"
                       />
                     )}
                     <StatRow
-                      label="Waiting in line"
-                      term={node.kind === 'queue' ? 'backlog' : 'queue-time'}
-                      value={formatCount(stats.queued)}
-                    />
-                  </>
-                )}
-                <StatRow
-                  label="Finishing"
-                  term="throughput"
-                  value={formatRate(stats.throughput)}
-                />
-                <StatRow
-                  label="Arriving"
-                  term="offered"
-                  value={formatRate(stats.arrivalRate)}
-                />
-                <KindStatRows
-                  kind={node.kind}
-                  config={node.config}
-                  stats={stats}
-                  cacheOrigin={cacheOrigin}
-                />
-                {stats.unflushedWrites !== undefined && (
-                  <>
-                    <StatRow
-                      label="Not on disk yet"
-                      term="durability"
-                      value={formatCount(stats.unflushedWrites)}
+                      label="Completed, total"
+                      value={formatCount(stats.totalCompleted)}
                     />
                     <StatRow
-                      label="Lost when it last went down"
-                      value={formatCount(stats.lostInLastCrash ?? 0)}
-                      tone={(stats.lostInLastCrash ?? 0) > 0 ? 'is-danger' : undefined}
+                      label="Failed, total"
+                      value={formatCount(stats.totalFailed)}
                     />
-                  </>
+                  </div>
+                ) : (
+                  <p className="ins-blurb">
+                    Nothing has reached this component yet. Press Play and it will start
+                    reporting.
+                  </p>
                 )}
-                <StatRow
-                  label="Typical request"
-                  term="p50"
-                  value={formatMs(stats.p50)}
-                />
-                <StatRow
-                  label="Slower requests"
-                  term="p95"
-                  value={formatMs(stats.p95)}
-                />
-                <StatRow
-                  label="Slowest requests"
-                  term="p99"
-                  value={formatMs(stats.p99)}
-                  tone={toneClass(healthOfLatency(stats.p99))}
-                />
-                <StatRow
-                  label="Failing"
-                  term="error-rate"
-                  value={formatPct(stats.errorRate)}
-                  tone={toneClass(healthOfErr(stats.errorRate))}
-                />
-                {stats.shedRate > 0 && (
-                  <StatRow
-                    label="Turned away"
-                    term="shed"
-                    value={formatRate(stats.shedRate)}
-                    tone="is-danger"
-                  />
-                )}
-                {stats.timeoutRate > 0 && (
-                  <StatRow
-                    label="Timed out"
-                    term="timeout"
-                    value={formatRate(stats.timeoutRate)}
-                    tone="is-danger"
-                  />
-                )}
-                <StatRow
-                  label="Completed, total"
-                  value={formatCount(stats.totalCompleted)}
-                />
-                <StatRow label="Failed, total" value={formatCount(stats.totalFailed)} />
-              </div>
-            ) : (
-              <p className="ins-blurb">
-                Nothing has reached this component yet. Press Play and it will start
-                reporting.
-              </p>
+              </Section>
             )}
-          </Section>
+          </div>
         )}
 
-        {/* Last, because it is context rather than a knob. A student is here
-            to change capacity and service time; what the thing is called at
-            a cloud vendor is worth knowing and worth reading after. */}
-        <VendorPanel
-          nodeId={node.id}
-          kind={node.kind}
-          config={node.config}
-          onChange={(patch) => onChange(node.id, patch)}
-        />
-
-        {/* At the end of the content, not pinned under it: a pinned footer
-            sat over Fix and Cut connection as the panel scrolled. Undo brings a
-            deleted component back, and the toast says so. */}
         <div className="ins-foot">
           <CopyActions onDuplicate={onDuplicate} onCopy={onCopy} />
           <button
@@ -5014,38 +5421,42 @@ function MultiInspector({
   /* The same fields the single view holds still. A multi-selection that
      could move them would be the way round every lock a brief has. */
   const locked = kind ? (lockedFields?.(kind) ?? []) : [];
-  const grouped = FIELD_GROUPS.map((g) => ({
+  const essentials = kind ? ESSENTIAL_FIELDS_BY_KIND[kind] : [];
+  const primaryGroups = FIELD_GROUPS.map((g) => ({
     title: g.title,
-    fields: fields.filter((f) => g.fields.has(f)),
+    fields: fields.filter((f) => g.fields.has(f) && essentials.includes(f)),
   })).filter((g) => g.fields.length > 0);
+  const secondaryFields = FIELD_GROUPS.flatMap((g) =>
+    fields.filter((f) => g.fields.has(f) && !essentials.includes(f)),
+  );
 
   return (
     <aside className="ins" aria-label="Inspector">
-      <div className="ins-scroll scroll">
-        <header className="ins-head">
-          <p className="ins-multi-title">
-            <span className="num num-md">{formatCount(nodes.length)}</span>{' '}
-            <span className="ins-multi-word">
-              {nodes.length === 1 ? 'component' : 'components'}
-            </span>
-            {edgeCount > 0 ? (
-              <>
-                {' + '}
-                <span className="num num-md">{formatCount(edgeCount)}</span>{' '}
-                <span className="ins-multi-word">
-                  {edgeCount === 1 ? 'connection' : 'connections'}
-                </span>
-              </>
-            ) : null}
-          </p>
-          <span className="label ins-kind">
-            {sameKind ? (
-              <Term id={KIND_TERM[kind!]}>{KIND_NAME[kind!]}</Term>
-            ) : (
-              'Mixed selection'
-            )}
+      <header className="ins-head">
+        <p className="ins-multi-title">
+          <span className="num num-md">{formatCount(nodes.length)}</span>{' '}
+          <span className="ins-multi-word">
+            {nodes.length === 1 ? 'component' : 'components'}
           </span>
-        </header>
+          {edgeCount > 0 ? (
+            <>
+              {' + '}
+              <span className="num num-md">{formatCount(edgeCount)}</span>{' '}
+              <span className="ins-multi-word">
+                {edgeCount === 1 ? 'connection' : 'connections'}
+              </span>
+            </>
+          ) : null}
+        </p>
+        <span className="label ins-kind">
+          {sameKind ? (
+            <Term id={KIND_TERM[kind!]}>{KIND_NAME[kind!]}</Term>
+          ) : (
+            'Mixed selection'
+          )}
+        </span>
+      </header>
+      <div className="ins-scroll scroll">
 
         {/* The manifest. It is the whole content when kinds differ, and a
             useful confirmation of what you grabbed when they do not. */}
@@ -5066,9 +5477,9 @@ function MultiInspector({
               you move it.
             </p>
 
-            {grouped.map((group) => (
+            {primaryGroups.map((group) => (
               <Section key={group.title} title={group.title}>
-                <FieldSettings
+                <FieldList
                   nodes={nodes}
                   fields={group.fields}
                   locked={locked}
@@ -5076,6 +5487,28 @@ function MultiInspector({
                 />
               </Section>
             ))}
+
+            {secondaryFields.length > 0 && (
+              <details className="ins-advanced">
+                <summary>
+                  Advanced · {secondaryFields.length}{' '}
+                  {secondaryFields.length === 1 ? 'setting' : 'settings'}
+                  <AdvancedIndicators
+                    nodes={nodes}
+                    secondary={secondaryFields}
+                    locked={locked}
+                  />
+                </summary>
+                <div className="ins-advanced-body">
+                  <FieldList
+                    nodes={nodes}
+                    fields={secondaryFields}
+                    locked={locked}
+                    onChange={applyAll}
+                  />
+                </div>
+              </details>
+            )}
           </>
         ) : (
           <p className="ins-blurb">

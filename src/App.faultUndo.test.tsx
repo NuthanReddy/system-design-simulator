@@ -79,6 +79,10 @@ function selectService(): void {
   );
   if (close) press(close);
   press(document.querySelector('[data-hit="node"][data-id="mine-svc"]')!);
+  const metricsTab = document.querySelector<HTMLButtonElement>(
+    '[role="tab"][data-tab="metrics"]',
+  );
+  if (metricsTab) press(metricsTab);
   press(must('Open in Chaos lab'));
 }
 
@@ -201,6 +205,7 @@ describe('a fault on a design opened from a share link', () => {
     expect(nodes()).toBe(shared.nodes.length);
 
     press(document.querySelector('[data-hit="node"][data-kind="db"]')!);
+    press(document.querySelector('[role="tab"][data-tab="metrics"]')!);
     press(must('Open in Chaos lab'));
     press(must('Crash'));
     press(must('Undo'));

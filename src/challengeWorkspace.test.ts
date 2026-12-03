@@ -168,6 +168,35 @@ describe('the store', () => {
     localStorage.setItem(CHALLENGES_KEY, '[]');
     expect(loadChallengeStore(CHALLENGES)).toEqual(EMPTY_STORE);
   });
+
+  it('discards stale challenge attempts containing retired standalone components while keeping progress', () => {
+    const nothingBusy = CHALLENGES.find((c) => c.id === 'nothing-looks-busy')!;
+    const loseRegion = CHALLENGES.find((c) => c.id === 'lose-a-region')!;
+    const staleTopo = freshStart(nothingBusy);
+    staleTopo.nodes.push({ ...makeNode('sidecar', 100, 100), id: 'old-sidecar' });
+
+    const validGatewayTopo = freshStart(brief);
+    validGatewayTopo.nodes.push({ ...makeNode('apigateway', 100, 100), id: 'gw' });
+
+    let s = withAttempt(EMPTY_STORE, nothingBusy, staleTopo);
+    s = withPass(s, nothingBusy, 1, new Date('2026-01-02T03:04:05Z'));
+    s = withAttempt(s, brief, validGatewayTopo);
+    s = withAttempt(s, loseRegion, freshStart(loseRegion));
+    s = withActive(s, nothingBusy.id);
+    saveChallengeStore(s);
+
+    const loaded = loadChallengeStore(CHALLENGES);
+    // Stale retired sidecar attempt discarded, active reset, progress kept!
+    expect(loaded.attempts[nothingBusy.id]).toBeUndefined();
+    expect(loaded.active).toBeNull();
+    expect(loaded.progress[nothingBusy.id]).toBeDefined();
+    // Standalone API gateway is not retired, so that attempt is preserved.
+    expect(loaded.attempts[brief.id]).toBeDefined();
+    // lose-a-region starts with a region node in startDesign, so its attempt is preserved.
+    expect(loaded.attempts[loseRegion.id]).toBeDefined();
+    // Direct attemptFor guard also rejects stale in-memory attempts.
+    expect(attemptFor(s, nothingBusy)).toBeNull();
+  });
 });
 
 describe('the picker order', () => {

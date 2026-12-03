@@ -261,6 +261,7 @@ describe('Restart', () => {
     for (let i = 0; i < 60; i++) engine.advance(100);
     press(container.querySelector('[data-testid="tick"]') as Element);
     expect(engine.activeFailures()).toEqual([]);
+    press(container.querySelector('[role="tab"][data-tab="metrics"]')!);
     expect(stat('Lost when it last went down')).toBe(String(lost));
     expect(stat('Not on disk yet')).not.toBeNull();
   });

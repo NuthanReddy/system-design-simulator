@@ -70,6 +70,11 @@ function render(kind: NodeKind, s: NodeStats = stats()): void {
       />,
     ),
   );
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('[role="tab"][data-tab="metrics"]')
+      ?.click(),
+  );
 }
 
 function rows(): [string, string][] {
