@@ -125,9 +125,14 @@ describe('load control on a touch screen', () => {
   it('names the exact current load without confusing a configured rate with the profile target', () => {
     stubPointer(true);
     show(1000000, vi.fn());
-    const summary = () =>
-      container.querySelector('summary')?.getAttribute('aria-label');
-    expect(summary()).toBe('Edit offered load: 1,000,000 requests per second');
+    const input = () =>
+      container.querySelector<HTMLInputElement>('.toolbar-load-input')!;
+    expect(container.querySelector('.toolbar-load-picker details')).toBeNull();
+    expect(container.querySelector('details.toolbar-load-picker')).toBeNull();
+    expect(input().value).toBe('1M');
+    expect(input().getAttribute('aria-label')).toBe(
+      'Edit offered load: 1,000,000 requests per second',
+    );
     act(() =>
       root.render(
         <TrafficControl
@@ -145,21 +150,25 @@ describe('load control on a touch screen', () => {
         />,
       ),
     );
-    expect(summary()).toBe(
+    expect(input().value).toBe('1M');
+    expect(input().getAttribute('aria-label')).toBe(
       'Edit configured client rate: 50 requests per second. Profile target: 1,000,000 requests per second',
     );
+    // Focusing edits the configured client base rate (50), not the live net target (1M).
+    act(() => input().focus());
+    expect(input().value).toBe('50');
   });
-  it('commits valid exact Enter, closes and returns focus; invalid Enter stays open without committing', () => {
+
+  it('edits in place: valid Enter commits and blurs; invalid Enter stays focused with error; Escape reverts', () => {
     stubPointer(true);
     const change = vi.fn();
     show(50, change);
-    const picker = container.querySelector<HTMLDetailsElement>('.toolbar-load-picker')!;
-    const input = picker.querySelector<HTMLInputElement>('input')!;
-    act(() => {
-      picker.open = true;
-      picker.dispatchEvent(new Event('toggle'));
-      input.focus();
-    });
+    const picker = container.querySelector<HTMLElement>('.toolbar-load-picker')!;
+    const input = picker.querySelector<HTMLInputElement>('.toolbar-load-input')!;
+    expect(picker.tagName).toBe('DIV');
+    act(() => input.focus());
+    expect(input.value).toBe('50');
+
     const edit = (value: string) =>
       act(() => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
@@ -168,36 +177,78 @@ describe('load control on a touch screen', () => {
         );
         input.dispatchEvent(new Event('input', { bubbles: true }));
       });
-    const enter = () =>
+    const key = (k: string) =>
       act(() =>
         input.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+          new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }),
         ),
       );
-    edit('1000001');
-    act(() => picker.dispatchEvent(new Event('toggle')));
-    enter();
+
+    for (const bad of ['1000001', '-1', 'abc']) {
+      edit(bad);
+      key('Enter');
+      expect(change).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(input);
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(picker.querySelector('[role="alert"]')?.textContent).toContain(
+        '1,000,000',
+      );
+    }
+
+    // Escape cancels invalid draft, clears error, and blurs cleanly.
+    key('Escape');
     expect(change).not.toHaveBeenCalled();
-    expect(picker.open).toBe(true);
-    expect(picker.querySelector('[role=alert]')?.textContent).toContain('1,000,000');
+    expect(document.activeElement).not.toBe(input);
+    expect(picker.querySelector('[role="alert"]')).toBeNull();
+    expect(input.value).toBe('50');
+
+    // Focus again, enter 1000000 + Enter -> commits and blurs.
+    act(() => input.focus());
     edit('1000000');
-    enter();
+    key('Enter');
     expect(change).toHaveBeenLastCalledWith(1000000);
-    expect(picker.open).toBe(false);
-    expect(document.activeElement).toBe(picker.querySelector('summary'));
+    expect(document.activeElement).not.toBe(input);
+    expect(picker.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('has exact numeric entry without a slider, scale or coarse nudge buttons', () => {
+  it('commits valid draft on blur and reverts invalid draft on blur', () => {
+    stubPointer(false);
+    const change = vi.fn();
+    show(50, change);
+    const input = container.querySelector<HTMLInputElement>('.toolbar-load-input')!;
+    const edit = (value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+
+    act(() => input.focus());
+    edit('abc');
+    act(() => input.blur());
+    expect(change).not.toHaveBeenCalled();
+    expect(input.value).toBe('50');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    act(() => input.focus());
+    edit('325');
+    act(() => input.blur());
+    expect(change).toHaveBeenLastCalledWith(325);
+  });
+
+  it('has exact numeric entry without a popup, slider, scale or coarse nudge buttons', () => {
     stubPointer(true);
     show(1000000, vi.fn());
-    press(container.querySelector('summary'));
+    const input = container.querySelector<HTMLInputElement>('.toolbar-load-input')!;
+    press(input);
+    expect(container.querySelector('details.toolbar-load-picker')).toBeNull();
     expect(container.querySelector('input[type=range]')).toBeNull();
     expect(container.querySelector('.traffic-load-track')).toBeNull();
     expect(button('More load')).toBeNull();
     expect(button('Less load')).toBeNull();
-    expect(container.querySelector<HTMLInputElement>('input[type=number]')?.max).toBe(
-      '1000000',
-    );
+    expect(input.getAttribute('inputmode')).toBe('numeric');
   });
 
   it('adds nothing for a mouse', () => {

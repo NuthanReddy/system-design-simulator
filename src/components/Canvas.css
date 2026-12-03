@@ -2670,6 +2670,6 @@
   stroke-width: 3px;
   stroke-linejoin: round;
 }
-.app-body:has(.toolbar-load-picker[open]) .cv-hint-idle {
+.app-body:has(.toolbar-load-error) .cv-hint-idle {
   display: none;
 }

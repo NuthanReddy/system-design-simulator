@@ -119,9 +119,9 @@ const card = () => document.querySelector<HTMLElement>('.task-card');
 const count = () => card()?.querySelector('.task-count')?.textContent ?? '';
 const title = () => document.getElementById('task-title')?.textContent ?? '';
 const offeredLoad = () =>
-  (document.querySelector('.learn-runtime-host') ?? document).querySelector(
-    '.toolbar-load-picker summary .num',
-  )?.textContent;
+  (document.querySelector('.learn-runtime-host') ?? document).querySelector<HTMLInputElement>(
+    '.toolbar-load-input',
+  )?.value;
 
 /** Run the simulation until `done` or the time runs out, in app frames. */
 function runUntil(done: () => boolean, seconds: number): void {

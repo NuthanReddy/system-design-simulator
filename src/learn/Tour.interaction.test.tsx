@@ -94,7 +94,7 @@ function button(name: string): HTMLElement {
 const card = () => document.querySelector<HTMLElement>('.tour-card');
 const offeredLoad = () =>
   document
-    .querySelector<HTMLElement>('.toolbar-load-picker summary')
+    .querySelector<HTMLInputElement>('.toolbar-load-input')
     ?.getAttribute('aria-label');
 
 beforeEach(() => {
@@ -304,15 +304,15 @@ describe('the first-visit tour', () => {
 });
 
 describe('the offered-load picker from the keyboard', () => {
-  it('commits repeated edits in both directions with Enter', () => {
+  it('commits repeated edits in both directions with Enter in place', () => {
     localStorage.setItem(TOUR_KEY, '1');
     mount();
     const seen: string[] = [];
+    expect(document.querySelector('details.toolbar-load-picker')).toBeNull();
     for (const value of ['55', '60', '65', '60']) {
-      const picker =
-        document.querySelector<HTMLDetailsElement>('.toolbar-load-picker')!;
-      press(picker.querySelector('summary')!);
-      const input = picker.querySelector('input')!;
+      const input =
+        document.querySelector<HTMLInputElement>('.toolbar-load-input')!;
+      act(() => input.focus());
       act(() => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
           input,
@@ -326,8 +326,7 @@ describe('the offered-load picker from the keyboard', () => {
         ),
       );
       seen.push(offeredLoad() ?? '');
-      expect(picker.open).toBe(false);
-      expect(document.activeElement).toBe(picker.querySelector('summary'));
+      expect(document.activeElement).not.toBe(input);
     }
     expect(seen).toEqual([
       'Edit offered load: 55 requests per second',

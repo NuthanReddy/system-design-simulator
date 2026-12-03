@@ -5793,29 +5793,25 @@ export function TrafficControl({
   profileTargetRps = null,
 }: TrafficControlProps) {
   const sliderId = useId();
-  const loadPickerRef = useRef<HTMLDetailsElement>(null);
+  const loadInputRef = useRef<HTMLInputElement>(null);
+  const justFocusedRef = useRef(false);
+  const skipBlurCommitRef = useRef(false);
+  const [editingLoad, setEditingLoad] = useState(false);
   const [exactRps, setExactRps] = useState(String(rps));
   const [exactError, setExactError] = useState<string | null>(null);
-  const commitExactLoad = (raw: string): boolean => {
-    const value = Number(raw);
-    if (
-      raw.trim() === '' ||
-      !Number.isFinite(value) ||
-      !Number.isInteger(value) ||
-      value < 0 ||
-      value > RPS_MAX
-    ) {
-      setExactError('Enter a whole number from 0 to 1,000,000.');
-      return false;
-    }
+  const parseExactLoad = (raw: string): number | null => {
+    const trimmed = raw.trim();
+    if (trimmed === '' || !/^\d+$/.test(trimmed)) return null;
+    const value = Number(trimmed);
+    if (!Number.isSafeInteger(value) || value < 0 || value > RPS_MAX) return null;
+    return value;
+  };
+  const tryCommitExactLoad = (raw: string): boolean => {
+    const value = parseExactLoad(raw);
+    if (value === null) return false;
     setExactError(null);
     if (value !== rps) onRpsChange(value);
     return true;
-  };
-  const closeExactLoad = () => {
-    if (!loadPickerRef.current) return;
-    loadPickerRef.current.open = false;
-    loadPickerRef.current.querySelector('summary')?.focus();
   };
   /* A finger on a 200px log track moves 50 to 5k in one short drag, so a
      touch screen also gets one-step buttons and tappable scale marks. */
@@ -5873,94 +5869,127 @@ export function TrafficControl({
               <Term id="offered">Offered load</Term>
             )}
           </span>
-          <details
-            ref={loadPickerRef}
-            className="toolbar-load-picker"
-            onToggle={(event) => {
-              if (!event.currentTarget.open) return;
-              const input = event.currentTarget.querySelector('input');
-              requestAnimationFrame(() => {
-                if (!loadPickerRef.current?.open) return;
-                input?.focus();
-                input?.select();
-              });
-            }}
-          >
-            <summary
-              aria-describedby={locked ? `${sliderId}-locked` : undefined}
-              onClick={() => {
-                if (!loadPickerRef.current?.open) {
+          <div className="toolbar-load-picker">
+            <span className="toolbar-load-field">
+              <input
+                ref={loadInputRef}
+                className="toolbar-load-input num"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="off"
+                spellCheck={false}
+                value={editingLoad ? exactRps : formatRateBare(profileTargetRps ?? rps)}
+                disabled={noTrafficSource || locked}
+                title={
+                  locked
+                    ? 'Set by the challenge you are in.'
+                    : profileTargetRps !== null
+                      ? `Click to edit configured client rate (${rps.toLocaleString('en-US')} req/s)`
+                      : 'Click to edit offered load'
+                }
+                aria-label={
+                  profileTargetRps !== null
+                    ? `Edit configured client rate: ${rps.toLocaleString('en-US')} requests per second. Profile target: ${profileTargetRps.toLocaleString('en-US')} requests per second`
+                    : `Edit offered load: ${rps.toLocaleString('en-US')} requests per second`
+                }
+                aria-invalid={exactError !== null ? true : undefined}
+                aria-describedby={
+                  exactError
+                    ? `${sliderId}-exact-error`
+                    : locked
+                      ? `${sliderId}-locked`
+                      : undefined
+                }
+                onFocus={(event) => {
+                  const input = event.currentTarget;
+                  justFocusedRef.current = true;
+                  setEditingLoad(true);
                   setExactRps(String(rps));
                   setExactError(null);
-                }
-              }}
-              aria-label={
-                profileTargetRps !== null
-                  ? `Edit configured client rate: ${rps.toLocaleString('en-US')} requests per second. Profile target: ${profileTargetRps.toLocaleString('en-US')} requests per second`
-                  : `Edit offered load: ${rps.toLocaleString('en-US')} requests per second`
-              }
-            >
-              <span className="num">{formatRateBare(profileTargetRps ?? rps)}</span>
-              {floating ? ' req/s' : '/s'}
-              {((runtime?.eventBudgetYields ?? 0) > 0 || runtime?.modelLimited) && (
-                <small className="traffic-runtime" role="status">
-                  {runtime?.modelLimited ? 'Coverage limited' : 'Bounded clock'}
-                </small>
-              )}
-            </summary>
-            <div>
-              <label>
-                {profileTargetRps !== null ? 'Configured client rate' : 'Offered load'}{' '}
-                (requests per second)
-                <input
-                  type="number"
-                  min={0}
-                  max={RPS_MAX}
-                  step={1}
-                  value={exactRps}
-                  aria-invalid={exactError !== null}
-                  aria-describedby={exactError ? `${sliderId}-exact-error` : undefined}
-                  disabled={noTrafficSource || locked}
-                  onChange={(e) => {
-                    setExactRps(e.currentTarget.value);
+                  window.requestAnimationFrame(() => {
+                    if (document.activeElement === input) input.select();
+                  });
+                }}
+                onMouseUp={(event) => {
+                  if (!justFocusedRef.current) return;
+                  justFocusedRef.current = false;
+                  event.preventDefault();
+                  event.currentTarget.select();
+                }}
+                onChange={(event) => {
+                  justFocusedRef.current = false;
+                  setEditingLoad(true);
+                  setExactRps(event.currentTarget.value);
+                  setExactError(null);
+                }}
+                onBlur={(event) => {
+                  justFocusedRef.current = false;
+                  if (skipBlurCommitRef.current) {
+                    skipBlurCommitRef.current = false;
+                    return;
+                  }
+                  if (!editingLoad) return;
+                  if (!tryCommitExactLoad(event.currentTarget.value)) {
+                    setExactRps(String(rps));
                     setExactError(null);
-                  }}
-                  onBlur={(event) => {
-                    if (loadPickerRef.current?.open)
-                      commitExactLoad(event.currentTarget.value);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      if (commitExactLoad(event.currentTarget.value)) closeExactLoad();
-                    } else if (event.key === 'Escape') {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setExactRps(String(rps));
-                      setExactError(null);
-                      closeExactLoad();
+                  }
+                  setEditingLoad(false);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (tryCommitExactLoad(event.currentTarget.value)) {
+                      skipBlurCommitRef.current = true;
+                      setEditingLoad(false);
+                      event.currentTarget.blur();
+                    } else {
+                      setExactError('Enter a whole number from 0 to 1,000,000.');
                     }
-                  }}
-                />
-              </label>
-              {locked && (
-                <p id={`${sliderId}-locked`}>Set by the challenge you are in.</p>
-              )}
-              {exactError && (
-                <p id={`${sliderId}-exact-error`} role="alert">
-                  {exactError}
-                </p>
-              )}
-              {((runtime?.eventBudgetYields ?? 0) > 0 || runtime?.modelLimited) && (
-                <p className="traffic-runtime-detail">
-                  {runtime?.modelLimited
+                  } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    skipBlurCommitRef.current = true;
+                    setExactRps(String(rps));
+                    setExactError(null);
+                    setEditingLoad(false);
+                    event.currentTarget.blur();
+                  }
+                }}
+              />
+              <span className="toolbar-load-unit" aria-hidden="true">
+                {floating ? 'req/s' : '/s'}
+              </span>
+            </span>
+            {((runtime?.eventBudgetYields ?? 0) > 0 || runtime?.modelLimited) && (
+              <small
+                className="traffic-runtime"
+                role="status"
+                title={
+                  runtime?.modelLimited
                     ? 'Simulation stopped at memory capacity; coverage incomplete. Reduce backlog/load or reset. This is not an application failure.'
-                    : 'Bounded simulation: clock may advance slower than wall time. Counts use actual simulated time.'}
-                </p>
-              )}
-            </div>
-          </details>
+                    : 'Bounded simulation: clock may advance slower than wall time. Counts use actual simulated time.'
+                }
+              >
+                {runtime?.modelLimited ? 'Coverage limited' : 'Bounded clock'}
+              </small>
+            )}
+            {locked && (
+              <span id={`${sliderId}-locked`} className="sr-only">
+                Set by the challenge you are in.
+              </span>
+            )}
+            {exactError && (
+              <p
+                id={`${sliderId}-exact-error`}
+                className="toolbar-load-error"
+                role="alert"
+              >
+                {exactError}
+              </p>
+            )}
+          </div>
           <span className="traffic-load-readout">
             {noTrafficSource ? (
               /* Not "0". With no client there is no offered load to report,

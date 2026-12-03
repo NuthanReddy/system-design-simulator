@@ -52,26 +52,81 @@
   display: none;
 }
 .app[data-primary='true'] .toolbar-load-picker {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   position: relative;
 }
-.toolbar-load-picker summary {
-  cursor: pointer;
+.toolbar-load-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   white-space: nowrap;
 }
-.toolbar-load-picker > div {
+.toolbar-load-picker .toolbar-load-input {
+  width: 78px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border: var(--bw) solid var(--border);
+  border-radius: var(--r-btn);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-base);
+  font-weight: var(--fw-med);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  cursor: text;
+  box-shadow: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.toolbar-load-picker .toolbar-load-input:hover:not(:disabled):not(:focus) {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+}
+.toolbar-load-picker .toolbar-load-input:focus,
+.toolbar-load-picker .toolbar-load-input:focus-visible {
+  outline: none;
+  background: var(--surface);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+.toolbar-load-picker .toolbar-load-input[aria-invalid='true'],
+.toolbar-load-picker .toolbar-load-input[aria-invalid='true']:focus {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+.toolbar-load-picker .toolbar-load-input:disabled,
+.toolbar-load-picker .toolbar-load-input:disabled:hover {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text);
+  cursor: default;
+}
+.toolbar-load-unit {
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+  white-space: nowrap;
+  user-select: none;
+}
+.toolbar-load-error {
   position: absolute;
   z-index: 200;
-  top: 100%;
-  padding: 12px;
-  width: 220px;
+  top: calc(100% + 6px);
+  left: 0;
+  margin: 0;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 24px));
+  padding: 6px 10px;
+  border: var(--bw) solid var(--danger);
+  border-radius: var(--r-sm);
   background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
-}
-.toolbar-load-picker label {
-  display: grid;
-  gap: 8px;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  box-shadow: var(--shadow-md);
 }
 .native-activity-host {
   position: fixed;
@@ -612,27 +667,13 @@
     min-height: 44px;
   }
   .app[data-primary='true'] .toolbar-load-picker {
-    display: block;
+    display: inline-flex;
   }
-  .toolbar-load-picker summary {
-    cursor: pointer;
+  .toolbar-load-picker .toolbar-load-input {
+    min-height: 44px;
+    height: 44px;
+    width: 72px;
     font-size: 13px;
-    white-space: nowrap;
-  }
-  .toolbar-load-picker > div {
-    position: absolute;
-    z-index: 200;
-    top: 100%;
-    left: 8px;
-    width: min(280px, calc(100vw - 16px));
-    padding: 12px;
-    background: var(--surface);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--r-md);
-  }
-  .toolbar-load-picker label {
-    display: grid;
-    gap: 8px;
   }
   .app[data-primary='true'] .simulator-global-nav {
     gap: 4px;

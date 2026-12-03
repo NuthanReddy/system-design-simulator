@@ -116,10 +116,10 @@ describe('the load multiple', () => {
     mount();
     add('client');
     expect(chip()?.textContent).toBe('1.0x');
-    press(document.querySelector('.toolbar-load-picker summary')!);
     const slider = document.querySelector<HTMLInputElement>(
-      '.toolbar-load-picker input',
+      '.toolbar-load-picker .toolbar-load-input',
     )!;
+    act(() => slider.focus());
     setLoad(Number(slider.value) + 50);
     expect(chip()?.textContent).not.toBe('1.0x');
     expect(chip()?.getAttribute('aria-label')).toMatch(/where 1x is 50\/s$/);

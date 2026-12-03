@@ -82,9 +82,9 @@ it.each(['resume', 'learn'])(
     }
     expect(container.querySelector('section.chal')).toBeNull();
     expect(ids()).toEqual(primary.nodes.map((node) => node.id));
-    expect(container.querySelector('.toolbar-load-picker summary .num')?.textContent).toBe(
-      '250',
-    );
+    expect(
+      container.querySelector<HTMLInputElement>('.toolbar-load-input')?.value,
+    ).toBe('250');
     expect(container.querySelector('.cv-ledger-time')?.textContent).toContain('0.0');
     expect(
       container.querySelector('.traffic-actions button')?.getAttribute('aria-label'),

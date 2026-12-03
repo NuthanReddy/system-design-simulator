@@ -217,22 +217,23 @@ function button(text: string): HTMLButtonElement {
 }
 
 describe('load as a multiple', () => {
-  it('focuses and selects exact offered load on open, then commits and closes on Enter', () => {
+  it('focuses and selects exact offered load in place, then commits and blurs on Enter', () => {
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
       callback(0);
       return 1;
     });
     const onRpsChange = vi.fn();
-    header({ rps: 50, onRpsChange });
-    const details =
-      container.querySelector<HTMLDetailsElement>('.toolbar-load-picker')!;
-    const input = details.querySelector<HTMLInputElement>('input')!;
+    header({ rps: 5000, onRpsChange });
+    expect(container.querySelector('details.toolbar-load-picker')).toBeNull();
+    const input =
+      container.querySelector<HTMLInputElement>('.toolbar-load-input')!;
+    expect(input.value).toBe('5k');
     const select = vi.spyOn(input, 'select');
     act(() => {
-      details.open = true;
-      details.dispatchEvent(new Event('toggle'));
+      input.focus();
     });
     expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('5000');
     expect(select).toHaveBeenCalledOnce();
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
@@ -247,7 +248,7 @@ describe('load as a multiple', () => {
       ),
     );
     expect(onRpsChange).toHaveBeenCalledWith(250);
-    expect(details.open).toBe(false);
+    expect(document.activeElement).not.toBe(input);
   });
 
   it('reads the rate against the 1x and jumps to a multiple', () => {

@@ -235,9 +235,13 @@ describe('during a challenge', () => {
       ),
     );
     expect(container.querySelector('input[type="range"]')).toBeNull();
+    const loadInput = container.querySelector<HTMLInputElement>('.toolbar-load-input')!;
+    expect(loadInput.disabled).toBe(true);
+    expect(loadInput.title).toBe('Set by the challenge you are in.');
     expect(
-      container.querySelector<HTMLInputElement>('input[type="number"]')!.disabled,
-    ).toBe(true);
+      document.getElementById(loadInput.getAttribute('aria-describedby') ?? '')
+        ?.textContent,
+    ).toBe('Set by the challenge you are in.');
   });
 
   it('keeps workload Options, Queue retries, Memory and LB/Anycast controls unlocked under challenge DEFAULT_LOCKS', () => {

@@ -303,7 +303,7 @@ describe('free workspace entry', () => {
       'Net load',
     );
     expect(
-      document.querySelector('.toolbar-load-picker summary .num')?.textContent,
+      document.querySelector<HTMLInputElement>('.toolbar-load-input')?.value,
     ).toBe('50');
     advance(400);
     press(must('Pause'));
@@ -328,7 +328,7 @@ describe('free workspace entry', () => {
     expect(immediate.textContent).toContain('Added +300 req/s');
     expect(immediate.textContent).toContain('Paused until Run');
     expect(
-      document.querySelector('.toolbar-load-picker summary .num')?.textContent,
+      document.querySelector<HTMLInputElement>('.toolbar-load-input')?.value,
     ).toBe('350');
     expect(must('Run')).not.toBeNull();
     press(must('Finish & evaluate'));
@@ -389,7 +389,7 @@ describe('free workspace entry', () => {
     advance(1600);
     expect(document.querySelector('[aria-label="Evaluate"]')).not.toBeNull();
     expect(
-      document.querySelector('.toolbar-load-picker summary .num')?.textContent,
+      document.querySelector<HTMLInputElement>('.toolbar-load-input')?.value,
     ).toBe('0');
     openMenu('Examples');
     press(must('Load balanced'));
@@ -733,7 +733,7 @@ describe('free workspace entry', () => {
       }
       expect(document.querySelector('.cv-ledger-time')?.textContent).toBe('0.0s');
       expect(
-        document.querySelector('.toolbar-load-picker summary .num')?.textContent,
+        document.querySelector<HTMLInputElement>('.toolbar-load-input')?.value,
       ).toBe('250');
       expect(JSON.stringify(preset.topology)).toBe(originalTopology);
       expect(localStorage.getItem(SESSION_KEY)).toBe(savedWork);
